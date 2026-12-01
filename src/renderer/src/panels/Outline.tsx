@@ -109,7 +109,7 @@ export function Outline({
         )}
       </div>
       {blocks.length === 0 ? (
-        <p className="panel-empty">还没有内容。导入题目文档的功能完成后，可以从这里开始。</p>
+        <p className="panel-empty">还没有内容。用顶栏的“导入题目 ▾”“导入知识点 ▾”从 Word 文档或图片导入，或用“添加 ▾”新建。</p>
       ) : (
         <ol className="outline-list" ref={listRef}>
           {blocks.flatMap((block, topIndex) => [

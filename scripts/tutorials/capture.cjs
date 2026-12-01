@@ -30,7 +30,9 @@ const ORDER = [
   'themes-settings'
 ]
 const ids = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ORDER
-const appVersion = execFileSync('git', ['log', '-1', '--format=%h', '--', 'src', 'resources'], { cwd: repo }).toString().trim()
+// 截图所用的软件版本：版本号 + 截图日期（提交号在 git am 应用补丁后会变，不用）
+const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
+const appVersion = `${pkg.version}（${new Date().toISOString().slice(0, 10)} 截图）`
 
 ;(async () => {
   let failed = 0

@@ -43,7 +43,7 @@ export interface Walkthrough {
   description: string
   /** 截图的宽高比（宽 / 高） */
   aspect: number
-  /** 截图所用的软件版本（最后一次改动软件代码的提交号），便于判断教程是否过时 */
+  /** 截图所用的软件版本与截图日期，便于判断教程是否过时 */
   appVersion: string
   steps: WalkthroughStep[]
 }

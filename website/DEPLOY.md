@@ -71,7 +71,7 @@
 - 每个教程的步骤、字幕、高亮与镜头倍数写在 `scripts/tutorials/tutorials/<教程 ID>.cjs`。
 - 软件界面改版后，运行截图脚本（用法写在 `scripts/tutorials/capture.cjs` 开头）：它驱动软件开发版自动操作、截图，
   并生成截图（`public/tutorials/`）与教程数据（`.vitepress/data/walkthroughs/<教程 ID>.json`）。不要手改 JSON。
-- 教程数据中的 `appVersion` 记录截图所用的软件版本（最后一次改动软件代码的提交号），便于判断教程是否过时。
+- 教程数据中的 `appVersion` 记录截图所用的软件版本与截图日期，便于判断教程是否过时。
 - 截图中的本机路径显示为 Windows 下的样子（`C:\Users\老师\…`）；机构专用的页眉（Logo、电话、水印）不出现在截图中。
 
 ---
