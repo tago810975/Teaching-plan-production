@@ -7,7 +7,7 @@ outline: [2, 3]
 
 软件通过 **格式预设（`preset.json`）** 与 **Word 模板（`template.docx`）** 控制导出文档的结构与页眉外观。
 
-<TutorialVideo id="templates-custom" />
+<TutorialWalkthrough id="templates-custom" />
 
 ## 1. 两套内置通用格式预设
 

@@ -62,14 +62,17 @@
 
 ---
 
-## 四、后续如何上传与更新教程视频（Cloudflare R2）
+## 四、图文动画教程（维护方法）
 
-官网视频配置文件为 **`website/.vitepress/data/videos.ts`**，已绑定 R2 公开访问前缀 `https://pub-93dca24cfb2d4aa8bc524beb0c1454a0.r2.dev`。
+网站的教程不是录屏视频，而是网页中的小播放器：软件真实界面截图 + 镜头推近 + 光标点击 + 高亮框 + 字幕，可播放、暂停、逐步切换与全屏。
+截图放在仓库中（`website/public/tutorials/<教程 ID>/`，WebP），随网站一起部署，**不需要 R2 或其他存储**。
 
-1. 登录 Cloudflare Dashboard → **R2 对象存储** → 进入你的存储桶 → 把录制好的 `.mp4` 视频拖入上传（建议使用配置中 `suggestedFile` 提示的英文文件名，例如 `01-getting-started.mp4`）。
-   - 如果你在 Cloudflare Pages 云端还部署了 `CloudFlare-ImgBed` 并绑定了同一个 R2 存储桶，也可以直接通过图床后台上传并复制完整直链。
-2. 打开 **`website/.vitepress/data/videos.ts`**，在对应条目里把 `file` 填上文件名（或完整 `https://...` 外链），可选填 `duration`（如 `'02:15'`）和 `poster` 封面图。
-3. 提交并 `git push` 到 `main`，双站会自动上线对应视频。
+- 页面中写 `<TutorialWalkthrough id="import-word" />`；组件为 `.vitepress/theme/components/TutorialWalkthrough.vue`。
+- 每个教程的步骤、字幕、高亮与镜头倍数写在 `scripts/tutorials/tutorials/<教程 ID>.cjs`。
+- 软件界面改版后，运行截图脚本（用法写在 `scripts/tutorials/capture.cjs` 开头）：它驱动软件开发版自动操作、截图，
+  并生成截图（`public/tutorials/`）与教程数据（`.vitepress/data/walkthroughs/<教程 ID>.json`）。不要手改 JSON。
+- 教程数据中的 `appVersion` 记录截图所用的软件版本（最后一次改动软件代码的提交号），便于判断教程是否过时。
+- 截图中的本机路径显示为 Windows 下的样子（`C:\Users\老师\…`）；机构专用的页眉（Logo、电话、水印）不出现在截图中。
 
 ---
 

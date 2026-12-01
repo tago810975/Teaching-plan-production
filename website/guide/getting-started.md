@@ -7,7 +7,7 @@ outline: [2, 3]
 
 **教学案制作（TeachingPlan）** 把题目、知识点、插图与教师解析放在同一份 `.tplan` 工程中，预览确认后一键同时导出**教师版（教案）**与**学生版（学案）**两个原生 Word 文档。
 
-<TutorialVideo id="getting-started" />
+<TutorialWalkthrough id="getting-started" />
 
 ## 1. 首页与教学案库
 
