@@ -58,7 +58,7 @@ module.exports = {
     await t.center(add)
     await add.click()
     await t.wait(1000)
-    await t.setFile(win.locator('dialog[open] .image-import-left input[type=file]'), t.fixture('figure-detect', '讲义-交流电案例.png'))
+    await t.pickImages(win.locator('dialog[open] .image-import-left').getByRole('button', { name: '添加图片…' }), t.fixture('figure-detect', '讲义-交流电案例.png'))
     await win.locator('dialog[open]').getByText(/共框选 \d+ 张插图/).waitFor({ timeout: 30000 })
     await t.wait(1200)
     await t.shot({

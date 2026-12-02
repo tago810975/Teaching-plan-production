@@ -1,7 +1,7 @@
 /** 插图排版：位置、拖动缩放、双向定位、转移、答案与解析插图、选项图片 */
 module.exports = {
   title: '插图位置、拖动缩放、转移与选项图片',
-  description: '题图的 7 种位置与文字环绕，预览中拖动缩放；插图与属性栏双向定位；把放错的插图转移到别的题目；答案、解析插图与图片选项。',
+  description: '题图的 7 种位置与文字环绕，预览中拖动缩放；插图与属性栏双向定位；把放错的插图转移到别的题目；答案、解析插图与图片选项；题干表格的位置。',
   async run(t) {
     const { win } = t
     await t.newProject('动态圆专题')
@@ -108,6 +108,41 @@ module.exports = {
       text: '拖动某个选项图片的右下角只缩放这一张，按住 Shift 全部一起缩放；“选项图片”中可以逐张设宽度、全部缩小或放大 10%、以某个选项为准统一大小。图片变小后，选项会自动改排为每行 2 项或 4 项。',
       highlight: optImgs,
       zoom: 1.5
+    })
+
+    // 题干表格：与插图一样设置位置
+    await q1.scrollIntoViewIfNeeded()
+    await q1.click()
+    await t.wait(1200)
+    const tblGroup = inspector.locator('fieldset', { hasText: '题干表格' }).first()
+    const insertTbl = tblGroup.getByRole('button', { name: '插入表格…' })
+    await t.center(insertTbl)
+    await insertTbl.click()
+    await t.wait(1000)
+    const editor = win.locator('dialog.table-editor')
+    const cells = editor.locator('textarea')
+    const values = ['次数', 'B/T', 'r/cm', '1', '0.20', '5.0', '2', '0.40', '2.5']
+    for (let i = 0; i < values.length && i < (await cells.count()); i++) await cells.nth(i).fill(values[i])
+    await editor.getByRole('button', { name: '确定' }).click()
+    await t.wait(1200)
+    const tblPlace = tblGroup.getByLabel('表格 1 的位置')
+    await tblPlace.selectOption('center')
+    await t.wait(1500)
+    await t.center(tblGroup)
+    await t.shot({
+      title: '题干表格：与插图一样设置位置',
+      text: '题干中的表格单独列在“题干表格”中，可插入、编辑、上下移动、删除；位置与插图相同（没有自由位置）：题干下方（可选排在第几段之后）、居中、题干右侧（文字环绕）、选项或小问右侧、某个小问下方、全部文字下方。旧教学案中嵌在题干里的表格，打开时自动移到这里，排版不变。',
+      highlight: tblGroup,
+      zoom: 1.5
+    })
+    const tblInPreview = win.locator('.preview-pages .para', { hasText: '次数' }).first()
+    await t.center(tblInPreview)
+    await t.shot({
+      title: '表格排在题干下方居中',
+      text: '预览与导出的 Word 一致；设为“题干右侧”时表格浮在栏的右边，文字绕开，导出为 Word 的浮动表格。同一段右侧只环绕一个图或表，已有右侧插图时表格排到题干下方。',
+      highlight: tblInPreview,
+      zoom: 1.4,
+      cursor: false
     })
   }
 }

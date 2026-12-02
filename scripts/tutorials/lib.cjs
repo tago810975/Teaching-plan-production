@@ -87,6 +87,11 @@ async function launch(repo, home, shotDir, prepare) {
         }
       }, [home, WIN_HOME])
     },
+    /** 点“添加图片…”等按钮，在系统文件对话框中选这些图片（软件用系统对话框选图片，以便记住上次的文件夹） */
+    async pickImages(button, ...files) {
+      await this.mockOpen(...files)
+      await button.click()
+    },
     /** 往网页的文件选择框放入文件（按内容传入，文件名用英文，避免路径编码问题） */
     async setFile(input, file) {
       const ext = path.extname(file).toLowerCase()

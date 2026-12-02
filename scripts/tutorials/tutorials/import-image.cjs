@@ -34,7 +34,7 @@ module.exports = {
       zoom: 1.4
     })
 
-    await t.setFile(win.locator('dialog[open] .image-import-left input[type=file]'), image)
+    await t.pickImages(win.locator('dialog[open] .image-import-left').getByRole('button', { name: '添加图片…' }), image)
     await win.locator('dialog[open] .image-import-left').getByText(/共框选 \d+ 张插图/).waitFor({ timeout: 30000 })
     await t.wait(1500)
     await t.shot({
