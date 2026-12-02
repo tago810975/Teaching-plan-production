@@ -11,6 +11,9 @@ export const FONT_FAMILIES: readonly FontFamily[] = ['song', 'hei', 'kai', 'fang
 /** 界面中显示的名称 */
 export const FONT_LABELS: Readonly<Record<FontFamily, string>> = { song: '宋体', hei: '黑体', kai: '楷体', fang: '仿宋' }
 
+/** 英文、数字（含公式中的字母、数字）统一使用的西文字体；中文仍用各自的中文字体 */
+export const LATIN_FONT = 'Times New Roman'
+
 /** 导出时写入 Word 的东亚字体名 */
 export const WORD_FONT_NAMES: Readonly<Record<FontFamily, string>> = { song: '宋体', hei: '黑体', kai: '楷体', fang: '仿宋' }
 

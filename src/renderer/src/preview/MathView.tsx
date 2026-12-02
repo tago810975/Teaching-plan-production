@@ -2,6 +2,7 @@ import { memo, type KeyboardEvent, type MouseEvent } from 'react'
 import temml from 'temml'
 import { ommlToMathml } from '@core/math/omml-to-mathml'
 import { fixOmmlPrescripts } from '@core/math/omml-prescripts'
+import { markItalicLetters } from '@core/math/mathml-italic'
 
 interface Props {
   latex?: string
@@ -42,7 +43,7 @@ export const MathView = memo(function MathView({ latex, omml, display, onEdit }:
     let html = latexCache.get(key)
     try {
       if (html === undefined) {
-        html = temml.renderToString(latex, { displayMode: display === true, throwOnError: true })
+        html = markItalicLetters(temml.renderToString(latex, { displayMode: display === true, throwOnError: true }))
         if (latexCache.size > 5000) latexCache.clear()
         latexCache.set(key, html)
       }
@@ -60,7 +61,7 @@ export const MathView = memo(function MathView({ latex, omml, display, onEdit }:
     let html = ommlCache.get(key)
     if (html === undefined) {
       // 与导出一致：空底数的上下标 + 主体显示为左上下标（核素 ⁴₂He）
-      html = ommlToMathml(fixOmmlPrescripts(omml), display === true).mathml
+      html = markItalicLetters(ommlToMathml(fixOmmlPrescripts(omml), display === true).mathml)
       if (ommlCache.size > 5000) ommlCache.clear()
       ommlCache.set(key, html)
     }

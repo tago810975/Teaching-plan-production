@@ -1,3 +1,30 @@
+/* 英文、数字统一用 Times New Roman（与导出一致）。用别名限定字符范围：弯引号 ‘’“”、省略号 …、破折号 — 不在其中，
+   仍按中文字体显示（导出时这些字符标为东亚字符）；汉字也不在其中 */
+@font-face {
+  font-family: 'TP Latin';
+  src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('Tinos');
+  unicode-range: U+0000-024F, U+0370-03FF, U+2000-2013, U+2015-2017, U+201E-2025, U+2027-22FF;
+}
+@font-face {
+  font-family: 'TP Latin';
+  font-style: italic;
+  src: local('Times New Roman Italic'), local('TimesNewRomanPS-ItalicMT'), local('Liberation Serif Italic'), local('Tinos Italic');
+  unicode-range: U+0000-024F, U+0370-03FF, U+2000-2013, U+2015-2017, U+201E-2025, U+2027-22FF;
+}
+@font-face {
+  font-family: 'TP Latin';
+  font-weight: bold;
+  src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), local('Liberation Serif Bold'), local('Tinos Bold');
+  unicode-range: U+0000-024F, U+0370-03FF, U+2000-2013, U+2015-2017, U+201E-2025, U+2027-22FF;
+}
+@font-face {
+  font-family: 'TP Latin';
+  font-style: italic;
+  font-weight: bold;
+  src: local('Times New Roman Bold Italic'), local('TimesNewRomanPS-BoldItalicMT'), local('Liberation Serif Bold Italic'), local('Tinos Bold Italic');
+  unicode-range: U+0000-024F, U+0370-03FF, U+2000-2013, U+2015-2017, U+201E-2025, U+2027-22FF;
+}
+
 /*
  * 预览页面。字体与 Word 导出保持一致：西文 Times New Roman，中文宋体，公式 Cambria Math。
  * 浏览器会按字符自动回退，效果与 Word 中“西文字体 + 中文字体”的组合一致。
@@ -38,7 +65,7 @@
 
 .page-header {
   position: absolute;
-  font-family: 'Times New Roman', SimSun, '宋体', 'Songti SC', STSong, serif;
+  font-family: 'TP Latin', SimSun, '宋体', 'Songti SC', STSong, serif;
   line-height: 1.3;
   cursor: pointer;
 }
@@ -91,25 +118,24 @@
   right: 0;
   /* bottom 由 Preview 按页脚距页底（FOOTER_DISTANCE_TWIP）设置，与 Word 中页码的位置一致 */
   text-align: center;
-  font-family: SimSun, '宋体', 'Songti SC', STSong, serif;
+  font-family: 'TP Latin', SimSun, '宋体', 'Songti SC', STSong, serif;
   font-size: 9pt;
 }
 
 /* ---------- 段落 ---------- */
 
 .font-song {
-  font-family: 'Times New Roman', SimSun, '宋体', 'Songti SC', STSong, serif;
+  font-family: 'TP Latin', SimSun, '宋体', 'Songti SC', STSong, serif;
 }
 .font-hei {
   /* 与导出写入的“黑体”一致；没有黑体的系统再退到其他黑体类字体 */
-  font-family: 'Times New Roman', SimHei, '黑体', 'Heiti SC', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  font-family: 'TP Latin', SimHei, '黑体', 'Heiti SC', 'Microsoft YaHei', 'PingFang SC', sans-serif;
 }
 .font-kai {
-  /* 模板“综合题背景”的楷体中，字母与数字也是楷体 */
-  font-family: KaiTi, '楷体', STKaiti, 'Kaiti SC', 'Times New Roman', serif;
+  font-family: 'TP Latin', KaiTi, '楷体', STKaiti, 'Kaiti SC', serif;
 }
 .font-fang {
-  font-family: 'Times New Roman', FangSong, '仿宋', STFangsong, 'FangSong SC', serif;
+  font-family: 'TP Latin', FangSong, '仿宋', STFangsong, 'FangSong SC', serif;
 }
 
 .para {
@@ -245,6 +271,12 @@
 .math--display math {
   math-style: normal;
 }
+/* 字母、数字、公式中的文字用 Times New Roman（与导出一致）；运算符、括号、分数线、根号仍用数学字体 */
+.math math mi,
+.math math mn,
+.math math mtext {
+  font-family: 'TP Latin', 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', SimSun, '宋体', serif;
+}
 
 .math-error {
   color: #b3261e;
@@ -367,16 +399,18 @@
   background: rgba(var(--page-accent, 47, 111, 181), 0.9) !important;
 }
 
-/* 公式字母用正体（设置中修改，默认是）：浏览器对单个字母的 <mi> 自动用数学斜体（text-transform: math-auto），这里关掉；
-   与导出时给 OMML 加的 m:sty="p" 一致 */
-.math-upright math mi {
+/* 公式字母的正体 / 斜体（设置中修改，默认正体）。浏览器自动的数学斜体（text-transform: math-auto）换成数学斜体字符，
+   Times New Roman 中没有，因此一律关掉；斜体时单个字母（MathView 加了 tp-it 类）用 Times New Roman 的斜体 */
+.math math mi {
   text-transform: none;
   font-style: normal;
 }
-/* 教学案的版式设置为斜体时（编辑器根元素上；须在上一条之后，覆盖窗口上的本机设置） */
-.math-italic math mi {
-  text-transform: math-auto;
+.math-upright math mi.tp-it {
   font-style: normal;
+}
+/* 教学案的版式设置为斜体时（编辑器根元素上；须在上一条之后，覆盖窗口上的本机设置） */
+.math-italic math mi.tp-it {
+  font-style: italic;
 }
 
 /* 每页的外框：按缩放后的尺寸占位，页面在其中按原尺寸排版后用 transform 缩放 */

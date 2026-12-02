@@ -16,6 +16,7 @@ import { FLOAT_GAP_EMU, ROOMY_CELL_TWIP, RULE_LINE_COLOR, RULE_LINE_TWIP, STYLE_
 import { WORD_FONT_NAMES } from '../document/fonts'
 import { applyHeadingStyles } from './heading-styles'
 import { applyMathMarks, uprightOmml } from './math-marks'
+import { applyLatinFontStyles, latinFontOmml, splitEastAsianPunct } from './latin-font'
 import { latexToOmml } from '../math/mathml-to-omml'
 import { fixOmmlPrescripts } from '../math/omml-prescripts'
 import type { Asset, FontFamily, HeaderImage, TextMarks } from '../model/types'
@@ -46,7 +47,10 @@ export class DocxExportError extends Error {
 export async function writeDocx({ ir, assets, title, template, mathUpright = false }: ExportInput): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(template)
   // 标题格式来自格式预设：写进模板的同名样式
-  if (ir.styles !== undefined) zip.file('word/styles.xml', applyHeadingStyles(await readText(zip, 'word/styles.xml'), ir.styles))
+  let stylesXml = await readText(zip, 'word/styles.xml')
+  if (ir.styles !== undefined) stylesXml = applyHeadingStyles(stylesXml, ir.styles)
+  // 英文、数字统一用 Times New Roman（模板样式中多为宋体、Calibri；中文字体不变）
+  zip.file('word/styles.xml', applyLatinFontStyles(stylesXml))
   const ctx = new ExportContext(zip, assets)
   ctx.mathUpright = mathUpright
   await ctx.loadTemplate()
@@ -281,6 +285,8 @@ class ExportContext {
         // 空底数的上下标 + 主体 → 左上下标（从 Word 原样保留的公式也要处理）
         omml = applyMathMarks(normalizeOmml(fixOmmlPrescripts(omml)), run)
         if (this.mathUpright) omml = uprightOmml(omml)
+        // 公式中的字母、数字用 Times New Roman（按 m:sty 保留正体 / 斜体，故在正体处理之后）
+        omml = latinFontOmml(omml)
         return run.display === true ? `<m:oMathPara>${omml}</m:oMathPara>` : omml
       }
     }
@@ -510,7 +516,15 @@ function tabsXml(style: StyleKey, stops: readonly number[]): string {
 
 function textRun(text: string, marks: TextMarks | undefined): string {
   if (text === '') return ''
+  // 弯引号、省略号、破折号单独成段并标为东亚字符：西文字体是 Times New Roman，否则会显示成窄小的英文样式
+  const parts = splitEastAsianPunct(text)
+  if (parts.length > 1 || parts[0]?.eastAsia === true) return parts.map((p) => plainTextRun(p.text, marks, p.eastAsia)).join('')
+  return plainTextRun(text, marks, false)
+}
+
+function plainTextRun(text: string, marks: TextMarks | undefined, eastAsianPunct: boolean): string {
   let rPr = ''
+  if (eastAsianPunct && marks?.font === undefined) rPr += '<w:rFonts w:hint="eastAsia"/>'
   if (marks !== undefined) {
     // 只设东亚字体：字母、数字仍用样式中的西文字体
     if (marks.font !== undefined) rPr += `<w:rFonts w:eastAsia="${WORD_FONT_NAMES[marks.font]}" w:hint="eastAsia"/>`

@@ -32,8 +32,17 @@ describe('公式字母用正体', () => {
       (await JSZip.loadAsync(await writeDocx({ ir: buildDocument(p, 'teacher'), assets: {}, title: 't', template: tpl, mathUpright }))).file('word/document.xml')!.async('string')
     const on = await doc(true)
     const off = await doc(false)
-    const runs = (xml: string): string[] => styles(/<m:oMath\b[\s\S]*?<\/m:oMath>/.exec(xml)![0])
-    expect(runs(on).every((s) => s === 'p' || s === 'b')).toBe(true)
-    expect(runs(off).some((s) => s === '-' || s === 'i')).toBe(true)
+    // 字母、数字用 Times New Roman 的普通文字（m:nor）显示，正体 / 斜体由 w:i 表示；运算符仍是数学文字
+    const letterRuns = (xml: string): string[] =>
+      [...(/<m:oMath\b[\s\S]*?<\/m:oMath>/.exec(xml)![0]).matchAll(/<m:r>([\s\S]*?)<\/m:r>/g)]
+        .map((m) => m[1]!)
+        .filter((r) => /<m:t[^>]*>[A-Za-z]+<\/m:t>/.test(r))
+    expect(letterRuns(on).length).toBeGreaterThan(0)
+    expect(letterRuns(on).every((r) => r.includes('<m:nor/>') && r.includes('Times New Roman') && !r.includes('<w:i/>'))).toBe(true)
+    expect(letterRuns(off).every((r) => r.includes('<m:nor/>') && r.includes('<w:i/>'))).toBe(true)
+    // 运算符没有改成普通文字，数学样式照旧（正体设置下为 p）
+    const mathRuns = [...(/<m:oMath\b[\s\S]*?<\/m:oMath>/.exec(on)![0]).matchAll(/<m:r>[\s\S]*?<\/m:r>/g)].map((m) => m[0]).filter((r) => !r.includes('<m:nor/>'))
+    expect(mathRuns.length).toBeGreaterThan(0)
+    expect(styles(mathRuns.join('')).every((s) => s === 'p' || s === 'b')).toBe(true)
   })
 })
