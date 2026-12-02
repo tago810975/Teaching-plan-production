@@ -555,19 +555,19 @@ export function ImageImportDialog({
           }}
         >
           <div className="image-import-tools">
-            <label className="button-like">
+            {/* 系统文件对话框：从上次选图片的文件夹开始（浏览器自带的选择框记不住位置） */}
+            <button
+              type="button"
+              onClick={() =>
+                void window.api
+                  .pickImages(true, figuresOnly ? '选择插图图片' : '选择题目图片')
+                  .then((picked) => {
+                    if (picked.length > 0) void addFiles(picked.map((f) => new File([f.data as Uint8Array<ArrayBuffer>], f.name, { type: f.mime })))
+                  })
+              }
+            >
               添加图片…
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => {
-                  if (e.target.files !== null) void addFiles(e.target.files)
-                  e.target.value = ''
-                }}
-              />
-            </label>
+            </button>
             {img !== null && (
               <button type="button" disabled={img.detecting} onClick={() => void autoDetect(img)} title="重新找出这张图中的插图（替换这张图上的框）">
                 重新自动框选

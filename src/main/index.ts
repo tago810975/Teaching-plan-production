@@ -7,7 +7,8 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { quitWithDevServer } from './dev-lifecycle'
 import { registerWorkBuddyIpc, startWorkBuddy } from './workbuddy'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { ProjectFileError } from '@core/project-file/codec'
 import { DocxReadError } from '@core/import/docx-reader'
 import { DocxExportError } from '@core/export/docx-writer'
@@ -22,7 +23,8 @@ import { readTemplateDefaults } from './template-io'
 import { currentCatalog, deleteTemplateFolder, duplicateTemplate, exportTemplate, importTemplate, loadUserTemplates, userTemplateDir } from './user-templates'
 import { importDocxFiles } from './import-io'
 import { existingExportFiles, exportWord } from './export-io'
-import type { ExportRequest } from '@shared/ipc'
+import { defaultExportDir, dialogDir, rememberDialogDir, rememberExportDir } from './dialog-dirs'
+import type { ExportRequest, PickedFile } from '@shared/ipc'
 import type { Variant } from '@core/model/types'
 import {
   ensureProjectExtension,
@@ -231,12 +233,14 @@ function registerIpc(): void {
     const win = BrowserWindow.fromWebContents(event.sender)
     const options = {
       title: '打开教学案',
+      defaultPath: await dialogDir('project'),
       filters: [PROJECT_FILTER],
       properties: ['openFile' as const]
     }
     const picked = win !== null ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     const filePath = picked.filePaths[0]
     if (picked.canceled || filePath === undefined) return { ok: true, value: null }
+    await rememberDialogDir('project', filePath)
     return openAt(filePath)
   })
 
@@ -262,6 +266,8 @@ function registerIpc(): void {
       return { ok: false, error: `无法使用该文件夹：${describeError(err)}` }
     }
   })
+
+  ipcMain.handle(IPC.pickImages, (event, multiple: boolean, title: string) => pickImages(event.sender, multiple === true, title))
 
   ipcMain.handle(IPC.chooseFolder, (event, defaultPath: string) =>
     pickFolder(event.sender, '选择保存位置', defaultPath)
@@ -297,9 +303,7 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle(IPC.defaultExportDir, async (_event, projectPath: string | null) =>
-    projectPath === null ? getLibraryDir() : dirname(projectPath)
-  )
+  ipcMain.handle(IPC.defaultExportDir, (_event, projectPath: string | null) => defaultExportDir(projectPath))
 
   ipcMain.handle(IPC.exportCheck, (_event, dir: string, baseName: string, variants: Variant[], points?: boolean) =>
     existingExportFiles(dir, baseName, variants, points === true)
@@ -319,7 +323,9 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.exportWord, async (_event, req: ExportRequest) => {
     try {
-      return { ok: true, value: await exportWord(req) }
+      const value = await exportWord(req)
+      await rememberExportDir(req.projectPath ?? null, req.dir).catch(() => undefined)
+      return { ok: true, value }
     } catch (err) {
       return { ok: false, error: `导出失败：${describeError(err)}` }
     }
@@ -330,10 +336,16 @@ function registerIpc(): void {
   ipcMain.handle(IPC.reloadTemplates, () => loadUserTemplates())
   ipcMain.handle(IPC.importTemplate, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    const options = { title: '导入模板', filters: [{ name: '模板压缩包', extensions: ['zip'] }], properties: ['openFile' as const] }
+    const options = {
+      title: '导入模板',
+      defaultPath: await dialogDir('template'),
+      filters: [{ name: '模板压缩包', extensions: ['zip'] }],
+      properties: ['openFile' as const]
+    }
     const picked = win !== null ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     const zipPath = picked.filePaths[0]
     if (picked.canceled || zipPath === undefined) return { ok: true, value: null }
+    await rememberDialogDir('template', zipPath)
     try {
       await importTemplate(zipPath)
       return { ok: true, value: await loadUserTemplates() }
@@ -346,11 +358,12 @@ function registerIpc(): void {
     const name = currentCatalog().user.find((u) => u.id === presetId)?.name ?? currentCatalog().builtin.find((b) => b.id === presetId)?.name ?? presetId
     const options = {
       title: '导出模板',
-      defaultPath: join(app.getPath('desktop'), `模板-${name.replace(/[\\/:*?"<>|]/g, '_')}.zip`),
+      defaultPath: join(await dialogDir('template'), `模板-${name.replace(/[\\/:*?"<>|]/g, '_')}.zip`),
       filters: [{ name: '模板压缩包', extensions: ['zip'] }]
     }
     const picked = win !== null ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
     if (picked.canceled || picked.filePath === undefined) return { ok: true, value: null }
+    await rememberDialogDir('template', picked.filePath)
     try {
       await exportTemplate(presetId, picked.filePath)
       return { ok: true, value: picked.filePath }
@@ -466,7 +479,7 @@ function registerIpc(): void {
         title: '保存教学案',
         defaultPath:
           req.filePath ??
-          join(await getLibraryDir(), `${sanitizeFileName(req.suggestedName)}.${PROJECT_FILE_EXTENSION}`),
+          join(await dialogDir('project'), `${sanitizeFileName(req.suggestedName)}.${PROJECT_FILE_EXTENSION}`),
         filters: [PROJECT_FILTER]
       }
       const picked = win !== null ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
@@ -474,6 +487,7 @@ function registerIpc(): void {
         return { ok: true, value: null }
       }
       target = ensureProjectExtension(picked.filePath)
+      await rememberDialogDir('project', target)
     }
     try {
       await writeProjectFile(target, req.bundle, app.getVersion())
@@ -559,9 +573,43 @@ async function pickDocx(sender: Electron.WebContents, multiple: boolean): Promis
   const win = BrowserWindow.fromWebContents(sender)
   const options: Electron.OpenDialogOptions = {
     title: '选择 Word 题目文档',
+    defaultPath: await dialogDir('word'),
     filters: [{ name: 'Word 文档', extensions: ['docx'] }],
     properties: multiple ? ['openFile', 'multiSelections'] : ['openFile']
   }
   const picked = win !== null ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-  return picked.canceled ? [] : picked.filePaths
+  if (picked.canceled) return []
+  if (picked.filePaths[0] !== undefined) await rememberDialogDir('word', picked.filePaths[0])
+  return picked.filePaths
+}
+
+const IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml'
+}
+
+/** 选图片（系统对话框，从上次的文件夹开始；浏览器自带的选择框记不住位置） */
+async function pickImages(sender: Electron.WebContents, multiple: boolean, title: string): Promise<PickedFile[]> {
+  const win = BrowserWindow.fromWebContents(sender)
+  const options: Electron.OpenDialogOptions = {
+    title,
+    defaultPath: await dialogDir('image'),
+    filters: [{ name: '图片', extensions: Object.keys(IMAGE_MIME) }],
+    properties: multiple ? ['openFile', 'multiSelections'] : ['openFile']
+  }
+  const picked = win !== null ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+  if (picked.canceled || picked.filePaths.length === 0) return []
+  await rememberDialogDir('image', picked.filePaths[0]!)
+  return Promise.all(
+    picked.filePaths.map(async (p) => ({
+      name: basename(p),
+      mime: IMAGE_MIME[extname(p).slice(1).toLowerCase()] ?? 'application/octet-stream',
+      data: new Uint8Array(await readFile(p))
+    }))
+  )
 }

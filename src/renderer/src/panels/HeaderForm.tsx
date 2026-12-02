@@ -2,7 +2,7 @@
  * 页眉设置：Logo、左侧文字、电话（含图标）、右侧文字、水印。
  * 图片随工程文件保存，换电脑打开时页眉保持不变。
  */
-import { useRef, useState, type Dispatch } from 'react'
+import { useState, type Dispatch } from 'react'
 import { createAsset } from '@core/project-file/codec'
 import type { HeaderImage, PageHeader } from '@core/model/types'
 import type { EditorAction, HeaderImageSlot } from '../state/store'
@@ -69,7 +69,6 @@ function ImageField(props: {
   compact?: boolean
 }) {
   const { label, slot, header, assetUrls, dispatch } = props
-  const inputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
   const image = header[slot]
 
@@ -103,7 +102,15 @@ function ImageField(props: {
           )}
         </div>
         <div className="image-field-actions">
-          <button type="button" onClick={() => inputRef.current?.click()}>
+          <button
+            type="button"
+            onClick={() =>
+              void window.api.pickImages(false, `选择${label}`).then((picked) => {
+                const f = picked[0]
+                if (f !== undefined) void replace(new File([f.data as Uint8Array<ArrayBuffer>], f.name, { type: f.mime }))
+              })
+            }
+          >
             {image === undefined ? '选择图片…' : '更换…'}
           </button>
           {image !== undefined && (
@@ -118,17 +125,6 @@ function ImageField(props: {
         </div>
       </div>
       {error !== null && <p className="field-error">{error}</p>}
-      <input
-        ref={inputRef}
-        type="file"
-        accept={ACCEPTED.join(',')}
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file !== undefined) void replace(file)
-        }}
-      />
     </div>
   )
 }

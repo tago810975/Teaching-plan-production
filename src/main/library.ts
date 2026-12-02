@@ -59,6 +59,19 @@ async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
   }
 }
 
+/** 读取设置中的一项（供其他模块记录各自的设置，如文件对话框的位置） */
+export async function readSettingsField(key: string): Promise<unknown> {
+  const settings = await readJsonFile<Record<string, unknown>>(settingsPath(), {})
+  return settings[key]
+}
+
+/** 写入设置中的一项，其他设置不变 */
+export async function writeSettingsField(key: string, value: unknown): Promise<void> {
+  const settings = await readJsonFile<Record<string, unknown>>(settingsPath(), {})
+  await mkdir(app.getPath('userData'), { recursive: true })
+  await writeFile(settingsPath(), JSON.stringify({ ...settings, [key]: value }, null, 2))
+}
+
 // ---------- 库目录 ----------
 
 async function readInstallerLibraryDir(): Promise<string | null> {

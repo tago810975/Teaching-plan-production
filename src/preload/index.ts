@@ -31,6 +31,7 @@ const api: RendererApi = {
   listProjects: () => ipcRenderer.invoke(IPC.listProjects),
   chooseLibraryDir: () => ipcRenderer.invoke(IPC.chooseLibraryDir),
   chooseFolder: (defaultPath) => ipcRenderer.invoke(IPC.chooseFolder, defaultPath),
+  pickImages: (multiple, title) => ipcRenderer.invoke(IPC.pickImages, multiple, title),
   createProject: (request) => ipcRenderer.invoke(IPC.createProject, request),
   removeRecent: (filePath) => ipcRenderer.invoke(IPC.removeRecent, filePath),
   revealInFolder: (filePath) => ipcRenderer.send(IPC.revealInFolder, filePath),

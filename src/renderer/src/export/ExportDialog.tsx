@@ -46,7 +46,7 @@ export function ExportDialog({ bundle, projectPath, onDone, onCancel }: Props) {
     setBusy(true)
     try {
       const replacementAssets = await rasterizeForWord(bundle)
-      const result = await window.api.exportWord({ bundle, variants, points, dir, baseName: baseName.trim(), replacementAssets })
+      const result = await window.api.exportWord({ bundle, variants, points, dir, projectPath, baseName: baseName.trim(), replacementAssets })
       if (result.ok) onDone(result.value.files)
       else setError(result.error)
     } catch (err) {

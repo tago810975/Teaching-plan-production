@@ -25,6 +25,7 @@ export const IPC = {
   listProjects: 'library:list',
   chooseLibraryDir: 'library:choose-dir',
   chooseFolder: 'dialog:choose-folder',
+  pickImages: 'dialog:pick-images',
   createProject: 'project:create',
   removeRecent: 'library:remove-recent',
   revealInFolder: 'shell:reveal',
@@ -142,12 +143,21 @@ export interface ImportedContent {
   report: ImportReport
 }
 
+/** 在对话框中选的文件（内容已读出） */
+export interface PickedFile {
+  name: string
+  mime: string
+  data: Uint8Array
+}
+
 export interface ExportRequest {
   bundle: ProjectBundle
   variants: Variant[]
   /** 同时导出知识点重点难点汇总（“(T)名称(知识点重点难点).docx”） */
   points?: boolean
   dir: string
+  /** 教学案文件路径（未保存时不填）：记住这份教学案导出到的文件夹 */
+  projectPath?: string | null
   /** 文件名主体，如“动态圆专题”，实际文件名为“(T)动态圆专题.docx”“(S)动态圆专题.docx” */
   baseName: string
   /** Word 不支持的图片（SVG、WebP）在界面中转成的 PNG，按原资源 ID 替换 */
@@ -248,6 +258,8 @@ export interface RendererApi {
   chooseLibraryDir(): Promise<Result<string | null>>
   /** 选择一个文件夹（新建教学案时更改保存位置）；用户取消时返回 null */
   chooseFolder(defaultPath: string): Promise<string | null>
+  /** 选图片：系统文件对话框，从上次选图片的文件夹开始；取消时为空数组 */
+  pickImages(multiple: boolean, title: string): Promise<PickedFile[]>
   /** 新建教学案并立即保存为文件；dir 为 null 时保存到教学案库 */
   createProject(request: { title: string; dir: string | null; templateId: string; presetId: string }): Promise<Result<OpenedProject>>
   removeRecent(filePath: string): Promise<void>
