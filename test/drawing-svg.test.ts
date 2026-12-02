@@ -62,4 +62,29 @@ describe('形状示意图 → SVG', () => {
     )
     expect(isPlainTextBox(noBorder)).toBe(true)
   })
+
+  it('文本框中的文字按框的宽度折行（汉字可在任意处断开，英文单词不拆开，句末标点不放在行首）', () => {
+    // 框宽 31.2 磅，左右边距各 7.2 磅，可用 16.8 磅：9 磅的汉字每行只放得下一个（与 Word 相同）
+    const txbx = '<wps:txbx><w:txbxContent><w:p><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>高频交流电源</w:t></w:r></w:p></w:txbxContent></wps:txbx>'
+    const svg = drawingToSvg(gd(wsp(`${xfrm(0, 0, 396240, 1008000)}<a:prstGeom prst="rect"/><a:noFill/><a:ln><a:noFill/></a:ln>`, txbx)), 396240, 1008000, () => undefined)!.svg
+    expect([...svg.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map((m) => m[1])).toEqual(['高', '频', '交', '流', '电', '源'])
+  })
+
+  it('wrapRuns：英文单词与短标注不拆开，标点跟在上一行末尾', async () => {
+    const { wrapRuns } = await import('@core/import/drawing-svg')
+    const run = (text: string) => ({ text, size: 18, o: {} })
+    const lines = (text: string, width: number) => wrapRuns([run(text)], width).map((l) => l.map((r) => r.text).join(''))
+    expect(lines('ωt', 3)).toEqual(['ωt'])
+    expect(lines('磁感线。', 27)).toEqual(['磁感线。'])
+    expect(lines('电流 I = 2 A', 30)).toEqual(['电流 I', '= 2 A'])
+  })
+
+  it('不折行（wrap="none"）与竖排文本框', () => {
+    const txbx = '<wps:txbx><w:txbxContent><w:p><w:r><w:t>高频交流电源</w:t></w:r></w:p></w:txbxContent></wps:txbx>'
+    const shapeXml = `${xfrm(0, 0, 396240, 1008000)}<a:prstGeom prst="rect"/>${line}`
+    const noWrap = drawingToSvg(gd(wsp(shapeXml, txbx + '<wps:bodyPr wrap="none"/>')), 396240, 1008000, () => undefined)!.svg
+    expect(noWrap).toContain('>高频交流电源</tspan>')
+    const vertical = drawingToSvg(gd(wsp(shapeXml, txbx + '<wps:bodyPr vert="eaVert"/>')), 396240, 1008000, () => undefined)!.svg
+    expect(vertical).toContain('writing-mode="vertical-rl"')
+  })
 })

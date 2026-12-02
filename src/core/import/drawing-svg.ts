@@ -455,13 +455,18 @@ function textBox(wsp: Element, w: number, h: number): string {
   const rIns = Number(bodyPr?.getAttribute('rIns') ?? 91440)
   const bIns = Number(bodyPr?.getAttribute('bIns') ?? 45720)
   const anchor = bodyPr?.getAttribute('anchor') ?? 't'
+  // 竖排文字（eaVert：汉字直立；vert / vert270 等：整体旋转）：按竖排显示，列宽为文本框的高度
+  const vert = bodyPr?.getAttribute('vert') ?? 'horz'
+  const vertical = vert !== 'horz'
+  // 文字按文本框宽度自动折行（与 Word 相同）；wrap="none" 时不折行
+  const wrap = bodyPr?.getAttribute('wrap') !== 'none'
 
-  const lines: Array<{ spans: string; size: number; align: string }> = []
+  const paragraphs: Array<{ runs: TextRun[]; size: number; align: string }> = []
   for (const p of descendants(content, W, 'p')) {
     const pPr = child(p, W, 'pPr')
     const align = attr(pPr && child(pPr, W, 'jc'), W, 'val') ?? 'left'
     const defaultSize = sizeOf(pPr && child(pPr, W, 'rPr'))
-    let spans = ''
+    const runs: TextRun[] = []
     let maxSize = 0
     for (const node of allDescendants(p)) {
       if (node.namespaceURI === W && node.localName === 'r' && !isInsideMath(node)) {
@@ -470,11 +475,15 @@ function textBox(wsp: Element, w: number, h: number): string {
         if (text === '') continue
         const size = sizeOf(rPr) ?? defaultSize ?? DEFAULT_SIZE_HALF_PT
         maxSize = Math.max(maxSize, size)
-        spans += tspan(text, size, {
-          italic: attr(rPr && child(rPr, W, 'i'), W, 'val') !== '0' && rPr !== undefined && child(rPr, W, 'i') !== undefined,
-          bold: rPr !== undefined && child(rPr, W, 'b') !== undefined && attr(child(rPr, W, 'b'), W, 'val') !== '0',
-          script: attr(rPr && child(rPr, W, 'vertAlign'), W, 'val'),
-          color: attr(rPr && child(rPr, W, 'color'), W, 'val')
+        runs.push({
+          text,
+          size,
+          o: {
+            italic: attr(rPr && child(rPr, W, 'i'), W, 'val') !== '0' && rPr !== undefined && child(rPr, W, 'i') !== undefined,
+            bold: rPr !== undefined && child(rPr, W, 'b') !== undefined && attr(child(rPr, W, 'b'), W, 'val') !== '0',
+            script: attr(rPr && child(rPr, W, 'vertAlign'), W, 'val'),
+            color: attr(rPr && child(rPr, W, 'color'), W, 'val')
+          }
         })
       } else if (node.namespaceURI === M && node.localName === 'oMath') {
         // 文本框中的公式：按文字显示，字母用斜体
@@ -484,29 +493,114 @@ function textBox(wsp: Element, w: number, h: number): string {
           const text = descendants(r, M, 't').map((t) => t.textContent ?? '').join('')
           const inSub = r.parentNode !== null && (r.parentNode as Element).localName === 'sub'
           const inSup = r.parentNode !== null && (r.parentNode as Element).localName === 'sup'
-          spans += tspan(text, size, { italic: /[A-Za-z]/.test(text), script: inSub ? 'subscript' : inSup ? 'superscript' : undefined })
+          runs.push({ text, size, o: { italic: /[A-Za-z]/.test(text), script: inSub ? 'subscript' : inSup ? 'superscript' : undefined } })
         }
       }
     }
-    lines.push({ spans, size: maxSize || defaultSize || DEFAULT_SIZE_HALF_PT, align })
+    paragraphs.push({ runs, size: maxSize || defaultSize || DEFAULT_SIZE_HALF_PT, align })
   }
-  if (lines.every((l) => l.spans === '')) return ''
+  if (paragraphs.every((p) => p.runs.length === 0)) return ''
+
+  // 竖排时“行”沿竖直方向排，可用长度为文本框的高度
+  const lineLength = vertical ? h - tIns - bIns : w - lIns - rIns
+  const lines: Array<{ runs: TextRun[]; size: number; align: string }> = []
+  for (const p of paragraphs) {
+    const wrapped = wrap && lineLength > 0 ? wrapRuns(p.runs, lineLength / EMU_PER_PT) : [p.runs]
+    for (const runs of wrapped) lines.push({ runs, size: p.size, align: p.align })
+  }
 
   const lineHeights = lines.map((l) => (l.size / 2) * EMU_PER_PT * 1.25)
   const total = lineHeights.reduce((a, b) => a + b, 0)
-  const avail = h - tIns - bIns
-  let y = tIns + (anchor === 'ctr' ? (avail - total) / 2 : anchor === 'b' ? avail - total : 0)
   let out = ''
-  lines.forEach((line, i) => {
-    const lh = lineHeights[i]!
-    y += lh
-    if (line.spans === '') return
-    const x = line.align === 'center' ? w / 2 : line.align === 'right' ? w - rIns : lIns
-    const anchorAttr = line.align === 'center' ? 'middle' : line.align === 'right' ? 'end' : 'start'
-    out += `<text x="${pt(x)}" y="${pt(y - lh * 0.22)}" text-anchor="${anchorAttr}" font-family="'Times New Roman', SimSun, serif">${line.spans}</text>`
-  })
+  if (!vertical) {
+    const avail = h - tIns - bIns
+    let y = tIns + (anchor === 'ctr' ? (avail - total) / 2 : anchor === 'b' ? avail - total : 0)
+    lines.forEach((line, i) => {
+      const lh = lineHeights[i]!
+      y += lh
+      if (line.runs.length === 0) return
+      const x = line.align === 'center' ? w / 2 : line.align === 'right' ? w - rIns : lIns
+      const anchorAttr = line.align === 'center' ? 'middle' : line.align === 'right' ? 'end' : 'start'
+      out += `<text x="${pt(x)}" y="${pt(y - lh * 0.22)}" text-anchor="${anchorAttr}" font-family="'Times New Roman', SimSun, serif">${line.runs.map((r) => tspan(r.text, r.size, r.o)).join('')}</text>`
+    })
+  } else {
+    // 竖排：列从右往左排；anchor 的 t / ctr / b 对应列在水平方向靠右 / 居中 / 靠左
+    const avail = w - lIns - rIns
+    let x = w - rIns - (anchor === 'ctr' ? (avail - total) / 2 : anchor === 'b' ? avail - total : 0)
+    lines.forEach((line, i) => {
+      const lh = lineHeights[i]!
+      const cx = x - lh / 2
+      x -= lh
+      if (line.runs.length === 0) return
+      const y = line.align === 'center' ? h / 2 : line.align === 'right' ? h - bIns : tIns
+      const anchorAttr = line.align === 'center' ? 'middle' : line.align === 'right' ? 'end' : 'start'
+      out += `<text x="${pt(cx)}" y="${pt(y)}" writing-mode="vertical-rl" text-anchor="${anchorAttr}" font-family="'Times New Roman', SimSun, serif">${line.runs.map((r) => tspan(r.text, r.size, r.o)).join('')}</text>`
+    })
+  }
   // 文字以“磅”为单位书写再整体放大：浏览器对字号有上限，直接用 EMU（9 磅 = 114300）会被截断成小点
   return out === '' ? '' : `<g transform="scale(${EMU_PER_PT})">${out}</g>`
+}
+
+interface TextRun {
+  text: string
+  /** 半磅 */
+  size: number
+  o: { italic?: boolean; bold?: boolean; script?: string | undefined; color?: string | undefined }
+}
+
+/** 估算字符宽度（磅）：汉字、全角符号为一个字号，英文按 Times New Roman 的大致字宽 */
+function charWidth(ch: string, sizePt: number): number {
+  const c = ch.codePointAt(0)!
+  if (c >= 0x2e80 || (c >= 0x2010 && c <= 0x206f && c !== 0x2013 && c !== 0x2014)) return sizePt
+  if (ch === ' ') return sizePt * 0.25
+  if (/[il.,;:'!|ijt]/.test(ch)) return sizePt * 0.28
+  if (/[mwMW]/.test(ch)) return sizePt * 0.85
+  if (/[A-Z]/.test(ch)) return sizePt * 0.68
+  return sizePt * 0.5
+}
+
+/** 不能出现在行首的标点（放回上一行末尾，与 Word 的中文换行规则相同） */
+const NO_LINE_START = /^[，。、；：！？）》」』】〕’”%,.;:!?)\]}]$/
+
+/**
+ * 按可用宽度（磅）把一段文字折成多行：汉字之间都可以断开，英文单词、数字不拆开；
+ * 单个单词比整行还宽时才拆开。
+ */
+export function wrapRuns(runs: TextRun[], widthPt: number): TextRun[][] {
+  // 拆成不可再分的片段：一个汉字或标点，或一个英文单词（含其后的空格）
+  const pieces: Array<{ run: number; text: string; width: number }> = []
+  runs.forEach((r, ri) => {
+    const sizePt = (r.size / 2) * (r.o.script === 'subscript' || r.o.script === 'superscript' ? 0.65 : 1)
+    for (const m of r.text.matchAll(/[A-Za-z0-9\u0370-\u03ff′'.\-+=/]+ *|./gsu)) {
+      const text = m[0]
+      pieces.push({ run: ri, text, width: [...text].reduce((a, ch) => a + charWidth(ch, sizePt), 0) })
+    }
+  })
+  const lines: Array<typeof pieces> = [[]]
+  let used = 0
+  for (const piece of pieces) {
+    const line = lines[lines.length - 1]!
+    const fits = used + piece.width <= widthPt + 0.01
+    if (fits || line.length === 0 || NO_LINE_START.test(piece.text)) {
+      line.push(piece)
+      used += piece.width
+    } else {
+      lines.push([piece])
+      used = piece.width
+    }
+  }
+  // 片段按原来的格式合并回 tspan
+  return lines.map((line) => {
+    const out: TextRun[] = []
+    for (const piece of line) {
+      const last = out[out.length - 1]
+      if (last !== undefined && (last as TextRun & { _i?: number })._i === piece.run) last.text += piece.text
+      else out.push(Object.assign({ ...runs[piece.run]!, text: piece.text }, { _i: piece.run }))
+    }
+    // 行末空格不显示
+    if (out.length > 0) out[out.length - 1]!.text = out[out.length - 1]!.text.replace(/ +$/, '')
+    return out.map(({ text, size, o }) => ({ text, size, o }))
+  })
 }
 
 function tspan(
