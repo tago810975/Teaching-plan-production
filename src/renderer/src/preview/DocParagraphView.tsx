@@ -95,7 +95,8 @@ export const DocParagraphView = memo(function DocParagraphView({
 }: Props) {
   const spec = useContext(StylesContext)[p.style]
   const css = previewCss(spec)
-  // Word 中相邻段落的段后、段前间距是相加的，CSS 的 margin 会合并，所以改用 padding
+  // 段前、段后用 padding（不让 CSS 自行合并外边距）：测量时得到完整的段距，
+  // 相邻段距如何合并、页顶是否省去段前，由分页（paginate 的 WPS 规则）决定，并在页面上把段落上移相应距离
   const style: CSSProperties = {
     fontSize: css.fontSize,
     fontWeight: css.fontWeight,

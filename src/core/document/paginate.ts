@@ -6,6 +6,11 @@
  * 与 Word 一致的规则：
  * - 页面最后一段的段后间距可以超出页底（被截掉），不会因此把该段推到下一页；
  * - 段落拆开后，开启孤行控制的样式两边各至少保留 2 行，否则至少 1 行。
+ *
+ * 可选规则（PaginateOptions，WPS 的排版方式，按 WPS 导出的 PDF 实测）：
+ * - collapseSpacing：相邻两段之间取“上段段后、下段段前”中较大的一个，而不是相加（Word 是相加）；
+ * - suppressSpaceBeforeAtPageTop：自动换页后，页顶第一段的段前间距不计（第 1 页开头照常计入）。
+ * 被省去的间距记在 PageSlice.pullUp 中，预览据此把段落上移，看到的位置与分页一致。
  */
 
 export interface MeasuredParagraph {
@@ -13,6 +18,8 @@ export interface MeasuredParagraph {
   height: number
   /** 其中段后间距的高度；排在页底时这部分可以超出页面 */
   spaceAfter?: number
+  /** 其中段前间距的高度（段距合并、页顶省去段前时用到） */
+  spaceBefore?: number
   keepNext?: boolean
   /** 段中不分页；为 false 且提供了 lineBreaks 时可以按行拆分 */
   keepLines?: boolean
@@ -31,25 +38,52 @@ export interface PageSlice {
   index: number
   from: number
   to?: number
+  /** 段落开头被省去的间距（段距合并或页顶省去段前），显示时把段落上移这么多 */
+  pullUp?: number
 }
 
-export function paginate(items: readonly MeasuredParagraph[], pageHeight: number): PageSlice[][] {
+export interface PaginateOptions {
+  /** 相邻两段的段后、段前间距取较大者（WPS），不相加（Word） */
+  collapseSpacing?: boolean
+  /** 自动换页后页顶第一段不计段前间距（第 1 页开头照常计入） */
+  suppressSpaceBeforeAtPageTop?: boolean
+}
+
+export function paginate(items: readonly MeasuredParagraph[], pageHeight: number, options: PaginateOptions = {}): PageSlice[][] {
   const pages: PageSlice[][] = [[]]
   let used = 0
+  /** 当前页最后一段的段后间距（当前页为空时为 null） */
+  let lastAfter: number | null = null
   const current = (): PageSlice[] => pages[pages.length - 1]!
+  const startPage = (): void => {
+    pages.push([])
+    used = 0
+    lastAfter = null
+  }
   const newPage = (): void => {
-    if (current().length > 0) {
-      pages.push([])
-      used = 0
-    }
+    if (current().length > 0) startPage()
+  }
+  /** 第 index 段从头排在当前位置时省去的间距 */
+  const overlapAt = (index: number, after: number | null, pageEmpty: boolean): number => {
+    const before = items[index]!.spaceBefore ?? 0
+    if (pageEmpty) return options.suppressSpaceBeforeAtPageTop === true && pages.length > 1 ? before : 0
+    return options.collapseSpacing === true ? Math.min(after ?? 0, before) : 0
   }
   const place = (index: number, from = 0): void => {
-    current().push(from === 0 ? { index, from } : { index, from })
-    used += items[index]!.height - from
+    const pull = from === 0 ? overlapAt(index, lastAfter, current().length === 0) : 0
+    current().push(pull > 0 ? { index, from, pullUp: pull } : { index, from })
+    used += items[index]!.height - from - pull
+    lastAfter = items[index]!.spaceAfter ?? 0
   }
   const fitsWhole = (from: number, to: number): boolean => {
     let h = used
-    for (let k = from; k <= to; k++) h += items[k]!.height
+    let after = lastAfter
+    let empty = current().length === 0
+    for (let k = from; k <= to; k++) {
+      h += items[k]!.height - overlapAt(k, after, empty)
+      after = items[k]!.spaceAfter ?? 0
+      empty = false
+    }
     return h - (items[to]!.spaceAfter ?? 0) <= pageHeight
   }
 
@@ -58,16 +92,16 @@ export function paginate(items: readonly MeasuredParagraph[], pageHeight: number
     const item = items[index]!
     let from = startFrom
     for (;;) {
-      const remaining = item.height - from
+      const pull = from === 0 ? overlapAt(index, lastAfter, current().length === 0) : 0
+      const remaining = item.height - from - pull
       if (used + remaining - (item.spaceAfter ?? 0) <= pageHeight) {
         place(index, from)
         return
       }
-      const cut = splitPoint(item, from, pageHeight - used)
+      const cut = splitPoint(item, from, pageHeight - used + pull)
       if (cut !== null) {
-        current().push({ index, from, to: cut })
-        pages.push([])
-        used = 0
+        current().push(pull > 0 ? { index, from, to: cut, pullUp: pull } : { index, from, to: cut })
+        startPage()
         from = cut
         continue
       }
@@ -111,9 +145,15 @@ export function paginate(items: readonly MeasuredParagraph[], pageHeight: number
 
   function fitsWithFirstLines(from: number, last: number): boolean {
     let h = used
-    for (let k = from; k < last; k++) h += items[k]!.height
+    let after = lastAfter
+    let empty = current().length === 0
+    for (let k = from; k < last; k++) {
+      h += items[k]!.height - overlapAt(k, after, empty)
+      after = items[k]!.spaceAfter ?? 0
+      empty = false
+    }
     if (h > pageHeight) return false
-    return splitPoint(items[last]!, 0, pageHeight - h) !== null
+    return splitPoint(items[last]!, 0, pageHeight - h + overlapAt(last, after, empty)) !== null
   }
 }
 

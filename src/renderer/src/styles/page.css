@@ -89,7 +89,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 22pt;
+  /* bottom 由 Preview 按页脚距页底（FOOTER_DISTANCE_TWIP）设置，与 Word 中页码的位置一致 */
   text-align: center;
   font-family: SimSun, '宋体', 'Songti SC', STSong, serif;
   font-size: 9pt;
@@ -237,7 +237,12 @@
 .math math {
   font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', math;
   font-size: 1em;
-  /* Word 的行内公式默认按显示样式排版，分数保持正常大小 */
+  /* 行内公式按紧凑样式：分数的分子、分母缩小，与 WPS 一致（WPS 不论“小分式”设置都这样显示；
+     Word 在 smallFrac 关闭时按正常大小显示）。老师们用 WPS 打开导出的文档，预览的行高与分页以 WPS 为准 */
+  math-style: compact;
+}
+/* 独占一行的公式仍按显示样式 */
+.math--display math {
   math-style: normal;
 }
 

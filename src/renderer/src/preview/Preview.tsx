@@ -17,6 +17,7 @@ import type { FormatOp } from '@core/model/markup'
 import type { FormatPreset } from '@core/presets'
 import type { TextRange } from '../state/store'
 import { contentWidthTwip, twipToPt } from '@core/document/units'
+import { bodyBottomTwip, FOOTER_DISTANCE_TWIP } from '@core/document/header'
 import { DocParagraphView, type MathRun, type OptionImageHandlers, type ParagraphFocus } from './DocParagraphView'
 import type { FigureChangeHandler } from './FigureImage'
 import { PageHeaderView, PageWatermark } from './PageHeaderView'
@@ -105,7 +106,8 @@ export function Preview({
   )
 
   const { page } = ir
-  const bodyHeightTwip = page.heightTwip - ir.bodyTopTwip - page.marginBottomTwip
+  // 正文区：上边由页眉决定，下边由页脚决定（页眉、页脚高过页边距时 Word 会把正文往里推）
+  const bodyHeightTwip = page.heightTwip - ir.bodyTopTwip - bodyBottomTwip(page)
   const pageWidthPt = twipToPt(page.widthTwip)
   const pageHeightPt = twipToPt(page.heightTwip)
 
@@ -123,7 +125,9 @@ export function Preview({
       const el = els[i]
       const top = el?.offsetTop ?? 0
       const next = els[i + 1]?.offsetTop ?? bottom
-      const spaceAfter = el === undefined ? 0 : parseFloat(getComputedStyle(el).paddingBottom) || 0
+      const cs = el === undefined ? null : getComputedStyle(el)
+      const spaceAfter = cs === null ? 0 : parseFloat(cs.paddingBottom) || 0
+      const spaceBefore = cs === null ? 0 : parseFloat(cs.paddingTop) || 0
       // 作答留白与带浮动图片的段落不拆分；其余未设“段中不分页”的段落可按行拆分
       // 含表格的段落整块排在一页（不按文字行拆开）
       const splittable =
@@ -131,6 +135,7 @@ export function Preview({
       return {
         height: next - top,
         spaceAfter,
+        spaceBefore,
         keepNext: p.keepNext,
         keepLines: p.keepLines,
         pageBreakBefore: p.pageBreakBefore,
@@ -138,7 +143,7 @@ export function Preview({
       }
     })
     const bodyHeightPx = twipToPt(bodyHeightTwip) * PT_TO_PX
-    setLayout({ ir, pages: paginate(items, bodyHeightPx), heights: items.map((it) => it.height) })
+    setLayout({ ir, pages: paginate(items, bodyHeightPx, WPS_SPACING), heights: items.map((it) => it.height) })
   }, [ir, fontsReady, bodyHeightTwip])
 
   const pageCount = layout?.pages.length ?? 1
@@ -267,17 +272,27 @@ export function Preview({
                       : {})}
                   />
                 )
-                if (slice.from === 0 && slice.to === undefined) return view
+                // 段距合并、页顶省去段前：段落上移被省去的间距（与分页计算一致）
+                const pull = slice.pullUp ?? 0
+                if (slice.from === 0 && slice.to === undefined) {
+                  return pull > 0 ? (
+                    <div key={p.key} style={{ marginTop: `${-pull}px` }}>
+                      {view}
+                    </div>
+                  ) : (
+                    view
+                  )
+                }
                 // 跨页的段落：本页只显示 from 到 to 这一段
                 const end = slice.to ?? heights[slice.index] ?? 0
                 return (
-                  <div key={`${p.key}@${slice.from}`} className="para-slice" style={{ height: `${end - slice.from}px` }}>
-                    <div style={{ marginTop: `${-slice.from}px` }}>{view}</div>
+                  <div key={`${p.key}@${slice.from}`} className="para-slice" style={{ height: `${end - slice.from - pull}px` }}>
+                    <div style={{ marginTop: `${-slice.from - pull}px` }}>{view}</div>
                   </div>
                 )
               })}
             </div>
-            <footer className="page-footer">
+            <footer className="page-footer" style={{ bottom: `${twipToPt(FOOTER_DISTANCE_TWIP)}pt` }}>
               第 {pageIndex + 1} 页 共 {current.length} 页
             </footer>
           </section>
@@ -291,6 +306,13 @@ export function Preview({
     </StylesContext.Provider>
   )
 }
+
+/**
+ * 分页按 WPS 的排版方式（老师们用 WPS 打开导出的文档；按 WPS 导出的 PDF 实测）：
+ * 相邻两段的段后、段前取较大者，自动换页后页顶第一段不计段前。
+ * Word 中段距是相加的，用 Word 打开时每页能排的内容会少一些。
+ */
+const WPS_SPACING = { collapseSpacing: true, suppressSpaceBeforeAtPageTop: true } as const
 
 /**
  * 段落中相邻两行之间的分界线（相对段落顶端，像素）。
