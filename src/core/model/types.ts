@@ -171,6 +171,25 @@ export interface QuestionFigure {
   offsetYEmu?: number
 }
 
+/** 题干表格可选的位置：与题图相同，但没有自由位置 */
+export type TablePlacement = Exclude<FigurePlacement, 'free'>
+
+/**
+ * 题干中的表格：与题图一样单独列出，可设置位置（题干下方、居中、题干右侧环绕、选项右侧、某小问下方、全部文字下方）。
+ * 表格内容仍是 TableInline（在表格编辑器中修改）。
+ */
+export interface QuestionTable {
+  table: TableInline
+  placement: TablePlacement
+  /**
+   * below / center：排在题干第几段之后（不填则在题干末尾）；
+   * right：环绕的是题干第几段（不填则为第一段）
+   */
+  anchorParagraph?: number
+  /** below-item：排在第几个小问之后 */
+  anchorItem?: number
+}
+
 export interface SubQuestion {
   id: string
   content: RichText
@@ -222,6 +241,8 @@ export interface Question {
   /** 题干，第一段紧跟题号 */
   stem: RichText
   figures: QuestionFigure[]
+  /** 题干表格（独立设置位置）；旧数据中嵌在题干里的表格，打开时移到这里（见 question-tables.ts） */
+  tables?: QuestionTable[]
   options: ChoiceOption[]
   subQuestions: SubQuestion[]
   // 以下为仅教师版可见的内容

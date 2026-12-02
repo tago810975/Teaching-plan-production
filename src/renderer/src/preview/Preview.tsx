@@ -131,7 +131,7 @@ export function Preview({
       // 作答留白与带浮动图片的段落不拆分；其余未设“段中不分页”的段落可按行拆分
       // 含表格的段落整块排在一页（不按文字行拆开）
       const splittable =
-        el !== undefined && p.keepLines !== true && p.spacerTwip === undefined && (p.floatingImages ?? []).length === 0 && !p.runs.some((r) => r.kind === 'table')
+        el !== undefined && p.keepLines !== true && p.spacerTwip === undefined && (p.floatingImages ?? []).length === 0 && (p.floatingTables ?? []).length === 0 && !p.runs.some((r) => r.kind === 'table')
       return {
         height: next - top,
         spaceAfter,

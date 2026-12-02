@@ -131,13 +131,19 @@ class ExportContext {
   // ---------------- 段落 ----------------
 
   paragraph(p: DocParagraph): string {
+    // 右侧环绕的表格：Word 的浮动表格写在锚定段落之前（垂直位置相对其后的段落）
+    if ((p.floatingTables ?? []).length > 0) {
+      const { floatingTables, ...rest } = p
+      return floatingTables!.map((ft) => this.table(ft.table, 0, true)).join('') + this.paragraph({ ...rest, keepLines: false })
+    }
     // 表格不能放在段落里：先写其余内容（如题号）组成的段落，再写表格
     if (p.runs.some((r) => r.kind === 'table')) {
       const rest = p.runs.filter((r) => r.kind !== 'table')
       const hasOther = rest.some((r) => !(r.kind === 'text' && r.text.trim() === ''))
       let out = hasOther || p.label !== undefined ? this.paragraph({ ...p, runs: rest }) : ''
       const indentLeft = p.indentLeftTwip ?? STYLE_SPECS[p.style].indentLeftTwip
-      for (const r of p.runs) if (r.kind === 'table') out += this.table(r.table, indentLeft)
+      // 居中的表格段落：表格居中（与预览一致）；否则与段落左缩进对齐
+      for (const r of p.runs) if (r.kind === 'table') out += this.table(r.table, p.align === 'center' ? 0 : indentLeft)
       return out
     }
     const spec = STYLE_SPECS[p.style]
@@ -202,7 +208,7 @@ class ExportContext {
    * 表格：细实线边框、固定列宽、居中；合并单元格写成 gridSpan / vMerge（被上方单元格覆盖的位置写续行单元格）。
    * 单元格中的段落用正文样式，但不缩进、段前段后为 0。
    */
-  private table(t: DocTable, indentLeft = 0): string {
+  private table(t: DocTable, indentLeft = 0, floating = false): string {
     const grid = layoutTable(t.rows)
     const maxWidth = contentWidthTwip(A4_PAGE) - indentLeft
     const widths = t.colWidthsTwip.length === grid.cols ? t.colWidthsTwip : Array.from({ length: grid.cols }, () => Math.floor(maxWidth / Math.max(1, grid.cols)))
@@ -217,9 +223,13 @@ class ExportContext {
       cp?.ruleLine === true
         ? `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}<w:pBdr>${ruleBorder('bottom')}${ruleBorder('between')}</w:pBdr><w:spacing w:before="0" w:after="0" w:line="${RULE_LINE_TWIP}" w:lineRule="exact"/><w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/></w:pPr></w:p>`
         : `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}<w:spacing w:before="0" w:after="0"/><w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/>${cp?.align !== undefined ? `<w:jc w:val="${cp.align}"/>` : ''}</w:pPr>${(cp?.runs ?? []).map((r) => this.run(r, cp?.font)).join('')}</w:p>`
-    const alignXml = indentLeft > 0 ? `<w:jc w:val="left"/><w:tblInd w:w="${indentLeft}" w:type="dxa"/>` : '<w:jc w:val="center"/>'
+    const alignXml = floating ? '' : indentLeft > 0 ? `<w:jc w:val="left"/><w:tblInd w:w="${indentLeft}" w:type="dxa"/>` : '<w:jc w:val="center"/>'
+    // 浮动表格：贴栏右边，与其后段落的顶端对齐，左侧与文字留 9 磅（与右侧图相同）
+    const floatXml = floating
+      ? `<w:tblpPr w:leftFromText="${Math.round(FLOAT_GAP_EMU / 635)}" w:rightFromText="0" w:topFromText="0" w:bottomFromText="60" w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="right" w:tblpY="1"/><w:tblOverlap w:val="never"/>`
+      : ''
     let xml =
-      `<w:tbl><w:tblPr><w:tblW w:w="${total}" w:type="dxa"/>${alignXml}` +
+      `<w:tbl><w:tblPr>${floatXml}<w:tblW w:w="${total}" w:type="dxa"/>${alignXml}` +
       `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders>` +
       `<w:tblLayout w:type="fixed"/>` +
       // 彩色边框的表格（题型整理对照表）单元格留白大一些，与样张一致；预览的 .doc-table--roomy 与此相同

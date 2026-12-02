@@ -11,6 +11,7 @@ import type { Asset, Block, Inline, PageHeader, ProjectBundle, ProjectLayout, Qu
 import { moveFigure, withFigures, type MoveFigureTarget } from '@core/model/figure-lists'
 import { formatParagraphRange, type FormatOp, type InlinePos } from '@core/model/markup'
 import { setColumnWidths } from '@core/model/table'
+import { liftAllTables } from '@core/model/question-tables'
 import { moveQuestion, moveQuestionAt, moveQuestionTo, type QuestionDrop } from '@core/model/move-question'
 import { mergeQuestionsToComposite, splitComposite } from '@core/model/composite-ops'
 import { figureFieldId, listKeyOf, replaceFigureAssets, type FigureAssetChange } from '@core/model/figure-refs'
@@ -257,16 +258,20 @@ function travel(state: EditorState, action: { type: 'undo' | 'redo'; focus?: Car
 
 function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: 'undo' } | { type: 'redo' } | { type: 'renamed' }>): EditorState {
   switch (action.type) {
-    case 'load':
+    case 'load': {
+      // 导入的题目（Word、墨案、图片）中嵌在题干里的表格移到 question.tables（打开的工程文件已在读取时移过）
+      const blocks = liftAllTables(action.bundle.project.blocks)
+      const bundle = blocks === action.bundle.project.blocks ? action.bundle : { ...action.bundle, project: { ...action.bundle.project, blocks } }
       return {
         ...state,
         screen: 'editor',
-        bundle: action.bundle,
+        bundle,
         filePath: action.filePath,
         dirty: false,
         selectedBlockId: null,
-        savedProject: action.bundle.project
+        savedProject: bundle.project
       }
+    }
     case 'close':
       return { ...initEditorState(createEmptyBundle()), variant: state.variant, linkOptionImages: state.linkOptionImages }
     case 'saved':
@@ -492,15 +497,16 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       return { ...state, bundle: { ...state.bundle, assets: { ...state.bundle.assets, [action.asset.id]: action.asset } } }
     case 'insert-blocks': {
       if (action.blocks.length === 0) return state
+      const added = liftAllTables(action.blocks)
       const removeSet = action.removeBlockIds !== undefined && action.removeBlockIds.length > 0 ? new Set(action.removeBlockIds) : null
       const next = withBlocks(state, (blocks) => {
         let inserted: Block[]
         if (action.afterBlockId === null) {
-          inserted = [...blocks, ...action.blocks]
+          inserted = [...blocks, ...added]
         } else {
           const i = blocks.findIndex((b) => b.id === action.afterBlockId)
           if (i !== -1) {
-            inserted = [...blocks.slice(0, i + 1), ...action.blocks, ...blocks.slice(i + 1)]
+            inserted = [...blocks.slice(0, i + 1), ...added, ...blocks.slice(i + 1)]
           } else {
             // 若选中的是综合题内的某道小题：待插入的全是题目时紧贴插到它下方（留在综合题内）；否则插到该综合题后面
             let matched: Block[] | null = null
@@ -509,15 +515,15 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
               if (cb.type !== 'composite') continue
               const ki = cb.items.findIndex((it) => it.id === action.afterBlockId)
               if (ki === -1) continue
-              if (action.blocks.every((b) => b.type === 'question')) {
-                const items = [...cb.items.slice(0, ki + 1), ...(action.blocks as QuestionBlock[]), ...cb.items.slice(ki + 1)]
+              if (added.every((b) => b.type === 'question')) {
+                const items = [...cb.items.slice(0, ki + 1), ...(added as QuestionBlock[]), ...cb.items.slice(ki + 1)]
                 matched = blocks.map((b, idx) => (idx === ci ? { ...cb, items } : b))
               } else {
-                matched = [...blocks.slice(0, ci + 1), ...action.blocks, ...blocks.slice(ci + 1)]
+                matched = [...blocks.slice(0, ci + 1), ...added, ...blocks.slice(ci + 1)]
               }
               break
             }
-            inserted = matched ?? [...blocks, ...action.blocks]
+            inserted = matched ?? [...blocks, ...added]
           }
         }
         if (removeSet === null) return inserted
@@ -527,7 +533,7 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       })
       return {
         ...next,
-        selectedBlockId: action.blocks[0]!.id,
+        selectedBlockId: added[0]!.id,
         bundle: { ...next.bundle, assets: { ...next.bundle.assets, ...action.assets } }
       }
     }

@@ -5,6 +5,7 @@
  * 磁盘读写（含原子写入）在主进程的 project-io.ts 中完成。
  */
 import JSZip from 'jszip'
+import { liftAllTables } from '../model/question-tables'
 import { projectSchema } from '../model/schema'
 import { countQuestions } from '../model/stats'
 import { copyStops, DEFAULT_OPTION_STOPS, DEFAULT_PRESET_ID, LEGACY_OPTION_STOPS, PREVIOUS_OPTION_STOPS } from '../model/factory'
@@ -162,7 +163,10 @@ async function openProjectZip(bytes: Uint8Array): Promise<{ zip: JSZip; project:
     const where = issue?.path.join('.') ?? ''
     throw new ProjectFileError(`工程数据格式有误（${where}）：${issue?.message ?? '未知错误'}`)
   }
-  return { zip, project: parsed.data }
+  // 题干中独占一段的表格移到 question.tables（第 21 版起表格与题图一样单独设置位置）；已移过的不变
+  const project = parsed.data
+  const blocks = liftAllTables(project.blocks)
+  return { zip, project: blocks === project.blocks ? project : { ...project, blocks } }
 }
 
 async function readJson<T>(zip: JSZip, path: string): Promise<T> {

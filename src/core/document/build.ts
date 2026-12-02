@@ -25,7 +25,7 @@ import type {
   Variant
 } from '../model/types'
 import { bodyTopTwip } from './header'
-import type { DocIR, DocParagraph, DocRun, DocTable, FigureListName, FloatingImage } from './ir'
+import type { DocIR, DocParagraph, DocRun, DocTable, FigureListName, FloatingImage, FloatingTable } from './ir'
 import { columnWidths } from '../model/table'
 import { BODY_LINE_HEIGHT_TWIP, FLOAT_GAP_EMU, STYLE_SPECS, UNNUMBERED_STEM_INDENT_TWIP, type StyleKey } from './styles'
 import { DEFAULT_OPTION_STOPS } from '../model/factory'
@@ -371,22 +371,89 @@ function buildQuestion(
       below.push(item)
     }
   }
+  // ---- 题干表格：位置与题图相同（没有自由位置）。题干右侧的表格环绕锚定段落，每段只环绕一个（图或表），多出的退回下方 ----
+  const tables = q.tables ?? []
+  const tableRun = (k: number): DocRun => {
+    const ref = { blockId, path: ['question', 'tables', k, 'table'] }
+    return { kind: 'table', table: toDocTable(tables[k]!.table, ref, stemTableWidth), ref }
+  }
+  const floatingTable = (k: number): FloatingTable => {
+    const ref = { blockId, path: ['question', 'tables', k, 'table'] }
+    return { table: toDocTable(tables[k]!.table, ref, stemTableWidth), ref, tableIndex: k }
+  }
+  const tablePara = (k: number, suffix: string, center: boolean): Omit<DocParagraph, 'sourceBlockId'> => ({
+    key: key(`${suffix}${k}`),
+    style: 'questionContinued',
+    ...(numbered ? {} : { indentLeftTwip: 0 }),
+    ...(center ? { align: 'center' as const } : {}),
+    editTarget: { field: 'tables', paragraph: k },
+    runs: [tableRun(k)]
+  })
+  const lastStem = stemParas.length - 1
+  /** 排在题干第 N 段之后的表格 */
+  const tablesAfter = new Map<number, Array<{ k: number; center: boolean }>>()
+  const addAfter = (n: number, k: number, center: boolean): void => {
+    const list = tablesAfter.get(n) ?? []
+    list.push({ k, center })
+    tablesAfter.set(n, list)
+  }
+  const rightItemTables: number[] = []
+  const belowItemTables = new Map<number, number[]>()
+  const belowAllTables: number[] = []
+  tables.forEach((t, k) => {
+    const anchor = Math.min(t.anchorParagraph ?? lastStem, lastStem)
+    if (t.placement === 'right') {
+      const host = stemParas[Math.min(t.anchorParagraph ?? 0, lastStem)]
+      if (host !== undefined && !hasRightAligned(host)) {
+        ;(host.floatingTables ??= []).push(floatingTable(k))
+        rightSideFigWidthEmu = Math.max(rightSideFigWidthEmu, tableWidthEmu(t.table, stemTableWidth))
+      } else addAfter(lastStem, k, false)
+    } else if (t.placement === 'right-items' && hasItems) {
+      rightItemTables.push(k)
+    } else if (t.placement === 'below-item' && t.anchorItem !== undefined && t.anchorItem < q.subQuestions.length) {
+      belowItemTables.set(t.anchorItem, [...(belowItemTables.get(t.anchorItem) ?? []), k])
+    } else if (t.placement === 'below-all' || t.placement === 'below-item') {
+      belowAllTables.push(k)
+    } else {
+      addAfter(anchor, k, t.placement === 'center')
+    }
+  })
+  if (rightItems.length === 0 && rightItemTables.length > 0) {
+    rightSideFigWidthEmu = Math.max(rightSideFigWidthEmu, tableWidthEmu(tables[rightItemTables[0]!]!.table, stemTableWidth))
+  }
+  if (tablesAfter.size > 0) {
+    // 题干各段之后插入表格段落（此时 paras 中只有题干段落）
+    paras.length = 0
+    stemParas.forEach((sp, i) => {
+      paras.push(sp)
+      for (const { k, center } of tablesAfter.get(i) ?? []) push(tablePara(k, center ? 'tbl-c' : 'tbl', center))
+    })
+  }
+
   if (below.length > 0) for (const ip of imageParagraphs(key('fig-below'), below, blockId)) push(ip)
   if (belowCenter.length > 0) for (const ip of imageParagraphs(key('fig-center'), belowCenter, blockId, undefined, 'center')) push(ip)
 
   /** 选项或小问的第一段：挂“位于选项/小问右侧”的图（多张时其余排在全部文字之后） */
   let itemsHostKey: string | null = null
   const attachRightItems = (p: DocParagraph): void => {
-    if (itemsHostKey !== null || rightItems.length === 0) return
+    if (itemsHostKey !== null || (rightItems.length === 0 && rightItemTables.length === 0)) return
     itemsHostKey = p.key
-    const [firstFig, ...rest] = rightItems
-    addFloating(p, rightFloating(firstFig!.fig, blockId, firstFig!.index, 'vertical'))
-    belowAll.unshift(...rest)
+    if (rightItems.length > 0) {
+      const [firstFig, ...rest] = rightItems
+      addFloating(p, rightFloating(firstFig!.fig, blockId, firstFig!.index, 'vertical'))
+      belowAll.unshift(...rest)
+      // 图片优先：选项右侧已有图片时，表格排在全部文字之后
+      belowAllTables.unshift(...rightItemTables)
+    } else {
+      const [first, ...rest] = rightItemTables
+      ;(p.floatingTables ??= []).push(floatingTable(first!))
+      belowAllTables.unshift(...rest)
+    }
   }
 
   // 选项：右侧有图时根据图片宽度自适应缩小选项间距，使 2 列/4 列选项与右侧图同行排列
   if (q.options.length > 0) {
-    const setting = rightItems.length > 0 && q.layout.optionColumns === 'auto' ? 1 : q.layout.optionColumns
+    const setting = (rightItems.length > 0 || rightItemTables.length > 0) && q.layout.optionColumns === 'auto' ? 1 : q.layout.optionColumns
     const rawStops = q.layout.optionStops ?? projectStops
     const rightEdgeTwip =
       rightSideFigWidthEmu > 0
@@ -441,9 +508,11 @@ function buildQuestion(
     })
     const list = belowItem.get(i)
     if (list !== undefined) for (const ip of imageParagraphs(key(`fig-sub${i}`), list, blockId)) push(ip)
+    for (const k of belowItemTables.get(i) ?? []) push(tablePara(k, `tbl-sub${i}-`, false))
   })
 
   if (belowAll.length > 0) for (const ip of imageParagraphs(key('fig-all'), belowAll, blockId)) push(ip)
+  for (const k of belowAllTables) push(tablePara(k, 'tbl-all', false))
 
   /** 题目主体（题干、题图、选项、小问）的段落数，主体始终保持在同一页 */
   const bodyCount = paras.length
@@ -946,13 +1015,18 @@ function freeFloating(fig: QuestionFigure, blockId: string, figureIndex: number,
   }
 }
 
+/** 表格宽度（EMU），右侧环绕时据此缩小选项间距 */
+function tableWidthEmu(t: TableInline, maxTwip: number): number {
+  return columnWidths(t, maxTwip).reduce((a, b) => a + b, 0) * 635
+}
+
 function addFloating(p: DocParagraph, f: FloatingImage): void {
   ;(p.floatingImages ??= []).push(f)
 }
 
 /** 每段只放一张“贴右边”的图，多出的退回下方 */
 function hasRightAligned(p: DocParagraph): boolean {
-  return (p.floatingImages ?? []).some((f) => f.movable === 'vertical')
+  return (p.floatingImages ?? []).some((f) => f.movable === 'vertical') || (p.floatingTables ?? []).length > 0
 }
 
 /** 非环绕图片段的默认段前/段后间距（twip，与题目段后、选项段前段后一致 = 6pt） */

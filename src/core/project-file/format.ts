@@ -18,7 +18,7 @@ export const PROJECT_FILE_MIMETYPE = 'application/x-teaching-plan+zip'
  * 当前格式版本。修改 project.json 结构时递增，
  * 并在 codec.ts 的 migrate() 中补充旧版本的迁移逻辑。
  */
-export const CURRENT_FORMAT_VERSION = 20
+export const CURRENT_FORMAT_VERSION = 21
 
 /*
  * 版本记录：
@@ -53,6 +53,8 @@ export const CURRENT_FORMAT_VERSION = 20
  * 19 —— 图片位置新增 center（居中）。只增加取值，无需迁移
  * 20 —— 综合题新增仅教师版属性：重点题 important、知识点 knowledgePoints、重点 keyPoint、难点 difficultPoint、审题 review、
  *        答案与解析插图 answerFigures / analysisFigures。只增加可选字段，无需迁移
+ * 21 —— 题干表格独立：question.tables（与题图一样可设位置，没有自由位置）。
+ *        打开文件时把题干中独占一段的表格移入其中（question-tables.ts 的 liftStemTables，每次打开都做，已移过的不变），排版不变
  */
 
 export interface Manifest {

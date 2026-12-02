@@ -340,6 +340,20 @@
   display: block;
   margin: 0 auto;
 }
+.para--table-left .doc-table-box {
+  margin-left: 0;
+}
+/* 右侧环绕的表格：贴栏右边，左侧与文字留 9 磅（与右侧图、导出的浮动表格一致） */
+.para-float--table {
+  float: right;
+  clear: right;
+  display: block;
+  margin-left: 9pt;
+  text-indent: 0;
+}
+.para-float--table .doc-table-wrap {
+  padding: 0;
+}
 .doc-table {
   border-collapse: collapse;
   table-layout: fixed;

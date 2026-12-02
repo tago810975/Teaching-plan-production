@@ -1120,6 +1120,14 @@ button.link.danger {
   padding: 8px 0;
   border-bottom: var(--hairline) solid var(--rule-soft);
 }
+.figure-row.table-row {
+  flex-direction: column;
+  gap: 6px;
+}
+.table-summary {
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+}
 .figure-thumb {
   flex: none;
   display: flex;

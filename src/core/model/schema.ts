@@ -123,6 +123,13 @@ const figure = z.object({
   offsetYEmu: z.number().optional()
 })
 
+const questionTable = z.object({
+  table: tableInline,
+  placement: z.enum(['below', 'center', 'right', 'right-items', 'below-item', 'below-all']),
+  anchorParagraph: z.number().int().min(0).optional(),
+  anchorItem: z.number().int().min(0).optional()
+})
+
 const blockLayout = z.object({
   studentSpaceLines: z.number().min(0),
   teacherSpaceLines: z.number().min(0),
@@ -137,6 +144,7 @@ const question = z.object({
   stars: z.number().int().min(1).max(5).optional(),
   stem: richText,
   figures: z.array(figure),
+  tables: z.array(questionTable).optional(),
   options: z.array(z.object({ label: z.string(), content: richParagraph })),
   subQuestions: z.array(z.object({ id: z.string(), content: richText })),
   answer: richText,

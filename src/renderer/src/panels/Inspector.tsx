@@ -9,6 +9,7 @@ import { FieldFocusContext, useFieldFocus } from './fieldFocus'
 import { fromEditable, paragraphFromEditable, paragraphToEditable, toEditable } from '@core/model/markup'
 import { createKnowledge, createQuestion, newId, plainText } from '@core/model/factory'
 import { FigureList } from './FigureList'
+import { TableList } from './TableList'
 import { OptionImageControls } from './OptionImageControls'
 import { FontSelect } from './FontSelect'
 import { TableEditor } from './TableEditor'
@@ -864,8 +865,17 @@ function QuestionForm({
         hint="公式写作 $LaTeX$；填空写作 ______（下划线越多横线越长）；⟦⟧ 中的标记是导入的公式、图片或带格式文字，可移动或删除"
         aside={fontSelect('题干', q.stem, STYLE_SPECS.question.fontRole, (stem) => set({ stem }), dispatch)}
       >
-        <RichTextField fieldId="stem" value={q.stem} rows={5} onChange={(stem) => set({ stem })} />
+        <RichTextField fieldId="stem" value={q.stem} rows={5} onChange={(stem) => set({ stem })} insertTable={false} />
       </Field>
+
+      <TableList
+        blockId={block.id}
+        paragraphs={q.stem}
+        subQuestionCount={q.subQuestions.length}
+        hasItems={q.options.length > 0 || q.subQuestions.length > 0}
+        tables={q.tables ?? []}
+        onChange={(tables) => set({ tables: tables.length > 0 ? tables : undefined })}
+      />
 
       <FigureList
         blockId={block.id}
@@ -1202,13 +1212,16 @@ function RichTextField({
   value,
   rows,
   onChange,
-  fieldId
+  fieldId,
+  insertTable = true
 }: {
   value: RichText
   rows: number
   onChange: (v: RichText) => void
   /** 对应预览段落的字段名，用于“点击预览定位到编辑框” */
   fieldId?: string
+  /** 是否显示“插入表格”：题干的表格在下方“题干表格”中插入与设置位置 */
+  insertTable?: boolean
 }) {
   const [initial] = useState(() => toEditable(value))
   const [draft, setDraft] = useState(initial.text)
@@ -1287,9 +1300,11 @@ function RichTextField({
             </button>
           ) : null
         })}
-        <button type="button" className="table-edit-button" onClick={() => setTableEdit({ n: null, table: createTable(3, 3) })}>
-          插入表格
-        </button>
+        {insertTable && (
+          <button type="button" className="table-edit-button" onClick={() => setTableEdit({ n: null, table: createTable(3, 3) })}>
+            插入表格
+          </button>
+        )}
         <InsertFormulaButton target={ref} text={draft} onInsert={update} />
       </div>
     </div>

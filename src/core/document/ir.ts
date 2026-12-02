@@ -61,6 +61,18 @@ export interface FloatingImage {
 }
 
 /**
+ * 浮动表格（题干右侧、选项/小问右侧的题干表格）：贴栏右边，文字绕开表格。
+ * 导出为 Word 的浮动表格（w:tblpPr），写在锚定段落之前。
+ */
+export interface FloatingTable {
+  table: DocTable
+  /** 表格在工程数据中的位置（拖动列宽时写回） */
+  ref?: InlineRef
+  /** 题干 tables 中的序号 */
+  tableIndex: number
+}
+
+/**
  * 选择题选项中的图片在工程数据中的位置：所在题目（块或综合题中的小题）的 ID、
  * 第几个选项、该选项内容中第几个行内元素。预览中据此缩放单张或全部选项图片。
  */
@@ -172,6 +184,8 @@ export interface DocParagraph {
   restartNumbering?: boolean
   /** 锚定在本段的浮动图片（文字环绕） */
   floatingImages?: FloatingImage[]
+  /** 锚定在本段的浮动表格（文字环绕，靠右） */
+  floatingTables?: FloatingTable[]
   /**
    * 本段在属性面板中对应的输入框与段落，供“点击预览定位到编辑框”使用。
    * field 如 stem、answer、analysis、content、background、title、text、sub:1、option:2。

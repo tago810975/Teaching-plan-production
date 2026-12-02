@@ -157,12 +157,21 @@ export const DocParagraphView = memo(function DocParagraphView({
     />
   ))
 
+  // 右侧环绕的表格（题干表格设为“题干右侧”“选项右侧”）
+  const floatingTables = (p.floatingTables ?? []).map((ft) => (
+    <span key={`ftable-${ft.tableIndex}`} className="para-float para-float--table" data-table-index={ft.tableIndex}>
+      <TableView table={ft.table} tableRef={ft.ref} assetUrls={assetUrls} onEditMath={onEditMath} />
+    </span>
+  ))
+
   const className = [
     'para',
     `para--${p.style}`,
     // 字体：段落自身的字体，否则样式的字体（与导出、模板一致）
     `font-${p.font ?? spec.fontRole}`,
     p.shaded === true ? 'para--shaded' : '',
+    // 题干表格“题干下方”：靠左（与导出一致，缩进与题干对齐）；“居中”时居中
+    p.editTarget?.field === 'tables' && p.align !== 'center' ? 'para--table-left' : '',
     selected ? 'is-selected' : '',
     cut ? 'is-cut' : ''
   ]
@@ -196,6 +205,7 @@ export const DocParagraphView = memo(function DocParagraphView({
       }
     >
       {floating}
+      {floatingTables}
       {label}
       {p.tabStopsTwip === undefined ? (
         renderRuns(p.runs, assetUrls, onEditMath, figures)
