@@ -1,8 +1,12 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { stopTogether } from './scripts/dev/stop-together'
 
 // 三个进程共用的路径别名。core 与 shared 是纯 TypeScript，不依赖 Electron 或 DOM。
+const DEV_HOST = '127.0.0.1'
+const DEV_PORT = Number(process.env['TP_DEV_PORT'] ?? 5173)
+
 const alias = {
   '@core': resolve(import.meta.dirname, 'src/core'),
   '@shared': resolve(import.meta.dirname, 'src/shared')
@@ -28,10 +32,11 @@ export default defineConfig({
     resolve: {
       alias: { ...alias, '@renderer': resolve(import.meta.dirname, 'src/renderer/src') }
     },
-    plugins: [react()],
+    // stopTogether：关掉终端或软件时开发服务器一起停止，并结束上次留在后台的开发服务器（见 scripts/dev/stop-together.ts）
+    plugins: [react(), stopTogether(import.meta.dirname, DEV_HOST, DEV_PORT)],
     server: {
-      host: '127.0.0.1',
-      port: Number(process.env['TP_DEV_PORT'] ?? 5173)
+      host: DEV_HOST,
+      port: DEV_PORT
     }
   }
 })

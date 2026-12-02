@@ -5,6 +5,7 @@
  * 内容编辑与排版全部在渲染进程完成，主进程不持有工程数据。
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { quitWithDevServer } from './dev-lifecycle'
 import { registerWorkBuddyIpc, startWorkBuddy } from './workbuddy'
 import { basename, dirname, join } from 'node:path'
 import { ProjectFileError } from '@core/project-file/codec'
@@ -88,6 +89,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.whenReady().then(async () => {
+    quitWithDevServer()
     registerIpc()
     registerWorkBuddyIpc()
     // 与 WorkBuddy 的本机服务（WorkBuddy 识别题目图片后把结果交回“从图片导入”窗口）
