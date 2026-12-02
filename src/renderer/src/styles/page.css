@@ -240,12 +240,12 @@
 }
 
 .tab-row {
-  display: inline-flex;
-  max-width: 100%;
   text-indent: 0;
 }
+/* 制表位之间的列：定宽行内块；最后一列（.tab-tail）是普通行内文字，图旁放不下时可折行 */
 .tab-cell {
-  flex: none;
+  display: inline-block;
+  text-indent: 0;
 }
 
 .run-image {

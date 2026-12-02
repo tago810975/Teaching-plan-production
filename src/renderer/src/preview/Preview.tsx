@@ -256,6 +256,9 @@ export function Preview({
               {indices.map((slice) => {
                 const p = ir.paragraphs[slice.index]
                 if (p === undefined) return null
+                // 段距合并、页顶省去段前：段落上移被省去的间距（与分页计算一致）
+                const pull = slice.pullUp ?? 0
+                const whole = slice.from === 0 && slice.to === undefined
                 const view = (
                   <DocParagraphView
                     key={p.key}
@@ -270,19 +273,10 @@ export function Preview({
                     {...(p.style === 'option' && optionHandlers !== undefined
                       ? { optionImages: groupHandlers !== undefined && groupDraft?.blockId === p.sourceBlockId ? groupHandlers : optionHandlers }
                       : {})}
+                    {...(whole && pull > 0 ? { pullUpPx: pull } : {})}
                   />
                 )
-                // 段距合并、页顶省去段前：段落上移被省去的间距（与分页计算一致）
-                const pull = slice.pullUp ?? 0
-                if (slice.from === 0 && slice.to === undefined) {
-                  return pull > 0 ? (
-                    <div key={p.key} style={{ marginTop: `${-pull}px` }}>
-                      {view}
-                    </div>
-                  ) : (
-                    view
-                  )
-                }
+                if (whole) return view
                 // 跨页的段落：本页只显示 from 到 to 这一段
                 const end = slice.to ?? heights[slice.index] ?? 0
                 return (

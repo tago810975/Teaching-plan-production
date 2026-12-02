@@ -25,6 +25,12 @@ interface Props {
   optionImages?: OptionImageHandlers
   /** 右键：弹出快捷版式窗口（不提供时用系统菜单） */
   onBlockMenu?: (blockId: string, x: number, y: number) => void
+  /**
+   * 段落上移的距离（像素）：分页按 WPS 合并段距、页顶省去段前时，省去的间距（PageSlice.pullUp）。
+   * 直接加在段落上，不另套一层容器：否则每段都成了容器中的最后一段，
+   * 会触发“页末清除浮动”的样式，右侧图旁的下一段（如选项）被挤到图片下方
+   */
+  pullUpPx?: number
 }
 
 /** 选择题选项图片在预览中的缩放 */
@@ -91,7 +97,8 @@ export const DocParagraphView = memo(function DocParagraphView({
   onBlockMenu,
   onEditMath,
   onFigureChange,
-  optionImages
+  optionImages,
+  pullUpPx = 0
 }: Props) {
   const spec = useContext(StylesContext)[p.style]
   const css = previewCss(spec)
@@ -107,14 +114,15 @@ export const DocParagraphView = memo(function DocParagraphView({
     paddingTop: p.spaceBeforeTwip !== undefined ? `${twipToPt(p.spaceBeforeTwip)}pt` : css.marginTop,
     paddingBottom: p.spaceAfterTwip !== undefined ? `${twipToPt(p.spaceAfterTwip)}pt` : css.marginBottom,
     paddingLeft: p.indentLeftTwip !== undefined ? `${twipToPt(p.indentLeftTwip)}pt` : css.paddingLeft,
-    textIndent: p.firstLineIndentTwip !== undefined ? `${twipToPt(p.firstLineIndentTwip)}pt` : p.indentLeftTwip !== undefined ? '0pt' : css.textIndent
+    textIndent: p.firstLineIndentTwip !== undefined ? `${twipToPt(p.firstLineIndentTwip)}pt` : p.indentLeftTwip !== undefined ? '0pt' : css.textIndent,
+    ...(pullUpPx > 0 ? { marginTop: `${-pullUpPx}px` } : {})
   }
 
   if (p.spacerTwip !== undefined) {
     return (
       <div
         className={`para para--spacer${selected ? ' is-selected' : ''}`}
-        style={{ height: `${twipToPt(p.spacerTwip)}pt` }}
+        style={{ height: `${twipToPt(p.spacerTwip)}pt`, ...(pullUpPx > 0 ? { marginTop: `${-pullUpPx}px` } : {}) }}
         data-block-id={p.sourceBlockId}
         title="作答留白"
         onClick={onSelect === undefined ? undefined : () => onSelect(p.sourceBlockId)}
@@ -222,20 +230,20 @@ function TabbedRuns(props: {
     else segments[segments.length - 1]!.push(run)
   }
   const edges = [props.indentTwip, ...props.stops]
+  // 前几列是定宽的行内块（对应制表位）；最后一列是普通行内文字。
+  // 选项旁有右侧图时，若整行略宽于图旁的空间，最后一列的文字在图旁折行（与 Word 相同），
+  // 而不是整行被挤到图片下方（整行作为一个不可拆分的块时会这样）
   return (
     <span className="tab-row">
       {segments.map((seg, i) => {
         const width = i + 1 < edges.length ? edges[i + 1]! - edges[i]! : undefined
-        return (
-          <span
-            key={i}
-            data-cell={i}
-            className="tab-cell"
-            style={{
-              ...(width === undefined ? { flex: 1 } : { width: `${twipToPt(width)}pt` }),
-              ...(props.noWrap === true ? { whiteSpace: 'nowrap' as const } : {})
-            }}
-          >
+        const noWrap = props.noWrap === true ? { whiteSpace: 'nowrap' as const } : {}
+        return width === undefined ? (
+          <span key={i} data-cell={i} className="tab-tail" style={noWrap}>
+            {renderRuns(seg, props.assetUrls, props.onEditMath, props.figures)}
+          </span>
+        ) : (
+          <span key={i} data-cell={i} className="tab-cell" style={{ width: `${twipToPt(width)}pt`, ...noWrap }}>
             {renderRuns(seg, props.assetUrls, props.onEditMath, props.figures)}
           </span>
         )
