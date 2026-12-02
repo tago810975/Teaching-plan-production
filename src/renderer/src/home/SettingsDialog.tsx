@@ -145,7 +145,7 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
   )
 }
 
-/** AI 自动识别（MCP 连接）：支持 WorkBuddy 与 Antigravity（反重力），连接后在“从图片导入”中可直接交给 AI 识别并自动回传 */
+/** AI 自动识别（MCP 连接）：支持 WorkBuddy、Antigravity（反重力）与 Claude 桌面版，连接后在“从图片导入”中可直接交给 AI 识别并自动回传 */
 function WorkBuddySetting() {
   const [status, setStatus] = useState<WorkBuddyStatus | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -159,7 +159,9 @@ function WorkBuddySetting() {
         setNote(
           id === 'antigravity'
             ? '已连接 Antigravity（反重力）。请在 Antigravity 中通过右上角“… → MCP Servers”刷新或新开会话确认 teaching-plan 已启用，之后即可直接说“导入题目”或“导入知识点”。'
-            : `已连接 ${name}。如果 ${name} 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 ${name}）。`
+            : id === 'claude'
+              ? '已连接 Claude 桌面版。请完全退出 Claude（任务栏右下角托盘图标 → 退出）后重新打开，在新对话输入框的“+ → 连接器”中可看到 teaching-plan；之后说“导入题目”“导入知识点”或“重绘插图”，第一次调用时选“始终允许”。'
+              : `已连接 ${name}。如果 ${name} 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 ${name}）。`
         )
       } else setNote(r.error)
     })

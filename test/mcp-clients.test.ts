@@ -96,4 +96,33 @@ describe('多客户端 MCP 配置管理（WorkBuddy / Antigravity）', () => {
     await expect(connectMcpClient('workbuddy', opts)).rejects.toThrow('格式不对')
     expect(readFileSync(cfgPath, 'utf8')).toBe('{ invalid json')
   })
+
+  it('Claude 桌面版：写入应用数据目录下的 claude_desktop_config.json，用本软件的程序以 Node 方式运行脚本，保留其他设置', async () => {
+    const homeDir = makeHome()
+    const appDataDir = join(homeDir, 'AppData', 'Roaming')
+    const cfgDir = join(appDataDir, 'Claude')
+    const cfgPath = join(cfgDir, 'claude_desktop_config.json')
+    mkdirSync(cfgDir, { recursive: true })
+    writeFileSync(cfgPath, JSON.stringify({ mcpServers: { other: { command: 'x' } }, preferences: { a: 1 } }), 'utf8')
+    const opts = {
+      homeDir,
+      appDataDir,
+      appExecPath: 'C:\\Program Files\\教学案制作\\教学案制作.exe',
+      scriptPath: join(homeDir, 'app', 'teaching-plan-mcp.cjs'),
+      infoPath: join(homeDir, 'app', 'workbuddy-bridge.json')
+    }
+    expect((await getMcpClientsStatus(opts)).clients.find((c) => c.id === 'claude')).toMatchObject({ found: true, connected: false })
+    const after = await connectMcpClient('claude', opts)
+    expect(after.clients.find((c) => c.id === 'claude')?.connected).toBe(true)
+    const json = JSON.parse(readFileSync(cfgPath, 'utf8'))
+    expect(json.preferences).toEqual({ a: 1 })
+    expect(json.mcpServers.other).toEqual({ command: 'x' })
+    expect(json.mcpServers[SERVER_NAME]).toEqual({
+      command: opts.appExecPath,
+      args: [opts.scriptPath],
+      env: { TEACHING_PLAN_BRIDGE: opts.infoPath, ELECTRON_RUN_AS_NODE: '1' }
+    })
+    await disconnectMcpClient('claude', opts)
+    expect(JSON.parse(readFileSync(cfgPath, 'utf8')).mcpServers[SERVER_NAME]).toBeUndefined()
+  })
 })

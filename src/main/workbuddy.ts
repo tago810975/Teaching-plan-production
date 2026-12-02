@@ -34,7 +34,13 @@ let seq = 0
 const userData = (): string => app.getPath('userData')
 const infoPath = (): string => join(userData(), 'workbuddy-bridge.json')
 const scriptPath = (): string => join(userData(), 'mcp', 'teaching-plan-mcp.cjs')
-const clientOpts = (): McpClientOptions => ({ homeDir: homedir(), scriptPath: scriptPath(), infoPath: infoPath() })
+const clientOpts = (): McpClientOptions => ({
+  homeDir: homedir(),
+  scriptPath: scriptPath(),
+  infoPath: infoPath(),
+  appDataDir: app.getPath('appData'),
+  appExecPath: process.execPath
+})
 
 export async function workbuddyStatus(): Promise<WorkBuddyStatus> {
   return getMcpClientsStatus(clientOpts())

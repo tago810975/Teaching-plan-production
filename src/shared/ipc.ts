@@ -98,7 +98,7 @@ export interface SaveRequest {
 
 /** 导入 Word 的结果说明 */
 /** 支持自动连接写入 MCP 配置的客户端 */
-export type McpClientId = 'workbuddy' | 'antigravity'
+export type McpClientId = 'workbuddy' | 'antigravity' | 'claude'
 
 export interface McpClientStatus {
   id: McpClientId
