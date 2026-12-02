@@ -28,6 +28,10 @@ export default defineConfig({
     resolve: {
       alias: { ...alias, '@renderer': resolve(import.meta.dirname, 'src/renderer/src') }
     },
-    plugins: [react()]
+    plugins: [react()],
+    server: {
+      host: '127.0.0.1',
+      port: Number(process.env['TP_DEV_PORT'] ?? 5173)
+    }
   }
 })
