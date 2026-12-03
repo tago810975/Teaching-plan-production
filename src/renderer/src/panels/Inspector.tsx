@@ -949,6 +949,7 @@ function QuestionForm({
       </fieldset>
 
       <OptionImageControls
+        blockId={block.id}
         question={q}
         assetUrls={assetUrls}
         onUpdate={(fn) =>

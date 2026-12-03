@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { figuresOf, hasImageParagraphs, imageParagraphsToFigures, listFigureTargets, moveFigure, withFigures } from '@core/model/figure-lists'
+import { figuresOf, hasImageParagraphs, imageParagraphsToFigures, listFigureTargets, moveFigure, moveImage, withFigures } from '@core/model/figure-lists'
 import { createComposite, createEmptyProject, createKnowledge, createQuestion, para } from '@core/model/factory'
 import { buildDocument } from '@core/document/build'
 import type { Block, ImageInline, Question, QuestionBlock, QuestionFigure, RichParagraph } from '@core/model/types'
@@ -150,5 +150,88 @@ describe('转移插图（moveFigure 与 listFigureTargets）', () => {
     expect(figuresOf(movedFree.blocks[1]!, undefined)).toEqual([
       { assetId: 'a', widthEmu: 10, heightEmu: 10, placement: 'free', offsetXEmu: 50, offsetYEmu: 0 }
     ])
+  })
+})
+
+describe('广义图片转移（moveImage：题图/答案/解析 ↔ 选择题选项）', () => {
+  it('listFigureTargets 包含每道选择题的选项及是否已有图标记', () => {
+    const q1 = qBlock('q1', {
+      stem: [para('选择题')],
+      options: [
+        { label: 'A', content: { inlines: [img('opt-a')] } },
+        { label: 'B', content: para('') }
+      ]
+    })
+    const k1 = createKnowledge({ id: 'k1', title: '知识点', content: [para('字')] })
+    const targets = listFigureTargets([q1, k1])
+    expect(targets[0]!.options).toEqual([
+      { optionIndex: 0, label: 'A', hasImage: true },
+      { optionIndex: 1, label: 'B', hasImage: false }
+    ])
+    expect(targets[1]!.options).toEqual([])
+  })
+
+  it('支持 题图 → 选项（空选项替换空白、已有图选项追加不覆盖）、选项 → 题图/解析、选项 ↔ 选项', () => {
+    const q1 = qBlock('q1', {
+      stem: [para('第 1 题')],
+      figures: [{ assetId: 'stem-fig', widthEmu: 900000, heightEmu: 450000, placement: 'right-items' }],
+      options: [
+        { label: 'A', content: { inlines: [img('old-a')] } },
+        { label: 'B', content: para('') }
+      ]
+    })
+    const q2 = qBlock('q2', {
+      stem: [para('第 2 题')],
+      options: [
+        { label: 'A', content: { inlines: [img('wrong-opt')] } },
+        { label: 'B', content: para('文字') }
+      ]
+    })
+    const blocks: Block[] = [q1, q2]
+
+    // 1. q1 题图 → q1 空选项 B：空白文字被替换为图片
+    const r1 = moveImage(blocks, { kind: 'figure', ref: { blockId: 'q1', figureIndex: 0 } }, { kind: 'option', blockId: 'q1', optionIndex: 1 })
+    expect(r1.moved).toEqual({ kind: 'option', ref: { blockId: 'q1', option: 1, inline: 0 } })
+    const b1 = r1.blocks[0]!
+    if (b1.type !== 'question') throw new Error('expected question')
+    expect(b1.question.figures).toEqual([])
+    expect(b1.question.options[1]!.content.inlines).toEqual([{ type: 'image', assetId: 'stem-fig', widthEmu: 900000, heightEmu: 450000 }])
+
+    // 2. q2 选项 A 图片 → q1 已有图的选项 A：保留 old-a 并追加，不覆盖
+    const r2 = moveImage(
+      r1.blocks,
+      { kind: 'option', ref: { blockId: 'q2', option: 0, inline: 0 } },
+      { kind: 'option', blockId: 'q1', optionIndex: 0 }
+    )
+    expect(r2.moved).toEqual({ kind: 'option', ref: { blockId: 'q1', option: 0, inline: 1 } })
+    const r2q1 = r2.blocks[0]!
+    const r2q2 = r2.blocks[1]!
+    if (r2q1.type !== 'question' || r2q2.type !== 'question') throw new Error('expected question')
+    expect(r2q2.question.options[0]!.content.inlines).toEqual([])
+    expect(r2q1.question.options[0]!.content.inlines.map((x) => (x.type === 'image' ? x.assetId : ''))).toEqual(['old-a', 'wrong-opt'])
+
+    // 3. 把追加到 q1 选项 A 的图转到 q2 解析插图组
+    const r3 = moveImage(
+      r2.blocks,
+      { kind: 'option', ref: { blockId: 'q1', option: 0, inline: 1 } },
+      { kind: 'figure', blockId: 'q2', list: 'analysis' }
+    )
+    expect(r3.moved).toEqual({ kind: 'figure', ref: { blockId: 'q2', figureIndex: 0, list: 'analysis' } })
+    const r3q1 = r3.blocks[0]!
+    const r3q2 = r3.blocks[1]!
+    if (r3q1.type !== 'question' || r3q2.type !== 'question') throw new Error('expected question')
+    expect(r3q1.question.options[0]!.content.inlines.map((x) => (x.type === 'image' ? x.assetId : ''))).toEqual(['old-a'])
+    expect(figuresOf(r3q2, 'analysis')[0]!.assetId).toBe('wrong-opt')
+  })
+
+  it('同选项自身转移或无效选项引用时返回 moved=null 且不改动 blocks', () => {
+    const q1 = qBlock('q1', {
+      stem: [para('题')],
+      options: [{ label: 'A', content: { inlines: [img('a')] } }]
+    })
+    const same = moveImage([q1], { kind: 'option', ref: { blockId: 'q1', option: 0, inline: 0 } }, { kind: 'option', blockId: 'q1', optionIndex: 0 })
+    expect(same.moved).toBeNull()
+    const badInline = moveImage([q1], { kind: 'option', ref: { blockId: 'q1', option: 0, inline: 2 } }, { kind: 'figure', blockId: 'q1' })
+    expect(badInline.moved).toBeNull()
   })
 })

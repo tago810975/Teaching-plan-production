@@ -8,7 +8,7 @@
 import { createEmptyBundle } from '@core/model/factory'
 import type { FigureRef, InlineRef } from '@core/document/ir'
 import type { Asset, Block, Inline, PageHeader, ProjectBundle, ProjectLayout, QuestionBlock, QuestionFigure, RichParagraph, Variant } from '@core/model/types'
-import { moveFigure, withFigures, type MoveFigureTarget } from '@core/model/figure-lists'
+import { moveFigure, moveImage, withFigures, type MoveFigureTarget, type TransferImageSource, type TransferImageTarget } from '@core/model/figure-lists'
 import { formatParagraphRange, type FormatOp, type InlinePos } from '@core/model/markup'
 import { setColumnWidths } from '@core/model/table'
 import { liftAllTables } from '@core/model/question-tables'
@@ -138,6 +138,8 @@ export type EditorAction =
   | { type: 'update-figure'; ref: FigureRef; patch: Partial<QuestionFigure> }
   /** 把一张插图转移到另一道题 / 另一个内容块或插图组（一步撤销） */
   | { type: 'move-figure'; from: FigureRef; to: MoveFigureTarget }
+  /** 广义图片转移：题图/答案/解析/知识点/背景图 与 选择题选项图片 之间互转（一步撤销） */
+  | { type: 'move-image'; from: TransferImageSource; to: TransferImageTarget }
   /** 替换（inline 为 null 时删除）某个行内内容，如在预览中编辑的公式 */
   | { type: 'replace-inline'; ref: InlineRef; inline: Inline | null }
   /** 添加图片资源（题图等），不改变内容 */
@@ -558,6 +560,26 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
         focusRequest: {
           blockId: movedRef.blockId,
           field: figureFieldId(listKeyOf(movedRef), movedRef.figureIndex),
+          paragraph: 0,
+          before: '',
+          after: '',
+          nonce: state.revision + 1
+        }
+      }
+    }
+    case 'move-image': {
+      const { blocks, moved } = moveImage(state.bundle.project.blocks, action.from, action.to)
+      if (moved === null) return state
+      const next = withBlocks(state, () => blocks)
+      const targetBlockId = moved.ref.blockId
+      const field = moved.kind === 'figure' ? figureFieldId(listKeyOf(moved.ref), moved.ref.figureIndex) : `option:${moved.ref.option}`
+      return {
+        ...next,
+        selectedBlockId: targetBlockId,
+        revision: state.revision + 1,
+        focusRequest: {
+          blockId: targetBlockId,
+          field,
           paragraph: 0,
           before: '',
           after: '',

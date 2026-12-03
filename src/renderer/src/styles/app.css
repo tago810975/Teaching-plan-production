@@ -1651,6 +1651,10 @@ body.is-dragging-outline * {
   color: var(--ink-soft);
   white-space: nowrap;
 }
+.option-image-row .figure-btn {
+  margin-left: auto;
+  flex: none;
+}
 .option-image-tools {
   display: flex;
   flex-wrap: wrap;
@@ -5544,6 +5548,10 @@ input[type='checkbox']:disabled {
   align-items: center;
   gap: 8px;
 }
+.image-import-layout button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
 .button-like {
   display: inline-flex;
   align-items: center;
@@ -5557,12 +5565,23 @@ input[type='checkbox']:disabled {
   border-color: var(--focus);
 }
 .image-import-thumbs {
+  position: relative;
   display: flex;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
   flex: none;
+  padding: 5px 4px 3px;
 }
-.image-import-thumbs button {
+.image-import-thumb {
+  position: relative;
+  flex: none;
+  user-select: none;
+  touch-action: none;
+}
+.image-import-thumb.is-dragging {
+  opacity: 0.35;
+}
+.image-import-thumb-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -5573,11 +5592,69 @@ input[type='checkbox']:disabled {
   background: var(--panel-raised);
   font-size: 11px;
 }
-.image-import-thumbs button.is-active {
+.image-import-thumb.is-active .image-import-thumb-btn {
   border-color: var(--focus);
   box-shadow: 0 0 0 1px var(--focus);
 }
 .image-import-thumbs img {
+  height: 44px;
+  max-width: 80px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.image-import-thumb-remove {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.85;
+  z-index: 2;
+}
+.image-import-thumb-remove:hover {
+  opacity: 1;
+  color: #fff;
+  background: #c6362c;
+  border-color: #c6362c;
+}
+.image-import-thumb-line {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2.5px;
+  background: var(--focus);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 4;
+}
+.image-import-thumb-ghost {
+  position: fixed;
+  transform: translate(-50%, -50%) scale(1.04);
+  pointer-events: none;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1.5px solid var(--focus);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--ink);
+  font-size: 11px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+.image-import-thumb-ghost img {
   height: 44px;
   max-width: 80px;
   object-fit: contain;
@@ -5614,6 +5691,14 @@ input[type='checkbox']:disabled {
   display: block;
   width: 100%;
   height: 100%;
+  pointer-events: none;
+}
+.box-canvas-split-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px dashed color-mix(in srgb, var(--focus) 70%, transparent);
   pointer-events: none;
 }
 .image-box {
@@ -6058,6 +6143,13 @@ canvas.checker {
 .figure-transfer-field select:focus {
   outline: none;
   border-color: var(--focus);
+}
+.figure-transfer .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.figure-transfer .segmented button {
+  white-space: nowrap;
 }
 .figure-adjust-compare {
   display: grid;

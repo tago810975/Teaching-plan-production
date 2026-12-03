@@ -6,7 +6,7 @@
  * 下方即时显示识别到几道题、有哪些问题。确认后插图裁成 PNG（选项图去掉底部单独的字母），文字按格式预设识别为题目。
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { detectFigures, padBox, snapToFigure, sortReading, trimBottomLabel, type Box as Rect, type Pixels } from '@core/import/figure-detect'
+import { detectFigures, padBox, snapToFigure, sortReading, trimBottomLabel, type Box as Rect, type ColumnLayoutMode, type Pixels } from '@core/import/figure-detect'
 import { FORMAT_GUIDE, importText, KNOWLEDGE_GUIDE, type TextFigure } from '@core/import/text-import'
 import { redrawSizes } from '@core/import/svg-redraw'
 import { createAsset } from '@core/project-file/codec'
@@ -19,6 +19,21 @@ import type {
   ImageImportWbState
 } from '../state/imageImportSession'
 import { enhance, readPixels, toObjectUrl, toPng } from './enhance-client'
+import { nextCurrentAfterRemove, reorderItems } from './image-order'
+
+const THUMB_HOLD_MS = 300
+const THUMB_MOVE_TOLERANCE = 6
+const THUMB_CLICK_SUPPRESS_MS = 300
+
+interface ThumbDragState {
+  key: string
+  url: string
+  label: string
+  insertIndex: number
+  lineLeft: number
+  ghostX: number
+  ghostY: number
+}
 
 interface SourceImage {
   key: string
@@ -32,8 +47,20 @@ interface SourceImage {
   textHeight: number
   /** 整页检测得到的插图候选块（检测像素坐标），供随手拖的框收紧 */
   pieces: Rect[]
+  /** 自动识别出的分栏分割线 X 坐标（原图像素），单栏时为空数组 */
+  detectedSplits: number[]
+  /** 切到“双栏”但自动未检出分栏线时，按像素低墨量算出的备用分割线（原图像素） */
+  forcedSplit: number | null
+  /** 栏式覆盖：auto 按页面排版自动识别，single 强制单栏，two-col 强制左右双栏 */
+  layoutMode: ColumnLayoutMode
   /** 正在自动框选 */
   detecting: boolean
+}
+
+function effectiveSplitsOf(img: SourceImage): number[] {
+  if (img.layoutMode === 'single') return []
+  if (img.layoutMode === 'two-col') return img.detectedSplits.length > 0 ? img.detectedSplits : [img.forcedSplit ?? Math.round(img.width / 2)]
+  return img.detectedSplits
 }
 
 /** 框选的插图：在某张图上的矩形（原图像素）；编号按阅读顺序另行计算 */
@@ -187,23 +214,184 @@ export function ImageImportDialog({
       el.showModal()
     }
   }, [minimized])
-  // 关闭时回收图片地址
+  // 回收已删除截图的 blob URL，并阻止异步框选在删除后回写
   const urlsRef = useRef<string[]>([])
+  const deletedKeysRef = useRef<Set<string>>(new Set())
   useEffect(() => () => urlsRef.current.forEach((u) => URL.revokeObjectURL(u)), [])
 
+  // 缩略图长按拖拽调序（水平插入线 + 跟随浮块）
+  const thumbsRef = useRef<HTMLDivElement>(null)
+  const [thumbDrag, setThumbDrag] = useState<ThumbDragState | null>(null)
+  const thumbDragRef = useRef<ThumbDragState | null>(null)
+  thumbDragRef.current = thumbDrag
+  const thumbPendingRef = useRef<{ timer: number; x: number; y: number } | null>(null)
+  const thumbDraggedAtRef = useRef(0)
+
+  const locateThumb = (clientX: number, draggedKey: string, initial = false): { insertIndex: number; lineLeft: number } => {
+    const wrap = thumbsRef.current
+    if (wrap === null) return { insertIndex: 0, lineLeft: 0 }
+    const els = Array.from(wrap.querySelectorAll<HTMLElement>('[data-thumb-key]'))
+    if (els.length === 0) return { insertIndex: 0, lineLeft: 0 }
+    const selfIdx = els.findIndex((el) => el.dataset['thumbKey'] === draggedKey)
+    let insertIndex =
+      initial && selfIdx !== -1
+        ? selfIdx
+        : els.findIndex((el) => {
+            const r = el.getBoundingClientRect()
+            return clientX < r.left + r.width / 2
+          })
+    if (insertIndex === -1) insertIndex = els.length
+    const nextEl = els[insertIndex]
+    const prevEl = els[insertIndex - 1]
+    const lineLeft =
+      nextEl !== undefined ? nextEl.offsetLeft - 4 : prevEl !== undefined ? prevEl.offsetLeft + prevEl.offsetWidth + 2 : 0
+    return { insertIndex, lineLeft }
+  }
+
+  useEffect(() => {
+    const cancelHold = (): void => {
+      if (thumbPendingRef.current !== null) {
+        clearTimeout(thumbPendingRef.current.timer)
+        thumbPendingRef.current = null
+      }
+    }
+    const stopDrag = (commit: boolean): void => {
+      cancelHold()
+      const cur = thumbDragRef.current
+      if (cur === null) return
+      thumbDraggedAtRef.current = Date.now()
+      thumbDragRef.current = null
+      setThumbDrag(null)
+      if (commit) setImages((all) => reorderItems(all, cur.key, cur.insertIndex))
+    }
+    const onMove = (e: PointerEvent): void => {
+      if (thumbPendingRef.current !== null) {
+        const p = thumbPendingRef.current
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > THUMB_MOVE_TOLERANCE) cancelHold()
+      }
+      const cur = thumbDragRef.current
+      if (cur === null) return
+      const wrap = thumbsRef.current
+      if (wrap !== null) {
+        const wr = wrap.getBoundingClientRect()
+        if (e.clientX - wr.left < 28) wrap.scrollLeft -= 12
+        else if (wr.right - e.clientX < 28) wrap.scrollLeft += 12
+      }
+      const pos = locateThumb(e.clientX, cur.key)
+      setThumbDrag((prev) => (prev === null ? null : { ...prev, ...pos, ghostX: e.clientX, ghostY: e.clientY }))
+    }
+    const onUp = (): void => stopDrag(true)
+    const onCancel = (): void => stopDrag(false)
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && thumbDragRef.current !== null) {
+        e.preventDefault()
+        e.stopPropagation()
+        stopDrag(false)
+      }
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      cancelHold()
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [])
+
+  const onThumbPointerDown = (e: ReactPointerEvent<HTMLDivElement>, target: SourceImage, index: number): void => {
+    if (images.length <= 1 || e.button !== 0) return
+    if ((e.target as HTMLElement).closest('.image-import-thumb-remove') !== null) return
+    if (thumbPendingRef.current !== null) clearTimeout(thumbPendingRef.current.timer)
+    const startX = e.clientX
+    const startY = e.clientY
+    const timer = window.setTimeout(() => {
+      thumbPendingRef.current = null
+      const pos = locateThumb(startX, target.key, true)
+      const next: ThumbDragState = {
+        key: target.key,
+        url: target.url,
+        label: `第 ${index + 1} 张`,
+        ...pos,
+        ghostX: startX,
+        ghostY: startY
+      }
+      thumbDragRef.current = next
+      setThumbDrag(next)
+    }, THUMB_HOLD_MS)
+    thumbPendingRef.current = { timer, x: startX, y: startY }
+  }
+
+  /** 删除一张截图，并清理它下面的框选、选中态与待重绘状态 */
+  const removeImage = (imageKey: string): void => {
+    deletedKeysRef.current.add(imageKey)
+    const target = images.find((i) => i.key === imageKey)
+    if (target !== undefined) {
+      URL.revokeObjectURL(target.url)
+      urlsRef.current = urlsRef.current.filter((u) => u !== target.url)
+    }
+    const nextCur = nextCurrentAfterRemove(images, current, imageKey)
+    const removedBoxIds = new Set(boxes.filter((b) => b.image === imageKey).map((b) => b.id))
+    setImages((all) => all.filter((i) => i.key !== imageKey))
+    setCurrent(nextCur)
+    setBoxes((all) => all.filter((b) => b.image !== imageKey))
+    if (removedBoxIds.size > 0) {
+      setSelected((s) => (s !== null && removedBoxIds.has(s) ? null : s))
+      setRedrawPick((s) => {
+        const next = new Set(s)
+        for (const id of removedBoxIds) next.delete(id)
+        return next
+      })
+      setUseSvg((s) => {
+        const next = new Set(s)
+        for (const id of removedBoxIds) next.delete(id)
+        return next
+      })
+      setSvgs((prev) => {
+        const next = new Map(prev)
+        for (const id of removedBoxIds) next.delete(id)
+        svgsRef.current = next
+        return next
+      })
+    }
+  }
+
   /** 自动框选一张图（替换这张图上原有的框） */
-  const autoDetect = async (img: SourceImage): Promise<void> => {
-    setImages((all) => all.map((i) => (i.key === img.key ? { ...i, detecting: true } : i)))
+  const autoDetect = async (img: SourceImage, modeOverride?: ColumnLayoutMode): Promise<void> => {
+    const mode = modeOverride ?? img.layoutMode
+    setImages((all) => all.map((i) => (i.key === img.key ? { ...i, layoutMode: mode, detecting: true } : i)))
     // 让“正在找图…”先显示出来
     await new Promise((r) => setTimeout(r, 30))
+    if (deletedKeysRef.current.has(img.key)) return
     let loaded = img.pixels !== null ? { pixels: img.pixels, scale: img.scale } : null
     try {
       loaded ??= await loadPixels(img.url, img.width, img.height)
-      const r = detectFigures(loaded.pixels)
+      if (deletedKeysRef.current.has(img.key)) return
+      const r = detectFigures(loaded.pixels, { layoutMode: mode })
       // 四周留白，免得裁出的图边缘的线条紧贴图片边界
       const found = r.boxes.map((b) => ({ ...scaleRect(padBox(b, r.textHeight, loaded!.pixels.width, loaded!.pixels.height), 1 / loaded!.scale), id: `b${++keySeq}`, image: img.key }))
+      const detectedSplits = r.columnSplits.map((x) => x / loaded!.scale)
       setBoxes((all) => [...all.filter((b) => b.image !== img.key), ...found])
-      setImages((all) => all.map((i) => (i.key === img.key ? { ...i, pixels: loaded!.pixels, scale: loaded!.scale, textHeight: r.textHeight / loaded!.scale, pieces: r.pieces, detecting: false } : i)))
+      setImages((all) =>
+        all.map((i) =>
+          i.key === img.key
+            ? {
+                ...i,
+                pixels: loaded!.pixels,
+                scale: loaded!.scale,
+                textHeight: r.textHeight / loaded!.scale,
+                pieces: r.pieces,
+                detectedSplits: mode === 'two-col' ? [] : detectedSplits,
+                forcedSplit: mode === 'two-col' ? (detectedSplits[0] ?? i.forcedSplit) : null,
+                layoutMode: mode,
+                detecting: false
+              }
+            : i
+        )
+      )
     } catch {
       setImages((all) => all.map((i) => (i.key === img.key ? { ...i, detecting: false } : i)))
     }
@@ -222,7 +410,7 @@ export function ImageImportDialog({
         img.src = url
       })
       if (size.w === 0) continue
-      added.push({ key: `img${++keySeq}`, name: f.name || '粘贴的图片', url, width: size.w, height: size.h, pixels: null, scale: 1, textHeight: 16, pieces: [], detecting: true })
+      added.push({ key: `img${++keySeq}`, name: f.name || '粘贴的图片', url, width: size.w, height: size.h, pixels: null, scale: 1, textHeight: 16, pieces: [], detectedSplits: [], forcedSplit: null, layoutMode: 'auto', detecting: true })
     }
     if (added.length === 0) return
     setImages((all) => [...all, ...added])
@@ -364,7 +552,7 @@ export function ImageImportDialog({
     let n = 0
     for (const img of images) {
       // sortReading 返回原来的对象（只是排序）
-      for (const b of sortReading(boxes.filter((x) => x.image === img.key), img.textHeight) as Box[]) out.set(b.id, ++n)
+      for (const b of sortReading(boxes.filter((x) => x.image === img.key), img.textHeight, effectiveSplitsOf(img)) as Box[]) out.set(b.id, ++n)
     }
     return out
   }, [images, boxes])
@@ -436,7 +624,7 @@ export function ImageImportDialog({
       const out: AddedFigure[] = []
       if (boxes.length > 0) {
         for (const img of images) {
-          for (const b of sortReading(boxes.filter((x) => x.image === img.key), img.textHeight) as Box[]) out.push(await cutFigure(img, b))
+          for (const b of sortReading(boxes.filter((x) => x.image === img.key), img.textHeight, effectiveSplitsOf(img)) as Box[]) out.push(await cutFigure(img, b))
         }
       } else for (const img of images) out.push(await cutFigure(img, { x: 0, y: 0, w: img.width, h: img.height }))
       onAddFigures?.(out)
@@ -506,6 +694,11 @@ export function ImageImportDialog({
         // 文件选择框点“取消”也会发出 cancel 事件并冒泡到这里：只响应窗口自己的（Esc），否则整个窗口连同识别结果被关掉
         if (e.target !== e.currentTarget) return
         e.preventDefault()
+        if (thumbDragRef.current !== null) {
+          thumbDragRef.current = null
+          setThumbDrag(null)
+          return
+        }
         if (onMinimize !== undefined && (wb.state === 'waiting' || wb.state === 'received' || redraw !== null)) {
           onMinimize()
         } else {
@@ -569,9 +762,42 @@ export function ImageImportDialog({
               添加图片…
             </button>
             {img !== null && (
-              <button type="button" disabled={img.detecting} onClick={() => void autoDetect(img)} title="重新找出这张图中的插图（替换这张图上的框）">
-                重新自动框选
-              </button>
+              <>
+                <button type="button" disabled={img.detecting} onClick={() => void autoDetect(img)} title="按当前栏式重新找出这张图中的插图（替换这张图上的框）">
+                  重新自动框选
+                </button>
+                <div className="segmented image-import-layout" role="radiogroup" aria-label="页面栏式" title="左右双栏时按先左栏后右栏编号；切换可保留当前手动框并即时重排编号">
+                  {([
+                    ['auto', img.detectedSplits.length > 0 ? '自动·双栏' : '自动'],
+                    ['single', '单栏'],
+                    ['two-col', '双栏']
+                  ] as const).map(([mode, label]) => {
+                    const active = img.layoutMode === mode
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={active ? 'is-active' : undefined}
+                        disabled={img.detecting}
+                        onClick={() => {
+                          if (img.layoutMode === mode) return
+                          // 切到“双栏”且尚未有精确分割线时，用当前像素补算一次，保留已有手动框且不污染 auto 检测结果
+                          let nextForced = img.forcedSplit
+                          if (mode === 'two-col' && img.detectedSplits.length === 0 && nextForced === null && img.pixels !== null) {
+                            const r = detectFigures(img.pixels, { textHeight: img.textHeight * img.scale, layoutMode: 'two-col' })
+                            nextForced = r.columnSplits[0] !== undefined ? r.columnSplits[0] / img.scale : null
+                          }
+                          setImages((all) => all.map((i) => (i.key === img.key ? { ...i, layoutMode: mode, forcedSplit: nextForced } : i)))
+                        }}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
             )}
             {boxes.length > 0 && !figuresOnly && (
               <button
@@ -596,17 +822,57 @@ export function ImageImportDialog({
               一键加深
             </label>
             <span className="field-hint">
-              {images.length === 0 ? '也可以 Ctrl+V 粘贴截图，或把图片拖到这里' : `共框选 ${figureCount} 张插图`}
+              {images.length === 0
+                ? '也可以 Ctrl+V 粘贴截图，或把图片拖到这里'
+                : images.length > 1
+                  ? `共框选 ${figureCount} 张插图（长按缩略图拖动可调顺序）`
+                  : `共框选 ${figureCount} 张插图`}
             </span>
           </div>
-          {images.length > 1 && (
-            <div className="image-import-thumbs" role="tablist" aria-label="图片">
-              {images.map((i, k) => (
-                <button key={i.key} type="button" role="tab" aria-selected={i.key === current} className={i.key === current ? 'is-active' : undefined} onClick={() => setCurrent(i.key)} title={i.name}>
-                  <img src={i.url} alt="" />
-                  <span>第 {k + 1} 张</span>
-                </button>
-              ))}
+          {images.length > 0 && (
+            <div ref={thumbsRef} className="image-import-thumbs" role="tablist" aria-label="图片">
+              {images.map((i, k) => {
+                const isActive = i.key === current
+                const isDragging = thumbDrag?.key === i.key
+                return (
+                  <div
+                    key={i.key}
+                    data-thumb-key={i.key}
+                    className={`image-import-thumb${isActive ? ' is-active' : ''}${isDragging ? ' is-dragging' : ''}`}
+                    onPointerDown={(e) => onThumbPointerDown(e, i, k)}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      className="image-import-thumb-btn"
+                      aria-selected={isActive}
+                      onClick={() => {
+                        if (Date.now() - thumbDraggedAtRef.current < THUMB_CLICK_SUPPRESS_MS) return
+                        setCurrent(i.key)
+                      }}
+                      title={images.length > 1 ? `${i.name}（长按拖动调整顺序）` : i.name}
+                    >
+                      <img src={i.url} alt="" draggable={false} />
+                      <span>第 {k + 1} 张</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="image-import-thumb-remove"
+                      aria-label={`删除第 ${k + 1} 张截图`}
+                      title={`删除第 ${k + 1} 张截图`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        removeImage(i.key)
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )
+              })}
+              {thumbDrag !== null && (
+                <div className="image-import-thumb-line" style={{ left: `${thumbDrag.lineLeft}px` }} aria-hidden="true" />
+              )}
             </div>
           )}
           {img === null ? (
@@ -786,6 +1052,16 @@ export function ImageImportDialog({
           </button>
         )}
       </div>
+      {thumbDrag !== null && (
+        <div
+          className="image-import-thumb-ghost"
+          style={{ left: `${thumbDrag.ghostX}px`, top: `${thumbDrag.ghostY}px` }}
+          aria-hidden="true"
+        >
+          <img src={thumbDrag.url} alt="" />
+          <span>{thumbDrag.label}</span>
+        </div>
+      )}
     </dialog>
   )
 }
@@ -1082,6 +1358,9 @@ function BoxCanvas({
     <div className="image-import-canvas">
       <div ref={wrapRef} className="image-box-wrap" style={{ aspectRatio: `${image.width} / ${image.height}` }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
         <img src={image.url} alt="题目图片" draggable={false} />
+        {effectiveSplitsOf(image).map((sx, idx) => (
+          <div key={idx} className="box-canvas-split-line" style={{ left: `${(sx / image.width) * 100}%` }} aria-hidden="true" />
+        ))}
         {boxes.map((b) => {
           const r = live?.id === b.id ? live.r : b
           const n = numbers.get(b.id)

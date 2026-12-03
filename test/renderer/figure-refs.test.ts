@@ -86,4 +86,51 @@ describe('工程中的插图', () => {
     expect(s.selectedBlockId).toBe('q')
     expect(listFigures(s.bundle.project.blocks).find((e) => e.figure.assetId === 'q-0')?.ref).toEqual({ blockId: 'q', figureIndex: 0 })
   })
+
+  it('广义转移（move-image）：题图 ↔ 选项互转，定位到对应字段并一步撤销', () => {
+    const bundle = createEmptyBundle()
+    const q = createQuestion({
+      stem: [{ inlines: [{ type: 'text', text: '选择' }] }],
+      figures: [fig('stem-0')],
+      options: [
+        { label: 'A', content: { inlines: [] } },
+        { label: 'B', content: { inlines: [] } }
+      ]
+    })
+    bundle.project.blocks = [{ id: 'q', type: 'question', question: q }]
+    let s = initEditorState(bundle)
+
+    // 1. 题图 → 选项 A
+    s = reduceAt(
+      s,
+      { type: 'move-image', from: { kind: 'figure', ref: { blockId: 'q', figureIndex: 0 } }, to: { kind: 'option', blockId: 'q', optionIndex: 0 } },
+      1000
+    )
+    expect(s.focusRequest?.field).toBe('option:0')
+    const afterToOpt = s.bundle.project.blocks[0]!
+    if (afterToOpt.type !== 'question') throw new Error('expected question')
+    expect(afterToOpt.question.figures).toEqual([])
+    expect(afterToOpt.question.options[0]!.content.inlines[0]).toMatchObject({ type: 'image', assetId: 'stem-0' })
+
+    // 2. 选项 A 图片 → 解析插图
+    s = reduceAt(
+      s,
+      { type: 'move-image', from: { kind: 'option', ref: { blockId: 'q', option: 0, inline: 0 } }, to: { kind: 'figure', blockId: 'q', list: 'analysis' } },
+      3000
+    )
+    expect(s.focusRequest?.field).toBe('figure:analysis:0')
+    expect(listFigures(s.bundle.project.blocks).find((e) => e.figure.assetId === 'stem-0')?.ref).toEqual({
+      blockId: 'q',
+      figureIndex: 0,
+      list: 'analysis'
+    })
+
+    // 撤销第 2 步回到选项 A；再撤销第 1 步回到题图
+    s = reduceAt(s, { type: 'undo' }, 5000)
+    const afterUndo1 = s.bundle.project.blocks[0]!
+    if (afterUndo1.type !== 'question') throw new Error('expected question')
+    expect(afterUndo1.question.options[0]!.content.inlines[0]).toMatchObject({ type: 'image', assetId: 'stem-0' })
+    s = reduceAt(s, { type: 'undo' }, 7000)
+    expect(listFigures(s.bundle.project.blocks).find((e) => e.figure.assetId === 'stem-0')?.ref).toEqual({ blockId: 'q', figureIndex: 0 })
+  })
 })

@@ -6,11 +6,13 @@
  * - 统一大小：以某个选项的图为准，其余等比例缩放到恰好放进它的宽、高之内。
  * 预览中也可拖动图片右下角缩放；“拖动时全部一起缩放”决定默认行为，按住 Shift 临时反过来。
  */
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { optionImages, resizeOptionImage, scaleOptionImages, unifyOptionImages } from '@core/model/option-images'
 import type { Question } from '@core/model/types'
+import { FigureActionsContext } from '../figures/figure-actions'
 
 interface Props {
+  blockId?: string
   question: Question
   assetUrls: ReadonlyMap<string, string>
   onUpdate: (fn: (q: Question) => Question) => void
@@ -25,7 +27,8 @@ const STEP = 0.1
 
 const cm = (emu: number): number => Math.round((emu / EMU_PER_CM) * 100) / 100
 
-export function OptionImageControls({ question, assetUrls, onUpdate, linked, onLinkedChange }: Props) {
+export function OptionImageControls({ blockId, question, assetUrls, onUpdate, linked, onLinkedChange }: Props) {
+  const actions = useContext(FigureActionsContext)
   const images = optionImages(question)
   const [reference, setReference] = useState(0)
   if (images.length === 0) return null
@@ -65,6 +68,15 @@ export function OptionImageControls({ question, assetUrls, onUpdate, linked, onL
             />
             <span className="option-image-height">× {cm(x.image.heightEmu)} 厘米</span>
           </label>
+          <button
+            type="button"
+            className="figure-btn"
+            disabled={actions === null || blockId === undefined}
+            title="把这张选项图片转移到其他题目、题图、答案/解析或其他选项"
+            onClick={() => blockId !== undefined && actions?.openTransfer({ kind: 'option', ref: { blockId, option: x.option, inline: x.inline } })}
+          >
+            转移…
+          </button>
         </div>
       ))}
 

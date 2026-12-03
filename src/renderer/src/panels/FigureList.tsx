@@ -241,8 +241,8 @@ export function FigureList({
                 type="button"
                 className="figure-btn"
                 disabled={actions === null || blockId === undefined}
-                onClick={() => actions?.openTransfer(refOf(i))}
-                title="把这张图转移到其他题目、知识点或答案/解析"
+                onClick={() => actions?.openTransfer({ kind: 'figure', ref: refOf(i) })}
+                title="把这张图转移到其他题目、知识点、答案/解析或选择题选项"
               >
                 转移…
               </button>

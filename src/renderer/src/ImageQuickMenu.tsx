@@ -186,9 +186,9 @@ export function FigureQuickMenu(props: {
         {actions !== null && (
           <button
             type="button"
-            title="把这张图转移到其他题目、知识点或答案/解析"
+            title="把这张图转移到其他题目、知识点、答案/解析或选择题选项"
             onClick={() => {
-              actions.openTransfer(ref)
+              actions.openTransfer({ kind: 'figure', ref })
               onClose()
             }}
           >
@@ -221,6 +221,7 @@ export function OptionImageQuickMenu(props: {
   stage?: boolean
 }) {
   const { block, optionRef, x, y, dispatch, onClose, stage = false } = props
+  const actions = useContext(FigureActionsContext)
   if (block.type !== 'question') return null
   const q = block.question
   const image = q.options[optionRef.option]?.content.inlines[optionRef.inline]
@@ -249,6 +250,20 @@ export function OptionImageQuickMenu(props: {
             </button>
           </span>
         </Row>
+      )}
+      {actions !== null && (
+        <div className="quick-menu-actions">
+          <button
+            type="button"
+            title="把这张选项图片转移到其他题目、题图、答案/解析或其他选项"
+            onClick={() => {
+              actions.openTransfer({ kind: 'option', ref: optionRef })
+              onClose()
+            }}
+          >
+            转移到…
+          </button>
+        </div>
       )}
     </QuickPopover>
   )

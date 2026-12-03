@@ -18,6 +18,7 @@ import { ContextMenu } from './home/ContextMenu'
 import { figureLabel } from './figures/FigureBatchDialog'
 import { FigureAdjustDialog } from './figures/FigureAdjustDialog'
 import { FigureTransferDialog } from './figures/FigureTransferDialog'
+import { findBlockRecursive, type TransferImageSource } from '@core/model/figure-lists'
 import { FigureActionsContext, sharpenAsset, type FigureActions } from './figures/figure-actions'
 import { FigureClickContext } from './preview/image-menu'
 import { figureFieldId, figureRefKey, listFigures, listKeyOf } from '@core/model/figure-refs'
@@ -377,8 +378,8 @@ function EditorBody({
   onOpenFigureBatchRef.current = onOpenFigureBatch
   // 调整图片（亮度、对比度、灰度）
   const [adjustRef, setAdjustRef] = useState<FigureRef | null>(null)
-  // 转移插图（换到其他题目、知识点或答案/解析）
-  const [transferRef, setTransferRef] = useState<FigureRef | null>(null)
+  // 转移图片（换到其他题目、知识点、答案/解析或选择题选项）
+  const [transferRef, setTransferRef] = useState<TransferImageSource | null>(null)
   // 公式字母正体 / 斜体：这份教学案的版式设置优先，没有设置时用本机设置（预览与导出一致）
   const machineUpright = useMathUpright()
   const mathUpright = project.layout.mathUpright ?? machineUpright
@@ -849,21 +850,40 @@ function EditorBody({
         })()}
       {transferRef !== null &&
         (() => {
-          const entry = listFigures(project.blocks).find(
-            (e) => e.ref.blockId === transferRef.blockId && e.ref.figureIndex === transferRef.figureIndex && (e.ref.list ?? '') === (transferRef.list ?? '')
-          )
-          if (entry === undefined) return null
+          let assetId: string | undefined
+          let sourceLabel = ''
+          if (transferRef.kind === 'figure') {
+            const entry = listFigures(project.blocks).find(
+              (e) =>
+                e.ref.blockId === transferRef.ref.blockId &&
+                e.ref.figureIndex === transferRef.ref.figureIndex &&
+                (e.ref.list ?? '') === (transferRef.ref.list ?? '')
+            )
+            if (entry === undefined) return null
+            assetId = entry.figure.assetId
+            sourceLabel = figureLabel(entry, questionNumbers)
+          } else {
+            const block = findBlockRecursive(project.blocks, transferRef.ref.blockId)
+            if (block?.type !== 'question') return null
+            const opt = block.question.options[transferRef.ref.option]
+            const inline = opt?.content.inlines[transferRef.ref.inline]
+            if (inline?.type !== 'image') return null
+            assetId = inline.assetId
+            const qNo = questionNumbers.get(block.id)?.replace(/[．.、\s]+$/, '')
+            const optLabel = opt !== undefined && opt.label.trim() !== '' ? opt.label.trim() : String.fromCharCode(65 + transferRef.ref.option)
+            sourceLabel = `${qNo !== undefined && qNo !== '' ? `第 ${qNo} 题 ` : ''}选项 ${optLabel} 图片`
+          }
           return (
             <FigureTransferDialog
               blocks={project.blocks}
               assets={state.bundle.assets}
               questionNumbers={questionNumbers}
-              from={entry.ref}
-              assetId={entry.figure.assetId}
-              sourceLabel={figureLabel(entry, questionNumbers)}
+              from={transferRef}
+              assetId={assetId}
+              sourceLabel={sourceLabel}
               onClose={() => setTransferRef(null)}
               onConfirm={(to) => {
-                dispatch({ type: 'move-figure', from: entry.ref, to })
+                dispatch({ type: 'move-image', from: transferRef, to })
                 setTransferRef(null)
               }}
             />

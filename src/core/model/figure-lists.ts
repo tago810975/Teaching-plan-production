@@ -5,9 +5,10 @@
  * 另有“单独成段的图片 → 插图”：从墨案、网页粘贴来的图片常常单独占一段、作为行内图片，
  * 插图栏认不出、也不能调大小。转成锚定在前一段之后的插图（位置“某段之后”），排版效果不变。
  */
-import type { FigureListName, FigureRef } from '../document/ir'
+import type { FigureListName, FigureRef, OptionImageRef } from '../document/ir'
 import { plainText } from './factory'
-import type { Block, FigurePlacement, ImageInline, QuestionFigure, RichParagraph, RichText } from './types'
+import { fitWidth } from './option-images'
+import type { Block, FigurePlacement, ImageInline, Inline, QuestionBlock, QuestionFigure, RichParagraph, RichText } from './types'
 
 export function figuresOf(b: Block, list?: FigureListName): QuestionFigure[] {
   if (b.type === 'question') {
@@ -91,6 +92,13 @@ export interface MoveFigureResult {
   movedRef: FigureRef | null
 }
 
+/** 目标题目中可接收图片的选项摘要 */
+export interface FigureTargetOption {
+  optionIndex: number
+  label: string
+  hasImage: boolean
+}
+
 /** 可接收插图的内容块摘要，供“转移插图”对话框展示 */
 export interface FigureTargetBlock {
   blockId: string
@@ -98,9 +106,26 @@ export interface FigureTargetBlock {
   label: string
   parentTitle?: string
   lists: Array<{ list: FigureListName | undefined; label: string }>
+  options: FigureTargetOption[]
 }
 
-function findBlockRecursive(blocks: readonly Block[], id: string): Block | undefined {
+/** 广义图片转移的源位置：插图列表（题图/知识点/背景/答案/解析）或选择题选项中的行内图片 */
+export type TransferImageSource =
+  | { kind: 'figure'; ref: FigureRef }
+  | { kind: 'option'; ref: OptionImageRef }
+
+/** 广义图片转移的目标位置：插图列表或选择题的某个选项 */
+export type TransferImageTarget =
+  | ({ kind: 'figure' } & MoveFigureTarget)
+  | { kind: 'option'; blockId: string; optionIndex: number }
+
+export interface MoveImageResult {
+  blocks: Block[]
+  /** 转移后的新引用；源或目标无效时为 null */
+  moved: TransferImageSource | null
+}
+
+export function findBlockRecursive(blocks: readonly Block[], id: string): Block | undefined {
   for (const b of blocks) {
     if (b.id === id) return b
     if (b.type === 'composite') {
@@ -243,6 +268,140 @@ const COMPOSITE_LISTS: Array<{ list: FigureListName | undefined; label: string }
 
 const KNOWLEDGE_LISTS: Array<{ list: FigureListName | undefined; label: string }> = [{ list: undefined, label: '插图' }]
 
+function targetOptionsOf(q: QuestionBlock['question']): FigureTargetOption[] {
+  return q.options.map((opt, optionIndex) => ({
+    optionIndex,
+    label: opt.label.trim() !== '' ? opt.label.trim() : String.fromCharCode(65 + optionIndex),
+    hasImage: opt.content.inlines.some((x) => x.type === 'image')
+  }))
+}
+
+function appendInlineImage(inlines: readonly Inline[], img: ImageInline): { inlines: Inline[]; index: number } {
+  const onlyBlankText = inlines.every((x) => x.type === 'text' && x.text.trim() === '')
+  if (onlyBlankText) return { inlines: [img], index: 0 }
+  return { inlines: [...inlines, img], index: inlines.length }
+}
+
+function removeOptionInline(block: QuestionBlock, optionIndex: number, inlineIndex: number): QuestionBlock {
+  const options = block.question.options.map((opt, idx) =>
+    idx === optionIndex
+      ? { ...opt, content: { ...opt.content, inlines: opt.content.inlines.filter((_, j) => j !== inlineIndex) } }
+      : opt
+  )
+  return { ...block, question: { ...block.question, options } }
+}
+
+function insertOptionImage(block: QuestionBlock, optionIndex: number, img: ImageInline): { block: QuestionBlock; inlineIndex: number } {
+  let inlineIndex = 0
+  const options = block.question.options.map((opt, idx) => {
+    if (idx !== optionIndex) return opt
+    const next = appendInlineImage(opt.content.inlines, img)
+    inlineIndex = next.index
+    return { ...opt, content: { ...opt.content, inlines: next.inlines } }
+  })
+  return { block: { ...block, question: { ...block.question, options } }, inlineIndex }
+}
+
+/**
+ * 统一转移图片：支持
+ * - 插图列表 ↔ 插图列表（题图 / 知识点 / 综合题背景 / 答案 / 解析）
+ * - 插图列表 → 选择题选项（如把误放成题图的图移到选项 A/B/C/D，原选项已有图时保留并追加）
+ * - 选择题选项图片 → 插图列表 或 其他选项
+ */
+export function moveImage(blocks: readonly Block[], from: TransferImageSource, to: TransferImageTarget): MoveImageResult {
+  if (from.kind === 'figure' && to.kind === 'figure') {
+    const res = moveFigure(blocks, from.ref, to)
+    return { blocks: res.blocks, moved: res.movedRef !== null ? { kind: 'figure', ref: res.movedRef } : null }
+  }
+
+  const fromBlockId = from.ref.blockId
+  const sourceBlock = findBlockRecursive(blocks, fromBlockId)
+  const targetBlock = findBlockRecursive(blocks, to.blockId)
+  if (sourceBlock === undefined || targetBlock === undefined) {
+    return { blocks: [...blocks], moved: null }
+  }
+
+  // 验证并取出源图片
+  let image: { assetId: string; widthEmu: number; heightEmu: number } | undefined
+  if (from.kind === 'figure') {
+    if (!supportsTargetList(sourceBlock, from.ref.list)) return { blocks: [...blocks], moved: null }
+    const fig = figuresOf(sourceBlock, from.ref.list)[from.ref.figureIndex]
+    if (fig === undefined) return { blocks: [...blocks], moved: null }
+    image = fig
+  } else {
+    if (sourceBlock.type !== 'question') return { blocks: [...blocks], moved: null }
+    const opt = sourceBlock.question.options[from.ref.option]
+    const inline = opt?.content.inlines[from.ref.inline]
+    if (inline?.type !== 'image') return { blocks: [...blocks], moved: null }
+    image = inline
+  }
+
+  if (to.kind === 'option') {
+    if (targetBlock.type !== 'question' || targetBlock.question.options[to.optionIndex] === undefined) {
+      return { blocks: [...blocks], moved: null }
+    }
+    if (from.kind === 'option' && from.ref.blockId === to.blockId && from.ref.option === to.optionIndex) {
+      return { blocks: [...blocks], moved: null }
+    }
+    const inlineImg = fitWidth({ type: 'image', assetId: image.assetId, widthEmu: image.widthEmu, heightEmu: image.heightEmu }, image.widthEmu)
+    let insertedInline = 0
+
+    const removeSource = (b: Block): Block =>
+      from.kind === 'figure'
+        ? withFigures(b, from.ref.list, (figs) => figs.filter((_, i) => i !== from.ref.figureIndex))
+        : removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline)
+
+    let nextBlocks: Block[]
+    if (fromBlockId === to.blockId) {
+      nextBlocks = mapBlockRecursive(blocks, to.blockId, (b) => {
+        const cleaned = removeSource(b) as QuestionBlock
+        const res = insertOptionImage(cleaned, to.optionIndex, inlineImg)
+        insertedInline = res.inlineIndex
+        return res.block
+      })
+    } else {
+      const afterRemove = mapBlockRecursive(blocks, fromBlockId, removeSource)
+      nextBlocks = mapBlockRecursive(afterRemove, to.blockId, (b) => {
+        const res = insertOptionImage(b as QuestionBlock, to.optionIndex, inlineImg)
+        insertedInline = res.inlineIndex
+        return res.block
+      })
+    }
+    return {
+      blocks: nextBlocks,
+      moved: { kind: 'option', ref: { blockId: to.blockId, option: to.optionIndex, inline: insertedInline } }
+    }
+  }
+
+  // from.kind === 'option' && to.kind === 'figure'
+  if (from.kind !== 'option' || !supportsTargetList(targetBlock, to.list)) {
+    return { blocks: [...blocks], moved: null }
+  }
+  const normalized = normalizeFigureForTarget(
+    { assetId: image.assetId, widthEmu: image.widthEmu, heightEmu: image.heightEmu, placement: 'below' },
+    targetBlock,
+    to.list
+  )
+  const targetLen = figuresOf(targetBlock, to.list).length
+  const insertAt = Math.max(0, Math.min(to.index ?? targetLen, targetLen))
+
+  let nextBlocks: Block[]
+  if (fromBlockId === to.blockId) {
+    nextBlocks = mapBlockRecursive(blocks, to.blockId, (b) => {
+      const cleaned = removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline)
+      return withFigures(cleaned, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)])
+    })
+  } else {
+    const afterRemove = mapBlockRecursive(blocks, fromBlockId, (b) => removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline))
+    nextBlocks = mapBlockRecursive(afterRemove, to.blockId, (b) =>
+      withFigures(b, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)])
+    )
+  }
+  const movedRef: FigureRef =
+    to.list !== undefined ? { blockId: to.blockId, figureIndex: insertAt, list: to.list } : { blockId: to.blockId, figureIndex: insertAt }
+  return { blocks: nextBlocks, moved: { kind: 'figure', ref: movedRef } }
+}
+
 /** 按文档顺序列出所有可接收插图的内容块（含综合题小题） */
 export function listFigureTargets(blocks: readonly Block[], questionNumbers?: ReadonlyMap<string, string>): FigureTargetBlock[] {
   const targets: FigureTargetBlock[] = []
@@ -255,7 +414,8 @@ export function listFigureTargets(blocks: readonly Block[], questionNumbers?: Re
         blockId: b.id,
         kind: 'question',
         label: stem !== '' ? `${head} · ${stem}` : head,
-        lists: QUESTION_LISTS
+        lists: QUESTION_LISTS,
+        options: targetOptionsOf(b.question)
       })
     } else if (b.type === 'knowledge') {
       const title = summarize(b.title) || summarize(plainText(b.content)) || '未命名知识点'
@@ -263,7 +423,8 @@ export function listFigureTargets(blocks: readonly Block[], questionNumbers?: Re
         blockId: b.id,
         kind: 'knowledge',
         label: `知识点 · ${title}`,
-        lists: KNOWLEDGE_LISTS
+        lists: KNOWLEDGE_LISTS,
+        options: []
       })
     } else if (b.type === 'composite') {
       const compTitle = summarize(b.title) || summarize(plainText(b.background)) || '未命名综合题'
@@ -271,7 +432,8 @@ export function listFigureTargets(blocks: readonly Block[], questionNumbers?: Re
         blockId: b.id,
         kind: 'composite',
         label: `综合题 · ${compTitle}`,
-        lists: COMPOSITE_LISTS
+        lists: COMPOSITE_LISTS,
+        options: []
       })
       for (const item of b.items) {
         const n = formatNumber(questionNumbers?.get(item.id))
@@ -283,7 +445,8 @@ export function listFigureTargets(blocks: readonly Block[], questionNumbers?: Re
           kind: 'question',
           label: `${compTitle} / ${subDesc}`,
           parentTitle: compTitle,
-          lists: QUESTION_LISTS
+          lists: QUESTION_LISTS,
+          options: targetOptionsOf(item.question)
         })
       }
     }

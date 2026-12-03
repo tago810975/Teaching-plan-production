@@ -27,12 +27,16 @@ export interface Box {
   h: number
 }
 
+export type ColumnLayoutMode = 'auto' | 'single' | 'two-col'
+
 export interface DetectResult {
   boxes: Box[]
   /** 全部插图候选块（含因太小、没有图形笔画等被筛掉的），供随手拖的框收紧使用 */
   pieces: Box[]
   /** 估计的字高（像素），用于阅读顺序与收紧 */
   textHeight: number
+  /** 检测或指定的竖直分栏分割线（检测像素 X 坐标）；单栏时为空数组 */
+  columnSplits: number[]
 }
 
 interface Comp {
@@ -149,7 +153,7 @@ const median = (xs: number[]): number => {
   return s.length % 2 === 1 ? s[m]! : (s[m - 1]! + s[m]!) / 2
 }
 
-export function detectFigures(img: Pixels, options: { textHeight?: number } = {}): DetectResult {
+export function detectFigures(img: Pixels, options: { textHeight?: number; layoutMode?: ColumnLayoutMode } = {}): DetectResult {
   const { width: W, height: H } = img
   const ink = inkMask(img)
   const { labels: lab, count: n } = label(ink, W, H, true)
@@ -182,6 +186,11 @@ export function detectFigures(img: Pixels, options: { textHeight?: number } = {}
   for (const c of comps) {
     const w = cw(c)
     const hh = ch(c)
+    // 竖直分栏分割线（又细又高且位于页面中部）：去掉，避免左右两栏文字/材料误连通
+    if (w <= Math.max(4, Math.floor(0.35 * h)) && hh >= 0.45 * H && c.x0 > 0.25 * W && c.x1 < 0.75 * W && c.s >= 0.5 * hh) {
+      removed[c.id] = 1
+      continue
+    }
     const dens = c.s / (w * hh)
     if (hh < 3 * h && dens > 0.45 && w > 1.5 * h) {
       removed[c.id] = 1
@@ -272,10 +281,23 @@ export function detectFigures(img: Pixels, options: { textHeight?: number } = {}
   const texts = blobs.filter((b) => b.text)
   const mats = blobs.filter((b) => !b.text).map((b) => ({ x0: b.x, y0: b.y, x1: b.x1, y1: b.y1 }))
 
-  // 材料合并：相距不远、中间没有文字行
+  const layoutMode = options.layoutMode ?? 'auto'
+  const columnSplits =
+    layoutMode === 'single'
+      ? []
+      : layoutMode === 'two-col'
+        ? (() => {
+            const detected = detectColumnSplits(W, h, texts, ink2)
+            return detected.length > 0 ? detected : [bestLowInkX(W, H, ink2, 0.35, 0.65)]
+          })()
+        : detectColumnSplits(W, h, texts, ink2)
+
+  // 材料合并：相距不远、中间没有文字行，也不跨越分栏线
   type R = { x0: number; y0: number; x1: number; y1: number }
   const gx = 2.5 * h
   const gy = 2.8 * h
+  const crossesColumn = (a: R, b: R): boolean =>
+    columnSplits.some((sx) => (a.x1 <= sx && b.x0 >= sx) || (b.x1 <= sx && a.x0 >= sx))
   const blocked = (a: R, b: R): boolean => {
     const ux0 = Math.min(a.x0, b.x0)
     const ux1 = Math.max(a.x1, b.x1)
@@ -295,7 +317,7 @@ export function detectFigures(img: Pixels, options: { textHeight?: number } = {}
         const b = mats[j]!
         const dx = Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1))
         const dy = Math.max(0, Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1))
-        if (dx <= gx && dy <= gy && !blocked(a, b)) {
+        if (dx <= gx && dy <= gy && !crossesColumn(a, b) && !blocked(a, b)) {
           mats[i] = { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }
           mats.splice(j, 1)
           changed = true
@@ -396,7 +418,108 @@ export function detectFigures(img: Pixels, options: { textHeight?: number } = {}
       figs.push({ x: p.x0, y: p.y0, w, h: hh })
     }
   }
-  return { boxes: sortReading(figs, h), pieces, textHeight: h }
+  return { boxes: sortReading(figs, h, columnSplits), pieces, textHeight: h, columnSplits }
+}
+
+function bestLowInkX(W: number, H: number, ink2: Uint8Array, minRatio: number, maxRatio: number, y0 = 0, y1 = H): number {
+  const xMin = Math.max(0, Math.floor(minRatio * W))
+  const xMax = Math.min(W, Math.ceil(maxRatio * W))
+  const mid = W / 2
+  let bestX = Math.round(mid)
+  let bestInk = Infinity
+  for (let x = xMin; x < xMax; x++) {
+    let cnt = 0
+    for (let y = y0; y < y1; y++) cnt += ink2[y * W + x]!
+    if (cnt < bestInk || (cnt === bestInk && Math.abs(x - mid) < Math.abs(bestX - mid))) {
+      bestInk = cnt
+      bestX = x
+    }
+  }
+  return bestX
+}
+
+/**
+ * 检测左右双栏版的中间竖直分栏空隙（栏缝）：
+ * 只在页面中部 30%–70% 区间内确实存在足够宽的空白通道、两侧各有充分多行文字且在纵向有实质重叠、
+ * 且重叠区间内没有跨栏整行文字时，才判为双栏，返回 [splitX]；单栏（含并排插图或两列选项）返回 []。
+ */
+function detectColumnSplits(
+  W: number,
+  h: number,
+  texts: ReadonlyArray<{ x: number; y: number; w: number; h: number; x1: number; y1: number }>,
+  ink2: Uint8Array
+): number[] {
+  const lines = texts.filter((t) => t.w >= 2 * h && t.h <= 4.5 * h)
+  if (lines.length < 6) return []
+
+  const textCover = new Int32Array(W)
+  for (const t of lines) {
+    const xa = Math.max(0, t.x)
+    const xb = Math.min(W, t.x1)
+    for (let x = xa; x < xb; x++) textCover[x] = textCover[x]! + 1
+  }
+
+  const searchStart = Math.floor(0.3 * W)
+  const searchEnd = Math.ceil(0.7 * W)
+  const maxCross = Math.max(1, Math.floor(lines.length * 0.08))
+  const minWidth = Math.max(6, Math.round(0.7 * h))
+
+  const candidates: Array<{ a: number; b: number; avgCover: number }> = []
+  let runStart = -1
+  for (let x = searchStart; x <= searchEnd; x++) {
+    const ok = x < searchEnd && textCover[x]! <= maxCross
+    if (ok && runStart < 0) runStart = x
+    if (!ok && runStart >= 0) {
+      if (x - runStart >= minWidth) {
+        let sum = 0
+        for (let k = runStart; k < x; k++) sum += textCover[k]!
+        candidates.push({ a: runStart, b: x, avgCover: sum / (x - runStart) })
+      }
+      runStart = -1
+    }
+  }
+  if (candidates.length === 0) return []
+
+  const mid = W / 2
+  candidates.sort((u, v) => {
+    const dw = v.b - v.a - (u.b - u.a)
+    if (dw !== 0) return dw
+    if (u.avgCover !== v.avgCover) return u.avgCover - v.avgCover
+    return Math.abs((u.a + u.b) / 2 - mid) - Math.abs((v.a + v.b) / 2 - mid)
+  })
+  const best = candidates[0]!
+  const { a, b } = best
+  const splitMid = (a + b) / 2
+
+  const leftLines = lines.filter((t) => t.x1 <= b && t.x + t.w / 2 < splitMid)
+  const rightLines = lines.filter((t) => t.x >= a && t.x + t.w / 2 > splitMid)
+  if (leftLines.length < 3 || rightLines.length < 3) return []
+  if (leftLines.length + rightLines.length < Math.ceil(lines.length * 0.8)) return []
+  if (Math.max(...leftLines.map((t) => t.w)) < 6 * h || Math.max(...rightLines.map((t) => t.w)) < 6 * h) return []
+
+  const ly0 = Math.min(...leftLines.map((t) => t.y))
+  const ly1 = Math.max(...leftLines.map((t) => t.y1))
+  const ry0 = Math.min(...rightLines.map((t) => t.y))
+  const ry1 = Math.max(...rightLines.map((t) => t.y1))
+  const oy0 = Math.max(ly0, ry0)
+  const oy1 = Math.min(ly1, ry1)
+  if (oy1 - oy0 < 5 * h) return []
+
+  const hasCrossingOverlap = lines.some((t) => t.x < a && t.x1 > b && t.y1 > oy0 && t.y < oy1)
+  if (hasCrossingOverlap) return []
+
+  let bestX = Math.round(splitMid)
+  let minInk = Infinity
+  for (let x = a; x < b; x++) {
+    let cnt = 0
+    for (let y = oy0; y < oy1; y++) cnt += ink2[y * W + x]!
+    if (cnt < minInk || (cnt === minInk && Math.abs(x - splitMid) < Math.abs(bestX - splitMid))) {
+      minInk = cnt
+      bestX = x
+    }
+  }
+  if (minInk / Math.max(1, oy1 - oy0) >= 0.05) return []
+  return [bestX]
 }
 
 /**
@@ -412,9 +535,40 @@ export function padBox(box: Box, textHeight: number, width: number, height: numb
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
-/** 阅读顺序：先上后下（约 3 个字高为一行），同一行先左后右 */
-export function sortReading(boxes: Box[], textHeight: number): Box[] {
-  return [...boxes].sort((a, b) => Math.round(a.y / (3 * textHeight)) - Math.round(b.y / (3 * textHeight)) || a.x - b.x)
+/**
+ * 阅读顺序：
+ * - 单栏：先上后下（约 3 个字高为一行），同一行先左后右
+ * - 双栏/多栏（提供 columnSplits）：先左栏从上到下、再右栏从上到下；跨栏通栏大图按纵向分段穿插
+ */
+export function sortReading(boxes: Box[], textHeight: number, columnSplits: readonly number[] = []): Box[] {
+  const byRowThenX = (a: Box, b: Box): number =>
+    Math.round(a.y / (3 * textHeight)) - Math.round(b.y / (3 * textHeight)) || a.x - b.x
+  if (columnSplits.length === 0) return [...boxes].sort(byRowThenX)
+
+  const splits = [...columnSplits].sort((a, b) => a - b)
+  const isSpanning = (b: Box): boolean => splits.some((sx) => b.x < sx - textHeight && b.x + b.w > sx + textHeight)
+  const colOf = (b: Box): number => {
+    const cx = b.x + b.w / 2
+    let col = 0
+    for (const sx of splits) if (cx >= sx) col++
+    return col
+  }
+  const sortBand = (band: Box[]): Box[] => [...band].sort((a, b) => colOf(a) - colOf(b) || byRowThenX(a, b))
+
+  const spanning = boxes.filter(isSpanning).sort(byRowThenX)
+  const columnar = boxes.filter((b) => !isSpanning(b))
+  if (spanning.length === 0) return sortBand(columnar)
+
+  const out: Box[] = []
+  let remaining = columnar
+  for (const sp of spanning) {
+    const cutY = sp.y + sp.h / 2
+    const before = remaining.filter((b) => b.y + b.h / 2 < cutY)
+    remaining = remaining.filter((b) => b.y + b.h / 2 >= cutY)
+    out.push(...sortBand(before), sp)
+  }
+  out.push(...sortBand(remaining))
+  return out
 }
 
 /**
