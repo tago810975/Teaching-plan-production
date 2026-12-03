@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildDocument } from '@core/document/build'
 import { writeDocx } from '@core/export/docx-writer'
 import { importDocx } from '@core/import/import-docx'
+import { splitComposite } from '@core/model/composite-ops'
 import { createComposite, createEmptyProject, createQuestion, newId, para, plainText } from '@core/model/factory'
 import type { Project } from '@core/model/types'
 import { summarizeProject } from '@core/project-file/codec'
@@ -164,5 +165,61 @@ describe('综合题仅教师版属性（重点题、知识点、重点、难点�
     expect(studentText).not.toContain('理解波的传播特性')
     expect(studentText).not.toContain('抓住周期和波长的定义')
     expect(student.paragraphs.every((paraItem) => paraItem.shaded !== true)).toBe(true)
+  })
+
+  it('来源字段：开关关闭时不输出且保留数据，开启后教师版输出【来源】并可导出再导入，拆分综合题时继承给小题', async () => {
+    const p = createEmptyProject()
+    const comp = createComposite({
+      id: 'comp-origin',
+      title: '材料来源测试',
+      background: [para('背景')],
+      items: [
+        { id: 'q-a', type: 'question', question: createQuestion({ stem: [para('第一问')], origin: '2024·浙江·模拟' }) },
+        { id: 'q-b', type: 'question', question: createQuestion({ stem: [para('第二问')] }) }
+      ],
+      origin: '2025·全国甲卷·物理真题',
+      answer: [para('1.A 2.B')],
+      analysis: [para('【解析】1.详解一。'), para('2.详解二。')]
+    })
+    p.blocks = [comp]
+
+    // 默认关闭 origin 时，教师版和学生版都不输出【来源】
+    const offTeacher = buildDocument(p, 'teacher').paragraphs.map((x) => x.runs.map((r) => (r.kind === 'text' ? r.text : '')).join('')).join('\n')
+    expect(offTeacher).not.toContain('【来源】')
+
+    // 打开 questionFields.origin 后，教师版在解析前输出【来源】（带底纹），学生版不输出
+    p.layout.questionFields = { origin: true }
+    const onTeacher = buildDocument(p, 'teacher')
+    const onTexts = onTeacher.paragraphs.map((x) => ({
+      shaded: x.shaded === true,
+      text: x.runs.map((r) => (r.kind === 'text' ? r.text : '')).join('')
+    }))
+    expect(onTexts.some((x) => x.text === '【来源】2025·全国甲卷·物理真题' && x.shaded)).toBe(true)
+    expect(onTexts.some((x) => x.text === '【来源】2024·浙江·模拟' && x.shaded)).toBe(true)
+
+    const studentText = buildDocument(p, 'student').paragraphs.map((x) => x.runs.map((r) => (r.kind === 'text' ? r.text : '')).join('')).join('\n')
+    expect(studentText).not.toContain('【来源】')
+
+    // 导出 Word 后再导入，来源字段还原（不会混入解析）
+    const bytes = await writeDocx({
+      ir: onTeacher,
+      assets: {},
+      title: 't',
+      template: new Uint8Array(readFileSync('resources/templates/physics-default/template.docx'))
+    })
+    const reimported = await importDocx(bytes)
+    const reComp = reimported.blocks.find((b) => b.type === 'composite')!
+    if (reComp.type !== 'composite') throw new Error()
+    expect(reComp.origin).toBe('2025·全国甲卷·物理真题')
+    expect(reComp.items[0]!.question.origin).toBe('2024·浙江·模拟')
+
+    // 拆分综合题：原有来源的小题保留自己的，未设来源的小题继承综合题来源
+    const split = splitComposite([comp], 'comp-origin')!
+    const qs = split.blocks.filter((b) => b.type === 'question')
+    expect(qs).toHaveLength(2)
+    if (qs[0]!.type === 'question' && qs[1]!.type === 'question') {
+      expect(qs[0]!.question.origin).toBe('2024·浙江·模拟')
+      expect(qs[1]!.question.origin).toBe('2025·全国甲卷·物理真题')
+    }
   })
 })

@@ -70,6 +70,7 @@ export function useOutlineDrag(
       const bottom = (r: DOMRect): number => r.bottom - listRect.top + list.scrollTop
       // 其他内容：只有顶层条目参与排序（综合题中的小题随综合题移动）
       const tops = Array.from(list.querySelectorAll<HTMLElement>(':scope > li[data-top-index]'))
+      const totalTopCount = list.dataset.totalTop !== undefined ? Number(list.dataset.totalTop) : tops.length
       if (!isQuestion) {
         const selfTopIndex = tops.findIndex((row) => row.dataset.dragId === draggedId)
         let i = tops.findIndex((row) => clientY < row.getBoundingClientRect().bottom)
@@ -79,7 +80,11 @@ export function useOutlineDrag(
         const nextTop = tops[i]
         const prevTop = tops[i - 1]
         const lineTop = nextTop !== undefined ? top(nextTop.getBoundingClientRect()) : prevTop !== undefined ? bottom(prevTop.getBoundingClientRect()) : 0
-        return { target: { kind: 'top', index: i }, lineTop, nested: false }
+        return {
+          target: { kind: 'top', index: nextTop !== undefined ? Number(nextTop.dataset.topIndex) : totalTopCount },
+          lineTop,
+          nested: false
+        }
       }
       // 题目：顶层条目与小题都参与；指针落在某行内时统一把插入线显示在该行上方，移出最末行底部后显示在最后
       const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > li'))
@@ -122,7 +127,7 @@ export function useOutlineDrag(
       if (compositeId !== undefined && clientX > listRect.left + NEST_X) {
         return { target: { kind: 'item', compositeId, index: count }, lineTop, nested: true }
       }
-      return { target: { kind: 'top', index: next !== undefined ? Number(next.dataset.topIndex) : tops.length }, lineTop, nested: false }
+      return { target: { kind: 'top', index: next !== undefined ? Number(next.dataset.topIndex) : totalTopCount }, lineTop, nested: false }
     },
     [listRef]
   )

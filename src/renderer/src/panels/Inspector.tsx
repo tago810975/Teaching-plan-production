@@ -19,7 +19,19 @@ import { FormatTargetProvider, FormatToolbar, useFormatTargets, useFormattable }
 import { OptionStopsEditor } from './OptionStopsEditor'
 import { DifficultyField } from './DifficultyField'
 import { AnswerPlacementControl } from './AnswerPlacementControl'
-import { difficultyOf, getPreset, resolveLineSpacing, resolveQuestionFields, type FormatPreset } from '@core/presets'
+import {
+  allPresets,
+  difficultyOf,
+  extractPresetLayout,
+  getPreset,
+  hasBuiltinPresetOverride,
+  isBuiltinPreset,
+  resolveLineSpacing,
+  resolveQuestionFields,
+  type FormatPreset
+} from '@core/presets'
+import type { SavePresetLayoutRequest } from '@shared/ipc'
+import { applyTemplateCatalog, usePresetsVersion } from '../state/presetsStore'
 import { hasImageParagraphs, imageParagraphsToFigures } from '@core/model/figure-lists'
 import { STYLE_SPECS } from '@core/document/styles'
 import { resolveOptionColumns } from '@core/document/build'
@@ -144,38 +156,58 @@ export function Inspector({ block, header, layout, assetUrls, dispatch, revision
             fields={resolveQuestionFields(projectLayout ?? {}, preset)}
           />
         ) : block.type === 'paragraph' ? (
-          <Field
-            label="内容"
-            aside={
-              <FontSelect
-                label="内容"
-                paragraphs={block.content}
-                styleFont={STYLE_SPECS.body.fontRole}
-                onChange={(content) => refreshAfter(() => update((b) => ({ ...b, content }) as Block))}
+          <>
+            <Field
+              label="内容"
+              aside={
+                <FontSelect
+                  label="内容"
+                  paragraphs={block.content}
+                  styleFont={STYLE_SPECS.body.fontRole}
+                  onChange={(content) => refreshAfter(() => update((b) => ({ ...b, content }) as Block))}
+                />
+              }
+            >
+              <RichTextField
+                fieldId="content"
+                value={block.content}
+                rows={6}
+                onChange={(content) => update((b) => ({ ...b, content }) as Block)}
               />
-            }
-          >
-            <RichTextField
-              fieldId="content"
-              value={block.content}
-              rows={6}
-              onChange={(content) => update((b) => ({ ...b, content }) as Block)}
+              <label className="checkbox" title="整块加浅灰底纹，如题型整理的“审题”注释框">
+                <input
+                  type="checkbox"
+                  checked={block.shaded === true}
+                  onChange={(e) =>
+                    update((b) => {
+                      if (b.type !== 'paragraph') return b
+                      const { shaded: _s, ...rest } = b
+                      return (e.target.checked ? { ...rest, shaded: true } : rest) as Block
+                    })
+                  }
+                />
+                灰色底纹（注释框）
+              </label>
+            </Field>
+            <ParagraphSettings
+              content={block.content}
+              onUpdateContent={(fn) => update((b) => (b.type === 'paragraph' ? { ...b, content: fn(b.content) } : b))}
             />
-            <label className="checkbox" title="整块加浅灰底纹，如题型整理的“审题”注释框">
-              <input
-                type="checkbox"
-                checked={block.shaded === true}
-                onChange={(e) =>
-                  update((b) => {
-                    if (b.type !== 'paragraph') return b
-                    const { shaded: _s, ...rest } = b
-                    return (e.target.checked ? { ...rest, shaded: true } : rest) as Block
-                  })
-                }
-              />
-              灰色底纹（注释框）
-            </label>
-          </Field>
+            <fieldset className="group">
+              <legend>转换类型</legend>
+              <div className="group-actions">
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: 'convert-blocks', blockIds: [block.id], target: 'knowledge' })}
+                >
+                  转为知识点
+                </button>
+              </div>
+              <p className="field-hint">
+                转为知识点后可设置标题、插图、留白、整块同页与重点挖空；独立图片段会自动转为插图。可按 Ctrl+Z 撤销。
+              </p>
+            </fieldset>
+          </>
         ) : block.type === 'worksheet' ? (
           <>
             <Field label="标题" hint="如“作业单-动态圆”；作业单从新的一页开始，其后的题目从 1 重新编号">
@@ -333,18 +365,213 @@ function LayoutForm({ layout, dispatch, preset }: { layout: ProjectLayout; dispa
         <p className="field-hint">选择题选项排成每行 2 项、4 项时，各列从哪里开始。可以把调好的间距另存为方案，所有教学案都能选用。</p>
         <OptionStopsEditor stops={layout.optionStops} onChange={(optionStops) => dispatch({ type: 'update-layout', layout: { ...layout, optionStops } })} />
       </fieldset>
+      <LayoutPresetSave layout={layout} preset={preset} dispatch={dispatch} />
       <p className="field-hint">单道题、单个知识点可以在各自的“版式”中另行设置。</p>
     </>
   )
 }
 
-/** 题目可选项：审题、重点题是否使用（默认随格式预设；关闭后不显示、不排版，数据保留） */
+/** 从“版式设置”保存到格式预设：支持覆盖当前预设、覆盖已有其他预设，或另存为新自制预设 */
+function LayoutPresetSave({ layout, preset, dispatch }: { layout: ProjectLayout; preset: FormatPreset; dispatch: Dispatch<EditorAction> }) {
+  usePresetsVersion()
+  const presets = allPresets()
+  const [mode, setMode] = useState<'save-as' | 'overwrite' | null>(null)
+  const [newName, setNewName] = useState('')
+  const [targetId, setTargetId] = useState(preset.id)
+  const [switchAfter, setSwitchAfter] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const hasOverride = hasBuiltinPresetOverride(preset.id)
+
+  useEffect(() => {
+    setTargetId(preset.id)
+  }, [preset.id])
+
+  const runSave = async (req: SavePresetLayoutRequest, switchToSaved: boolean): Promise<void> => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      const r = await window.api.savePresetLayout(req)
+      if (!r.ok) {
+        setNotice({ kind: 'error', text: r.error })
+        return
+      }
+      applyTemplateCatalog(r.value.catalog)
+      if (switchToSaved) {
+        dispatch({
+          type: 'set-preset',
+          presetId: r.value.savedPresetId,
+          ...(r.value.savedPresetId !== preset.id ? { templateId: r.value.savedTemplateId } : {}),
+          clearOverrides: true
+        })
+      }
+      setMode(null)
+      setNotice({
+        kind: 'ok',
+        text:
+          req.mode === 'reset-builtin'
+            ? `已恢复内置预设“${r.value.savedPresetName}”的默认版式。`
+            : `已保存到预设“${r.value.savedPresetName}”，之后新建教学案默认使用这套版式。`
+      })
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const trimmedName = newName.trim()
+  const nameProblem = trimmedName === '' ? '请输入新预设名称' : trimmedName.length > 30 ? '名称请不超过 30 个字' : null
+  const targetPreset = presets.find((p) => p.id === targetId) ?? preset
+
+  return (
+    <fieldset className="group layout-preset-save">
+      <legend>保存为格式预设</legend>
+      <p className="field-hint">
+        当前使用预设：<strong>{preset.name}</strong>
+        {isBuiltinPreset(preset.id) ? (hasOverride ? '（内置 · 已自定义默认版式）' : '（内置）') : '（自制）'}。
+        可将以上全部版式（跨页、行距、题目可选项、难度、公式字母、选项位置）保存到预设中。
+      </p>
+      {mode === null ? (
+        <div className="layout-preset-save-actions">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            title={`用当前版式设置直接覆盖“${preset.name}”`}
+            onClick={() => void runSave({ mode: 'overwrite', targetPresetId: preset.id, layout: extractPresetLayout(layout, preset) }, true)}
+          >
+            {busy ? '正在保存…' : '保存（覆盖当前预设）'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setNewName(`${preset.name}（自定义）`)
+              setTargetId(preset.id)
+              setSwitchAfter(true)
+              setMode('save-as')
+              setNotice(null)
+            }}
+          >
+            另存为 / 覆盖其他…
+          </button>
+          {isBuiltinPreset(preset.id) && hasOverride && (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => void runSave({ mode: 'reset-builtin', targetPresetId: preset.id }, true)}
+            >
+              恢复内置默认
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="layout-preset-save-panel">
+          <Segmented<'save-as' | 'overwrite'>
+            value={mode}
+            options={[
+              ['save-as', '另存为新预设'],
+              ['overwrite', '覆盖已有预设']
+            ]}
+            onChange={(m) => {
+              setMode(m)
+              setNotice(null)
+            }}
+          />
+          {mode === 'save-as' ? (
+            <>
+              <label className="layout-preset-save-field">
+                <span>新预设名称</span>
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={30}
+                  value={newName}
+                  placeholder="例如：高二物理双栏学案"
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && nameProblem === null && !busy) {
+                      void runSave({ mode: 'save-as', sourcePresetId: preset.id, name: trimmedName, layout: extractPresetLayout(layout, preset) }, switchAfter)
+                    } else if (e.key === 'Escape') {
+                      setMode(null)
+                    }
+                  }}
+                />
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={switchAfter} onChange={(e) => setSwitchAfter(e.target.checked)} />
+                保存后把当前学案切换到这个新预设
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="layout-preset-save-field">
+                <span>选择要覆盖的预设</span>
+                <select value={targetPreset.id} onChange={(e) => setTargetId(e.target.value)}>
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.id === preset.id ? '（当前使用）' : ''}
+                      {isBuiltinPreset(p.id) ? ' [内置]' : ' [自制]'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="field-hint">
+                {isBuiltinPreset(targetPreset.id)
+                  ? `将覆盖内置预设“${targetPreset.name}”的本机默认版式，以后随时可点“恢复内置默认”。`
+                  : `将直接改写自制预设“${targetPreset.name}”的 preset.json。`}
+              </p>
+              {targetPreset.id !== preset.id && (
+                <label className="checkbox">
+                  <input type="checkbox" checked={switchAfter} onChange={(e) => setSwitchAfter(e.target.checked)} />
+                  覆盖后把当前学案切换到“{targetPreset.name}”
+                </label>
+              )}
+            </>
+          )}
+          <div className="layout-preset-save-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || (mode === 'save-as' && nameProblem !== null)}
+              onClick={() => {
+                const payload = extractPresetLayout(layout, preset)
+                if (mode === 'save-as') {
+                  void runSave({ mode: 'save-as', sourcePresetId: preset.id, name: trimmedName, layout: payload }, switchAfter)
+                } else {
+                  void runSave({ mode: 'overwrite', targetPresetId: targetPreset.id, layout: payload }, targetPreset.id === preset.id || switchAfter)
+                }
+              }}
+            >
+              {busy ? '正在保存…' : mode === 'save-as' ? '创建并保存' : `确认覆盖“${targetPreset.name}”`}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setMode(null)}>
+              取消
+            </button>
+          </div>
+          {mode === 'save-as' && newName !== '' && nameProblem !== null && <p className="field-error">{nameProblem}</p>}
+        </div>
+      )}
+      {notice !== null && (
+        <p className={notice.kind === 'error' ? 'field-error' : 'layout-preset-save-ok'} role="status">
+          {notice.text}
+        </p>
+      )}
+    </fieldset>
+  )
+}
+
+/** 题目可选项：审题、重点题、来源是否使用（默认随格式预设；关闭后不显示、不排版，数据保留） */
 function QuestionFieldsSettings({ layout, dispatch, preset }: { layout: ProjectLayout; dispatch: Dispatch<EditorAction>; preset: FormatPreset }) {
   const effective = resolveQuestionFields(layout, preset)
   const presetValue = resolveQuestionFields({}, preset)
   const items: ReadonlyArray<readonly [keyof QuestionFields, string, string]> = [
     ['review', '审题', '题目中可填写审题，教师版排在解析之前'],
-    ['important', '重点题', '题目可标为重点题，教师版题干前显示【重点题】']
+    ['important', '重点题', '题目可标为重点题，教师版题干前显示【重点题】'],
+    ['origin', '来源', '教师版显示【来源】（排在解析之前）；关闭时不输出到教师版，仍可在题目“仅教师版”中查看和编辑']
   ]
   const set = (key: keyof QuestionFields, value: boolean): void => {
     const next: Partial<QuestionFields> = { ...layout.questionFields }
@@ -357,7 +584,7 @@ function QuestionFieldsSettings({ layout, dispatch, preset }: { layout: ProjectL
   return (
     <fieldset className="group">
       <legend>题目可选项</legend>
-      <p className="field-hint">所有题型都可以使用的可选内容。默认随格式预设（“{preset.name}”{presetValue.review || presetValue.important ? '已打开' : '未打开'}）；关闭后不显示、不排版，已填写的内容保留。</p>
+      <p className="field-hint">所有题型都可以使用的可选内容。默认随格式预设（“{preset.name}”{presetValue.review || presetValue.important || presetValue.origin ? '已打开' : '未打开'}）；关闭后不显示、不排版，已填写的内容保留。</p>
       {items.map(([key, label, hint]) => (
         <label key={key} className="checkbox" title={hint}>
           <input type="checkbox" checked={effective[key]} onChange={(e) => set(key, e.target.checked)} />
@@ -377,7 +604,8 @@ function LineSpacingFields({ layout, dispatch, preset }: { layout: ProjectLayout
     ['heading', '标题'],
     ['question', '题目'],
     ['knowledge', '知识点'],
-    ['body', '正文段落']
+    ['body', '正文段落'],
+    ['table', '表格']
   ]
   const set = (key: keyof LineSpacing, value: number | undefined): void => {
     const next: Partial<LineSpacing> = { ...layout.lineSpacing }
@@ -391,7 +619,7 @@ function LineSpacingFields({ layout, dispatch, preset }: { layout: ProjectLayout
     <fieldset className="group">
       <legend>行距</legend>
       <p className="field-hint">
-        倍数，1 为单倍行距（与 Word 的“多倍行距”相同）。“题目”包括综合题、答案与解析；表格中的文字不受影响。
+        倍数，1 为单倍行距（与 Word 的“多倍行距”相同）。“题目”包括综合题、答案与解析；“表格”对表格单元格文字生效（学生版书写横线不受影响），单个表格也可在表格编辑器中单独调整。
         默认值来自格式预设“{preset.name}”。
       </p>
       <div className="line-spacing-grid">
@@ -602,7 +830,20 @@ function KnowledgeForm({
         <RichTextField fieldId="content" value={block.content} rows={10} onChange={(content) => set({ content })} />
       </Field>
       <ImageParagraphsNotice content={block.content} figures={block.figures} onApply={(content, figures) => set({ content, figures })} />
-      <ParagraphSettings block={block} update={update} dispatch={dispatch} />
+      <ParagraphSettings
+        content={block.content}
+        onUpdateContent={(fn) => update((b) => ({ ...b, content: fn(b.content) }))}
+        onSplit={(i) => {
+          const last = block.content.length - 1
+          const stay = block.figures.filter((f) => (f.anchorParagraph ?? last) < i)
+          const move = block.figures
+            .filter((f) => (f.anchorParagraph ?? last) >= i)
+            .map((f) => ({ ...f, anchorParagraph: (f.anchorParagraph ?? last) - i }))
+          const rest = createKnowledge({ title: '', content: block.content.slice(i), figures: move })
+          update((b) => ({ ...b, content: b.content.slice(0, i), figures: stay }))
+          dispatch({ type: 'insert-blocks', blocks: [rest], afterBlockId: block.id })
+        }}
+      />
       <FigureList
         blockId={block.id}
         title="插图"
@@ -614,58 +855,75 @@ function KnowledgeForm({
         onAddAsset={(asset) => dispatch({ type: 'add-asset', asset })}
       />
       <LayoutFields layout={block.layout} onChange={setLayout} keepLabel="整块同页" />
+      <fieldset className="group">
+        <legend>转换类型</legend>
+        <div className="group-actions">
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'convert-blocks', blockIds: [block.id], target: 'paragraph' })}
+          >
+            转为正文段落
+          </button>
+        </div>
+        <p className="field-hint">
+          转为正文段落后会保留标题文字与插图（插图转为独立图片段），可设为灰色底纹注释框。可按 Ctrl+Z 撤销。
+        </p>
+      </fieldset>
     </>
   )
 }
 
 /**
- * 知识点的段落设置：每段的段后空行、从此段换页；也可以从某一段拆分出新的知识点，
- * 拆出的部分拥有独立的版式设置。
+ * 知识点与正文段落的段落设置：每段的首行缩进格数、段后空行、从此段换页；
+ * 知识点还可以从某一段拆分出新的知识点，拆出的部分拥有独立的版式设置。
  */
 function ParagraphSettings({
-  block,
-  update,
-  dispatch
+  content,
+  onUpdateContent,
+  onSplit
 }: {
-  block: KnowledgeBlock
-  update: (fn: (b: KnowledgeBlock) => KnowledgeBlock) => void
-  dispatch: Dispatch<EditorAction>
+  content: RichParagraph[]
+  onUpdateContent: (fn: (content: RichParagraph[]) => RichParagraph[]) => void
+  onSplit?: (index: number) => void
 }) {
-  if (block.content.length === 0) return null
+  if (content.length === 0) return null
   const setFormat = (i: number, patch: NonNullable<RichParagraph['format']>): void =>
-    update((b) => ({
-      ...b,
-      content: b.content.map((p, j) => {
+    onUpdateContent((list) =>
+      list.map((p, j) => {
         if (j !== i) return p
         const format = { ...p.format, ...patch }
+        if (format.firstLineChars === 0) delete format.firstLineChars
         if (format.spaceAfterLines === 0) delete format.spaceAfterLines
         if (format.pageBreakBefore === false) delete format.pageBreakBefore
         return Object.keys(format).length > 0 ? { ...p, format } : { inlines: p.inlines }
       })
-    }))
-
-  const split = (i: number): void => {
-    const last = block.content.length - 1
-    const stay = block.figures.filter((f) => (f.anchorParagraph ?? last) < i)
-    const move = block.figures
-      .filter((f) => (f.anchorParagraph ?? last) >= i)
-      .map((f) => ({ ...f, anchorParagraph: (f.anchorParagraph ?? last) - i }))
-    const rest = createKnowledge({ title: '', content: block.content.slice(i), figures: move })
-    update((b) => ({ ...b, content: b.content.slice(0, i), figures: stay }))
-    dispatch({ type: 'insert-blocks', blocks: [rest], afterBlockId: block.id })
-  }
+    )
 
   return (
     <fieldset className="group">
       <legend>段落设置</legend>
-      <p className="field-hint">在长知识点中插入空行或换页；也可以从某段拆分出新的知识点，单独设置版式。</p>
+      <p className="field-hint">
+        设置每段的首行缩进（每 1 格约一个五号字宽）、段后空行或从此段换页
+        {onSplit !== undefined ? '；也可以从某段拆分出新的知识点，单独设置版式。' : '。'}
+      </p>
       <ol className="para-settings">
-        {block.content.map((p, i) => (
+        {content.map((p, i) => (
           <li key={i} className="para-settings-row">
             <span className="para-settings-text" title={plainText(p)}>
               {i + 1}. {plainText(p).replace(/\$[^$]*\$/g, '…').slice(0, 18) || '（空）'}
             </span>
             <span className="para-settings-controls">
+              <span className="para-settings-lines" title="这一段的首行缩进字数（0 表示不缩进）">
+                缩进
+                <NumberInput
+                  compact
+                  max={20}
+                  unit="格"
+                  label={`第 ${i + 1} 段首行缩进`}
+                  value={p.format?.firstLineChars ?? 0}
+                  onChange={(n) => setFormat(i, { firstLineChars: n })}
+                />
+              </span>
               <span className="para-settings-lines" title="这一段之后空出的行数">
                 空行
                 <NumberInput
@@ -684,8 +942,8 @@ function ParagraphSettings({
                 />
                 换页
               </label>
-              {i > 0 && (
-                <button type="button" className="link" title="从这一段起拆分为新的知识点" onClick={() => split(i)}>
+              {onSplit !== undefined && i > 0 && (
+                <button type="button" className="link" title="从这一段起拆分为新的知识点" onClick={() => onSplit(i)}>
                   拆分
                 </button>
               )}
@@ -1023,7 +1281,7 @@ function QuestionForm({
 type QuestionTab = 'body' | 'teacher'
 
 /** 只出现在教师版中的字段（预览中点到这些内容时切到“仅教师版”） */
-const TEACHER_FIELDS = new Set(['answer', 'knowledgePoints', 'keyPoint', 'difficultPoint', 'review', 'analysis'])
+const TEACHER_FIELDS = new Set(['answer', 'knowledgePoints', 'keyPoint', 'difficultPoint', 'origin', 'review', 'analysis'])
 
 /** 题目属性栏当前在“题目”还是“仅教师版”：换选其他题目时保持不变 */
 let lastQuestionTab: QuestionTab = 'body'
@@ -1044,6 +1302,7 @@ interface TeacherContent {
   knowledgePoints?: string[]
   keyPoint?: string
   difficultPoint?: string
+  origin?: string
   review?: RichText
   analysis: RichText
   analysisFigures?: QuestionFigure[]
@@ -1121,6 +1380,16 @@ function TeacherFields({
       </Field>
       <Field label="难点">
         <TextInput fieldId="difficultPoint" value={data.difficultPoint ?? ''} onChange={(v) => set({ difficultPoint: v || undefined })} />
+      </Field>
+      <Field
+        label="来源"
+        hint={
+          fields.origin
+            ? '教师版排在解析之前，显示【来源】（可在“版式设置 → 题目可选项”中关闭输出）'
+            : '仅记录在题目中，当前未输出到教师版（可在“版式设置 → 题目可选项”中勾选“来源”以显示【来源】）'
+        }
+      >
+        <TextInput fieldId="origin" value={data.origin ?? ''} onChange={(v) => set({ origin: v || undefined })} />
       </Field>
       {fields.review && (
         <Field label="审题" hint="排在解析之前，教师版显示【审题】">
@@ -1396,13 +1665,14 @@ function TextInput({ value, width, onChange, fieldId }: { value: string; width?:
   )
 }
 
-/** 行数输入：数字框右侧带 − / + 按钮，点一下增减一行；仍可直接输入 */
+/** 数值输入：数字框右侧带 − / + 按钮，点一下增减 1 单位；仍可直接输入 */
 function NumberInput({
   value,
   onChange,
   max = 60,
   label,
-  compact = false
+  compact = false,
+  unit = '行'
 }: {
   value: number
   onChange: (v: number) => void
@@ -1410,6 +1680,7 @@ function NumberInput({
   /** 读屏用的名称，如“学生版后留白” */
   label: string
   compact?: boolean
+  unit?: string
 }) {
   const set = (v: number): void => onChange(Math.max(0, Math.min(max, Math.round(v))))
   return (
@@ -1420,16 +1691,16 @@ function NumberInput({
         max={max}
         step={1}
         value={value}
-        aria-label={`${label}（行）`}
+        aria-label={`${label}（${unit}）`}
         onChange={(e) => {
           const n = Number(e.target.value)
           if (e.target.value !== '' && Number.isFinite(n) && n >= 0) set(n)
         }}
       />
-      <button type="button" aria-label={`${label}减少一行`} title="减少一行" disabled={value <= 0} onClick={() => set(value - 1)}>
+      <button type="button" aria-label={`${label}减少 1 ${unit}`} title={`减少 1 ${unit}`} disabled={value <= 0} onClick={() => set(value - 1)}>
         −
       </button>
-      <button type="button" aria-label={`${label}增加一行`} title="增加一行" disabled={value >= max} onClick={() => set(value + 1)}>
+      <button type="button" aria-label={`${label}增加 1 ${unit}`} title={`增加 1 ${unit}`} disabled={value >= max} onClick={() => set(value + 1)}>
         +
       </button>
     </span>

@@ -226,7 +226,7 @@ describe('题目可选项：审题、重点题', () => {
   const texts = (ir: ReturnType<typeof buildDocument>): string[] => ir.paragraphs.map((p) => p.runs.map((r) => (r.kind === 'text' ? r.text : '')).join(''))
 
   it('预设打开 questionFields：审题排在解析之前，教师版题干前有【重点题】', () => {
-    expect(resolveQuestionFields({}, getPreset('test-review'))).toEqual({ review: true, important: true })
+    expect(resolveQuestionFields({}, getPreset('test-review'))).toEqual({ review: true, important: true, origin: false })
     const t = texts(doc('test-review'))
     expect(t[0]).toBe('【重点题】题干')
     expect(t.indexOf('【审题】先求斜率')).toBeGreaterThan(0)
@@ -238,7 +238,7 @@ describe('题目可选项：审题、重点题', () => {
   })
 
   it('其他预设默认关闭（数据保留）；工程的版式设置可以打开', () => {
-    expect(resolveQuestionFields({}, getPreset('lesson-v1'))).toEqual({ review: false, important: false })
+    expect(resolveQuestionFields({}, getPreset('lesson-v1'))).toEqual({ review: false, important: false, origin: false })
     const off = texts(doc('lesson-v1'))
     expect(off[0]).toBe('题干')
     expect(off.some((x) => x.includes('审题'))).toBe(false)

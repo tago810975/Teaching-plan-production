@@ -105,26 +105,31 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
             // 整块底纹（题型整理的审题注释框）
             ...(block.shaded === true ? { shaded: true } : {}),
             editTarget: { field: 'content', paragraph: i },
-            runs: toRuns(p, { blockId: block.id, path: ['content', i] })
+            runs: toRuns(p, { blockId: block.id, path: ['content', i] }, undefined, spacing.table)
           })
           const spacer = spacerAfter(p, `${block.id}:gap${i}`, block.id)
           if (spacer !== null) out.push(spacer)
         })
         break
       case 'knowledge':
-        out.push(...buildKnowledge(block, variant, project.layout.keepKnowledgeTogether[variant]))
+        out.push(...buildKnowledge(block, variant, project.layout.keepKnowledgeTogether[variant], spacing.table))
         break
       case 'composite': {
         const kt = project.layout.keepQuestionTogether[variant]
         out.push(
-          ...buildComposite(block, variant, preset, fields, (item) =>
-            buildQuestion(item.id, item.question, nextLabel(item.question), variant, kt, project.layout.optionStops, preset, project.layout.difficultyDisplay, fields)
+          ...buildComposite(
+            block,
+            variant,
+            preset,
+            fields,
+            (item) => buildQuestion(item.id, item.question, nextLabel(item.question), variant, kt, project.layout.optionStops, preset, project.layout.difficultyDisplay, fields, spacing.table),
+            spacing.table
           )
         )
         break
       }
       case 'question':
-        out.push(...buildQuestion(block.id, block.question, nextLabel(block.question), variant, project.layout.keepQuestionTogether[variant], project.layout.optionStops, preset, project.layout.difficultyDisplay, fields))
+        out.push(...buildQuestion(block.id, block.question, nextLabel(block.question), variant, project.layout.keepQuestionTogether[variant], project.layout.optionStops, preset, project.layout.difficultyDisplay, fields, spacing.table))
         break
     }
   }
@@ -276,6 +281,7 @@ function buildWorksheet(w: WorksheetBlock, preset: FormatPreset): DocParagraph[]
 // ---------------- 题目 ----------------
 
 export const REVIEW_LABEL = '【审题】'
+export const ORIGIN_LABEL = '【来源】'
 export const IMPORTANT_LABEL = '【重点题】'
 
 /** 变式题字母：1 → a，26 → z，27 → aa */
@@ -295,8 +301,9 @@ function buildQuestion(
   projectStops: OptionStops = DEFAULT_OPTION_STOPS,
   preset: FormatPreset = getPreset(undefined),
   difficultyDisplay: DifficultyDisplay = 'both',
-  /** 题目可选项（审题、重点题）是否使用 */
-  fields: QuestionFields = { review: false, important: false }
+  /** 题目可选项（审题、重点题、来源）是否使用 */
+  fields: QuestionFields = { review: false, important: false, origin: false },
+  tableSpacing = 1
 ): DocParagraph[] {
   const paras: DocParagraph[] = []
   const key = (suffix: string): string => `${blockId}:${suffix}`
@@ -312,7 +319,7 @@ function buildQuestion(
   const stemTableWidth = contentWidthTwip(A4_PAGE) - stemIndent
   const stem: RichText = q.stem.length > 0 ? q.stem : [{ inlines: [] }]
   stem.forEach((p, i) => {
-    const runs = toRuns(p, q.stem.length > 0 ? at('stem', i) : undefined, stemTableWidth)
+    const runs = toRuns(p, q.stem.length > 0 ? at('stem', i) : undefined, stemTableWidth, tableSpacing)
     // 难度：等级写作【B】，其后是对应的星级，如【B】★★（等级与星级的对应见格式预设）
     // 显示哪些由版式设置决定（等级和星级 / 只显示等级 / 只显示星级 / 不显示）
     const d = difficultyOf(q, preset)
@@ -375,11 +382,11 @@ function buildQuestion(
   const tables = q.tables ?? []
   const tableRun = (k: number): DocRun => {
     const ref = { blockId, path: ['question', 'tables', k, 'table'] }
-    return { kind: 'table', table: toDocTable(tables[k]!.table, ref, stemTableWidth), ref }
+    return { kind: 'table', table: toDocTable(tables[k]!.table, ref, stemTableWidth, tableSpacing), ref }
   }
   const floatingTable = (k: number): FloatingTable => {
     const ref = { blockId, path: ['question', 'tables', k, 'table'] }
-    return { table: toDocTable(tables[k]!.table, ref, stemTableWidth), ref, tableIndex: k }
+    return { table: toDocTable(tables[k]!.table, ref, stemTableWidth, tableSpacing), ref, tableIndex: k }
   }
   const tablePara = (k: number, suffix: string, center: boolean): Omit<DocParagraph, 'sourceBlockId'> => ({
     key: key(`${suffix}${k}`),
@@ -472,7 +479,7 @@ function buildQuestion(
         // 选项中的图片记下位置，预览中可单独或整体缩放
         // 一行中可能有几个选项，选项的整段字体落到各自的文字上
         const optFont = opt.content.format?.font
-        const optRuns = toRuns(opt.content, at('options', option, 'content'), contentWidthTwip(A4_PAGE) - STYLE_SPECS.option.indentLeftTwip).map((r, inline): DocRun =>
+        const optRuns = toRuns(opt.content, at('options', option, 'content'), contentWidthTwip(A4_PAGE) - STYLE_SPECS.option.indentLeftTwip, tableSpacing).map((r, inline): DocRun =>
           r.kind === 'image'
             ? { ...r, optionRef: { blockId, option, inline } }
             : r.kind === 'text' && optFont !== undefined && r.marks?.font === undefined
@@ -502,7 +509,7 @@ function buildQuestion(
         ...(j === 0 ? { label: `(${i + 1})` } : {}),
         ...fontProp(p),
         editTarget: { field: `sub:${i}`, paragraph: j },
-        runs: toRuns(p, at('subQuestions', i, 'content', j), contentWidthTwip(A4_PAGE) - STYLE_SPECS.subQuestion.indentLeftTwip)
+        runs: toRuns(p, at('subQuestions', i, 'content', j), contentWidthTwip(A4_PAGE) - STYLE_SPECS.subQuestion.indentLeftTwip, tableSpacing)
       })
       attachRightItems(paras[paras.length - 1]!)
     })
@@ -529,7 +536,7 @@ function buildQuestion(
       anchorIndex: i,
       anchorGroup: 'answer',
       editTarget: { field: 'answer', paragraph: i },
-      runs: toRuns(p, at('answer', i))
+      runs: toRuns(p, at('answer', i), undefined, tableSpacing)
     }))
     paras.push(...placeFigures(answerParas, q.answerFigures ?? [], blockId, 'answer', key('ansfig')))
     if (q.knowledgePoints.length > 0) {
@@ -541,10 +548,19 @@ function buildQuestion(
     if (q.difficultPoint !== undefined && q.difficultPoint !== '') {
       push({ ...fixedLabelPara(key('diff'), 'difficultPoint', q.difficultPoint), editTarget: { field: 'difficultPoint', paragraph: 0 } })
     }
+    // 来源：排在解析与审题之前，教师版显示【来源】（可在“题目可选项”中开关）
+    if (fields.origin && q.origin !== undefined && q.origin.trim() !== '') {
+      push({
+        key: key('origin'),
+        style: 'analysis',
+        editTarget: { field: 'origin', paragraph: 0 },
+        runs: [{ kind: 'text', text: `${ORIGIN_LABEL}${q.origin.trim()}` }]
+      })
+    }
     // 审题：排在解析之前，第一段前加【审题】
     if (fields.review && q.review !== undefined) {
       q.review.forEach((p, i) => {
-        const runs = toRuns(p, at('review', i))
+        const runs = toRuns(p, at('review', i), undefined, tableSpacing)
         if (i === 0) runs.unshift({ kind: 'text', text: REVIEW_LABEL })
         push({ key: key(`rev${i}`), style: 'analysis', ...formatProps(p), editTarget: { field: 'review', paragraph: i }, runs })
       })
@@ -557,7 +573,7 @@ function buildQuestion(
       anchorIndex: i,
       anchorGroup: 'analysis',
       editTarget: { field: 'analysis', paragraph: i },
-      runs: toRuns(p, at('analysis', i))
+      runs: toRuns(p, at('analysis', i), undefined, tableSpacing)
     }))
     paras.push(...placeFigures(analysisParas, q.analysisFigures ?? [], blockId, 'analysis', key('anafig')))
     for (let i = teacherStart; i < paras.length; i++) paras[i]!.shaded = true
@@ -596,14 +612,14 @@ function buildQuestion(
 
 // ---------------- 知识点 ----------------
 
-function buildKnowledge(k: KnowledgeBlock, variant: Variant, keepTogetherByDefault: boolean): DocParagraph[] {
+function buildKnowledge(k: KnowledgeBlock, variant: Variant, keepTogetherByDefault: boolean, tableSpacing = 1): DocParagraph[] {
   const paras: DocParagraph[] = []
   const key = (suffix: string): string => `${k.id}:${suffix}`
   if (k.title.trim() !== '') {
     paras.push({ key: key('title'), sourceBlockId: k.id, style: 'topic', runs: [{ kind: 'text', text: k.title }], keepNext: true, editTarget: { field: 'title', paragraph: 0 } })
   }
   const content: RichText = k.content.length > 0 ? k.content : k.title.trim() === '' ? [{ inlines: [] }] : []
-  paras.push(...contentWithFigures(k.id, 'content', content, k.figures, 'body'))
+  paras.push(...contentWithFigures(k.id, 'content', content, k.figures, 'body', tableSpacing))
 
   const spaceLines = variant === 'student' ? k.layout.studentSpaceLines : k.layout.teacherSpaceLines
   if (spaceLines > 0) {
@@ -633,7 +649,8 @@ function contentWithFigures(
   field: string,
   content: RichText,
   figures: QuestionFigure[],
-  style: StyleKey
+  style: StyleKey,
+  tableSpacing = 1
 ): DocParagraph[] {
   const out: DocParagraph[] = []
   const last = Math.max(0, content.length - 1)
@@ -645,7 +662,7 @@ function contentWithFigures(
     sourceBlockId: blockId,
     style,
     ...formatProps(p),
-    runs: toRuns(p, { blockId, path: [field, i] })
+    runs: toRuns(p, { blockId, path: [field, i] }, undefined, tableSpacing)
   }))
   const after = new Map<number, FigItem[]>()
   for (const [index, fig] of figures.entries()) {
@@ -718,7 +735,8 @@ function buildComposite(
   variant: Variant,
   preset: FormatPreset,
   fields: Required<QuestionFields>,
-  buildItem: (item: QuestionBlock) => DocParagraph[]
+  buildItem: (item: QuestionBlock) => DocParagraph[],
+  tableSpacing = 1
 ): DocParagraph[] {
   const paras: DocParagraph[] = []
   const key = (suffix: string): string => `${c.id}:${suffix}`
@@ -729,7 +747,7 @@ function buildComposite(
     if (showImportant) titleRuns.unshift(importantMark)
     paras.push({ key: key('title'), sourceBlockId: c.id, style: 'compositeTitle', runs: titleRuns, keepNext: true, editTarget: { field: 'title', paragraph: 0 } })
   }
-  const background = contentWithFigures(c.id, 'background', c.background, c.figures, 'compositeBackground')
+  const background = contentWithFigures(c.id, 'background', c.background, c.figures, 'compositeBackground', tableSpacing)
   if (c.title.trim() === '' && showImportant) {
     if (background.length > 0 && background[0]!.style === 'compositeBackground') {
       background[0] = { ...background[0]!, runs: [importantMark, ...background[0]!.runs] }
@@ -753,7 +771,7 @@ function buildComposite(
       anchorIndex: i,
       anchorGroup: 'answer',
       editTarget: { field: 'answer', paragraph: i },
-      runs: toRuns(p, { blockId: c.id, path: ['answer', i] })
+      runs: toRuns(p, { blockId: c.id, path: ['answer', i] }, undefined, tableSpacing)
     }))
     paras.push(...placeFigures(answerParas, c.answerFigures ?? [], c.id, 'answer', key('ansfig')))
     if ((c.knowledgePoints?.length ?? 0) > 0) {
@@ -765,9 +783,18 @@ function buildComposite(
     if (c.difficultPoint !== undefined && c.difficultPoint !== '') {
       paras.push({ ...fixedLabelPara(key('diff'), 'difficultPoint', c.difficultPoint), sourceBlockId: c.id, editTarget: { field: 'difficultPoint', paragraph: 0 } })
     }
+    if (fields.origin && c.origin !== undefined && c.origin.trim() !== '') {
+      paras.push({
+        key: key('origin'),
+        sourceBlockId: c.id,
+        style: 'analysis',
+        editTarget: { field: 'origin', paragraph: 0 },
+        runs: [{ kind: 'text', text: `${ORIGIN_LABEL}${c.origin.trim()}` }]
+      })
+    }
     if (fields.review && c.review !== undefined) {
       c.review.forEach((p, i) => {
-        const runs = toRuns(p, { blockId: c.id, path: ['review', i] })
+        const runs = toRuns(p, { blockId: c.id, path: ['review', i] }, undefined, tableSpacing)
         if (i === 0) runs.unshift({ kind: 'text', text: REVIEW_LABEL })
         paras.push({ key: key(`rev${i}`), sourceBlockId: c.id, style: 'analysis', ...formatProps(p), editTarget: { field: 'review', paragraph: i }, runs })
       })
@@ -780,7 +807,7 @@ function buildComposite(
       anchorIndex: i,
       anchorGroup: 'analysis',
       editTarget: { field: 'analysis', paragraph: i },
-      runs: toRuns(p, { blockId: c.id, path: ['analysis', i] })
+      runs: toRuns(p, { blockId: c.id, path: ['analysis', i] }, undefined, tableSpacing)
     }))
     paras.push(...placeFigures(analysisParas, c.analysisFigures ?? [], c.id, 'analysis', key('anafig')))
     for (let i = start; i < paras.length; i++) paras[i]!.shaded = true
@@ -893,7 +920,7 @@ interface RefBase {
 }
 
 /** 行内内容 → DocRun；提供 base 时为公式记下其在工程数据中的位置 */
-function toRuns(p: RichParagraph, base?: RefBase, maxTableWidthTwip = contentWidthTwip(A4_PAGE)): DocRun[] {
+function toRuns(p: RichParagraph, base?: RefBase, maxTableWidthTwip = contentWidthTwip(A4_PAGE), tableSpacing = 1): DocRun[] {
   return p.inlines.map((i, index): DocRun => {
     switch (i.type) {
       case 'text':
@@ -915,21 +942,28 @@ function toRuns(p: RichParagraph, base?: RefBase, maxTableWidthTwip = contentWid
       case 'table': {
         // 表格的位置：预览中拖动列边框后写回列宽
         const ref = base === undefined ? undefined : { blockId: base.blockId, path: [...base.path, 'inlines', index] }
-        return { kind: 'table', table: toDocTable(i, ref, maxTableWidthTwip), ...(ref !== undefined ? { ref } : {}) }
+        return { kind: 'table', table: toDocTable(i, ref, maxTableWidthTwip, tableSpacing), ...(ref !== undefined ? { ref } : {}) }
       }
     }
   })
 }
 
 /** 表格 → DocTable：列宽不超过栏宽，单元格内容转为 DocRun */
-function toDocTable(t: TableInline, base?: RefBase, maxTableWidthTwip = contentWidthTwip(A4_PAGE)): DocTable {
+function toDocTable(t: TableInline, base?: RefBase, maxTableWidthTwip = contentWidthTwip(A4_PAGE), defaultTableSpacing = 1): DocTable {
+  const factor = t.lineSpacing ?? defaultTableSpacing
+  const lineAuto = factor !== 1 ? Math.round(240 * factor) : undefined
   return {
     colWidthsTwip: columnWidths(t, maxTableWidthTwip),
     rows: t.rows.map((r, ri) => ({
       cells: r.cells.map((c, ci) => ({
         // 单元格中的文字也记下来源（可在预览中选中改格式、点击编辑公式）
         paragraphs: (c.content.length > 0 ? c.content : [{ inlines: [] }]).map((p, k) => ({
-          runs: toRuns(p, base === undefined || c.content.length === 0 ? undefined : { blockId: base.blockId, path: [...base.path, 'rows', ri, 'cells', ci, 'content', k] }),
+          runs: toRuns(
+            p,
+            base === undefined || c.content.length === 0 ? undefined : { blockId: base.blockId, path: [...base.path, 'rows', ri, 'cells', ci, 'content', k] },
+            undefined,
+            defaultTableSpacing
+          ),
           ...(p.format?.align !== undefined ? { align: p.format.align } : {}),
           ...(p.format?.font !== undefined ? { font: p.format.font } : {})
         })),
@@ -941,7 +975,8 @@ function toDocTable(t: TableInline, base?: RefBase, maxTableWidthTwip = contentW
     })),
     ...(t.borderColor !== undefined ? { borderColor: t.borderColor.toUpperCase() } : {}),
     ...(t.valign !== undefined ? { valign: t.valign } : {}),
-    ...(t.headerRow === true ? { headerRow: true } : {})
+    ...(t.headerRow === true ? { headerRow: true } : {}),
+    ...(lineAuto !== undefined ? { lineAuto } : {})
   }
 }
 

@@ -3,7 +3,7 @@
  * 渲染进程无法直接使用 Node 或 Electron 的能力。
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type MenuCommand, type RendererApi } from '@shared/ipc'
+import { IPC, type AnalysisResultEvent, type MenuCommand, type RendererApi, type SavePresetLayoutRequest, type SearchResultEvent } from '@shared/ipc'
 
 function subscribe<T extends unknown[]>(
   channel: string,
@@ -26,6 +26,7 @@ const api: RendererApi = {
   exportTemplate: (presetId) => ipcRenderer.invoke(IPC.exportTemplate, presetId),
   duplicateTemplate: (presetId) => ipcRenderer.invoke(IPC.duplicateTemplate, presetId),
   deleteTemplate: (presetId) => ipcRenderer.invoke(IPC.deleteTemplate, presetId),
+  savePresetLayout: (req: SavePresetLayoutRequest) => ipcRenderer.invoke(IPC.savePresetLayout, req),
   openProject: () => ipcRenderer.invoke(IPC.openProject),
   openProjectAt: (filePath) => ipcRenderer.invoke(IPC.openProjectAt, filePath),
   listProjects: () => ipcRenderer.invoke(IPC.listProjects),
@@ -62,6 +63,12 @@ const api: RendererApi = {
   workbuddyRedrawStart: (figures) => ipcRenderer.invoke(IPC.workbuddyRedrawStart, figures),
   workbuddyRedrawCancel: (taskId) => ipcRenderer.invoke(IPC.workbuddyRedrawCancel, taskId),
   onWorkbuddyRedrawResult: (handler) => subscribe<[{ taskId: string; figure: number; svg: string }]>(IPC.workbuddyRedrawResult, handler),
+  workbuddySearchStart: (input) => ipcRenderer.invoke(IPC.workbuddySearchStart, input),
+  workbuddySearchCancel: (taskId) => ipcRenderer.invoke(IPC.workbuddySearchCancel, taskId),
+  onWorkbuddySearchResult: (handler) => subscribe<[SearchResultEvent]>(IPC.workbuddySearchResult, handler),
+  workbuddyAnalysisStart: (input) => ipcRenderer.invoke(IPC.workbuddyAnalysisStart, input),
+  workbuddyAnalysisCancel: (taskId) => ipcRenderer.invoke(IPC.workbuddyAnalysisCancel, taskId),
+  onWorkbuddyAnalysisResult: (handler) => subscribe<[AnalysisResultEvent]>(IPC.workbuddyAnalysisResult, handler),
   setMathUpright: (on) => ipcRenderer.invoke(IPC.setMathUpright, on),
   setExportPointsDefault: (on) => ipcRenderer.invoke(IPC.setExportPointsDefault, on),
   getTheme: () => ipcRenderer.invoke(IPC.getTheme),

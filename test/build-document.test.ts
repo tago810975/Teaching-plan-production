@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildDocument, resolveOptionColumns } from '@core/document/build'
 import { paginate, type MeasuredParagraph, type PageSlice } from '@core/document/paginate'
-import { createEmptyProject, createQuestion, DEFAULT_OPTION_STOPS, LEGACY_OPTION_STOPS, newId, para } from '@core/model/factory'
+import { createEmptyProject, createKnowledge, createQuestion, DEFAULT_OPTION_STOPS, LEGACY_OPTION_STOPS, newId, para } from '@core/model/factory'
 import type { Project, Question } from '@core/model/types'
 import { createDemoBundle } from '@core/sample/demo-project'
 
@@ -355,5 +355,34 @@ describe('公式位置', () => {
       for (const key of run.ref!.path) target = (target as Record<string | number, unknown>)[key]
       expect(target).toMatchObject({ type: 'math', latex: run.latex })
     }
+  })
+})
+
+describe('段落缩进格数（firstLineChars）', () => {
+  it('知识点与正文段落的首行缩进按 210 twip/格换算为 firstLineIndentTwip，0 或未设时不输出', () => {
+    const p = createEmptyProject()
+    p.blocks = [
+      createKnowledge({
+        id: 'k1',
+        title: '一、定律',
+        content: [
+          { ...para('缩进两格'), format: { firstLineChars: 2 } },
+          para('默认不缩进')
+        ]
+      }),
+      {
+        id: 'p1',
+        type: 'paragraph',
+        content: [
+          { ...para('正文缩进四格'), format: { firstLineChars: 4 } },
+          { ...para('正文零缩进'), format: { firstLineChars: 0 } }
+        ]
+      }
+    ]
+    const ir = buildDocument(p, 'teacher')
+    const kParas = ir.paragraphs.filter((x) => x.sourceBlockId === 'k1' && x.style === 'body')
+    expect(kParas.map((x) => x.firstLineIndentTwip)).toEqual([420, undefined])
+    const bodyParas = ir.paragraphs.filter((x) => x.sourceBlockId === 'p1')
+    expect(bodyParas.map((x) => x.firstLineIndentTwip)).toEqual([840, undefined])
   })
 })

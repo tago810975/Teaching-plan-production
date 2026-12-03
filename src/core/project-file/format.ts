@@ -18,7 +18,7 @@ export const PROJECT_FILE_MIMETYPE = 'application/x-teaching-plan+zip'
  * 当前格式版本。修改 project.json 结构时递增，
  * 并在 codec.ts 的 migrate() 中补充旧版本的迁移逻辑。
  */
-export const CURRENT_FORMAT_VERSION = 21
+export const CURRENT_FORMAT_VERSION = 23
 
 /*
  * 版本记录：
@@ -55,6 +55,8 @@ export const CURRENT_FORMAT_VERSION = 21
  *        答案与解析插图 answerFigures / analysisFigures。只增加可选字段，无需迁移
  * 21 —— 题干表格独立：question.tables（与题图一样可设位置，没有自由位置）。
  *        打开文件时把题干中独占一段的表格移入其中（question-tables.ts 的 liftStemTables，每次打开都做，已移过的不变），排版不变
+ * 22 —— 表格行距：project.layout.lineSpacing.table（全局表格行距）与 table.lineSpacing（单个表格单独设置）。只增加可选字段，无需迁移
+ * 23 —— 题目与综合题的来源（question.origin / composite.origin）与题目可选项 project.layout.questionFields.origin。只增加可选字段，无需迁移
  */
 
 export interface Manifest {

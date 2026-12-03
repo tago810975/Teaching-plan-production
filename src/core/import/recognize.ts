@@ -19,7 +19,8 @@ import type {
   QuestionFigure,
   RichParagraph
 } from '../model/types'
-import type { DocxImage, ReadParagraph } from './docx-reader'
+import type { DocxImage, ReadComment, ReadParagraph } from './docx-reader'
+import { applyQuestionComments, knowledgeCommentsBlock } from './comments'
 import { GROUP_START_STYLE, IN_ANSWER_STYLE } from './zujuan'
 
 type Role =
@@ -54,10 +55,11 @@ const STYLE_ROLES: Array<[RegExp, Role]> = [
 ]
 
 /** 常见的栏目标题，在没有样式的文档中按文字识别 */
-const SECTION_TITLES = /^(知识梳理|知识点梳理|知识清单|例题精讲|典例精析|典例分析|课堂练习|随堂练习|课堂检测|课后练习|课后作业|巩固练习|课堂总结|作业单|拓展提升|能力提升)$/
+const SECTION_TITLES =
+  /^(知识梳理|知识点梳理|知识清单|课时聚焦|例题精讲|典型例题|典例精析|典例分析|课堂练习|随堂练习|课堂检测|同步精练|同步练习|课后练习|课后作业|巩固练习|课后巩固|课堂总结|课堂小结|作业单|拓展提升|能力提升|课程标准)$/
 
 /** 知识类栏目：其中按文字规则不识别题号（“1.适用条件”之类是知识要点而非题目） */
-const KNOWLEDGE_SECTION = /知识|梳理|清单|总结|要点|归纳|概念|方法/
+const KNOWLEDGE_SECTION = /知识|梳理|清单|总结|要点|归纳|概念|方法|聚焦|课标|课程标准|实验报告|小结/
 
 /** 未使用样式的知识标题：“一、”“二、”开头的短段落 */
 export const KNOWLEDGE_HEADING = /^\s*[一二三四五六七八九十]{1,3}\s*[、．.]/
@@ -68,10 +70,13 @@ const ANALYSIS_LABEL = /^\s*【\s*(详解|解析|分析|点睛|点评|名师点�
 const KNOWLEDGE_LABEL = /^\s*【\s*(知识点|考点)\s*】\s*/
 const KEY_LABEL = /^\s*【\s*重点\s*】\s*/
 const DIFFICULT_LABEL = /^\s*【\s*难点\s*】\s*/
-const QUESTION_NUMBER = /^\s*(\d{1,3})\s*[．.、]\s*/
+const ORIGIN_LABEL = /^\s*(?:【\s*(?:来源|出处|试题来源|题目来源)\s*】|\[\s*(?:来源|出处|试题来源|题目来源)\s*\])\s*(?:[:：]\s*)?/
+const QUESTION_NUMBER = /^\s*(\d{1,3})\s*(?:[．、]|\.(?!\d))\s*/
+const EXAMPLE_NUMBER = /^\s*【\s*例\s*\d+\s*】\s*/
 const SUB_QUESTION = /^\s*(?:[（(]\s*(\d{1,2})\s*[）)]|([\u2474-\u2487]))\s*/
 const DIFFICULTY_TAG = /^\s*【\s*([A-E])\s*】\s*/
-const OPTION_START = /^\s*A\s*[．.、]/
+const OPTION_START = /^\s*(?:A\s*[．.、]|[（(]\s*A\s*[）)])/
+const OPTION_CONT = /^\s*(?:[B-H]\s*[．.、]|[（(]\s*[B-H]\s*[）)])/
 
 export interface RecognizeResult {
   blocks: Block[]
@@ -91,17 +96,26 @@ export interface RecognizeOptions {
 export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions = {}): RecognizeResult {
   const usesStyles = paragraphs.some((p) => p.styleName !== undefined && /物理排版\s*题目$/.test(p.styleName))
   const blocks: Block[] = []
-  let current: { q: Question; stage: 'stem' | 'options' | 'teacher' } | null = null
+  let current: { q: Question; stage: 'stem' | 'options' | 'teacher'; comments: ReadComment[] } | null = null
   let firstTitle: string | undefined
   /** 正在收集内容的知识点 */
   let knowledge: KnowledgeBlock | null = null
+  /** 正在收集的知识点或正文段落上的 Word 批注 */
+  let pendingNoteComments: ReadComment[] = []
   /** 可以继续合并普通段落的正文块（中间出现其他内容时清空） */
   let openParagraph: ParagraphBlock | null = null
   let inKnowledgeSection = false
   /** 正在收集小题的综合题；sharedAnswer 为 true 时答案与详解归综合题共用 */
   let composite: CompositeBlock | null = null
   let sharedAnswer = false
+  const flushNoteComments = (): void => {
+    if (pendingNoteComments.length === 0) return
+    const cb = knowledgeCommentsBlock(pendingNoteComments)
+    pendingNoteComments = []
+    if (cb !== null) blocks.push(cb)
+  }
   const closeOpen = (): void => {
+    flushNoteComments()
     knowledge = null
     openParagraph = null
     composite = null
@@ -113,19 +127,36 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     for (let j = index + 1; j < paragraphs.length; j++) if (!isBlank(paragraphs[j]!)) return paragraphs[j]
     return undefined
   }
+  const isAutoExample = (p: ReadParagraph): boolean => p.listFormat?.numFmt === 'decimal' && /例/.test(p.listFormat.lvlText)
+  const isAutoQuestion = (p: ReadParagraph): boolean =>
+    p.listFormat !== undefined &&
+    p.listFormat.ilvl === 0 &&
+    p.listFormat.numFmt === 'decimal' &&
+    !/^[（(]\s*%1\s*[）)]/.test(p.listFormat.lvlText)
+  const isAutoSubQuestion = (p: ReadParagraph): boolean =>
+    p.listFormat !== undefined && p.listFormat.numFmt === 'decimal' && /^[（(]\s*%1\s*[）)]/.test(p.listFormat.lvlText)
+
   const startsQuestion = (p: ReadParagraph): boolean => {
     if (styleRole(p.styleName) === 'question') return true
+    if (usesStyles || p.styleName === IN_ANSWER_STYLE) return false
     const t = textOf(p)
-    return !usesStyles && !inKnowledgeSection && QUESTION_NUMBER.test(t) && !OPTION_START.test(t)
+    if (isAutoExample(p) || EXAMPLE_NUMBER.test(t)) return true
+    return !inKnowledgeSection && !OPTION_START.test(t) && (isAutoQuestion(p) || QUESTION_NUMBER.test(t))
   }
-  const isHeading = (p: ReadParagraph): boolean => {
+  const effectiveHeadingRole = (p: ReadParagraph): 'title' | 'section' | 'topic' | undefined => {
     const r = styleRole(p.styleName)
-    return r === 'title' || r === 'section' || r === 'topic' || (!usesStyles && SECTION_TITLES.test(textOf(p).trim()))
+    if (r === 'title' || r === 'section' || r === 'topic') return r
+    if (usesStyles) return undefined
+    const wr = wordHeadingRole(p.styleName)
+    if (wr !== undefined) return wr
+    return SECTION_TITLES.test(textOf(p).trim()) ? 'section' : undefined
   }
+  const isHeading = (p: ReadParagraph): boolean => effectiveHeadingRole(p) !== undefined
 
   const finishQuestion = (): void => {
     if (current === null) return
     finalizeQuestion(current.q)
+    applyQuestionComments(current.q, current.comments)
     const block: Block = { id: newId(), type: 'question', question: current.q }
     const c: CompositeBlock | null = composite
     if (c !== null) c.items.push(block)
@@ -145,7 +176,13 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       blocks.push(c)
       continue
     }
-    if (isBlank(para)) continue
+    if (isBlank(para)) {
+      if ((para.comments?.length ?? 0) > 0) {
+        if (current !== null) current.comments.push(...para.comments!)
+        else pendingNoteComments.push(...para.comments!)
+      }
+      continue
+    }
     const role = styleRole(para.styleName)
 
     // ---------- 综合题标题 ----------
@@ -159,11 +196,12 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     }
 
     // ---------- 标题类 ----------
-    if (role === 'title' || role === 'section' || role === 'topic' || (!usesStyles && SECTION_TITLES.test(text.trim()))) {
+    const headingKind = effectiveHeadingRole(para)
+    if (headingKind !== undefined) {
       finishQuestion()
       closeOpen()
-      const kind = role === 'title' ? 'title' : role === 'topic' ? 'topic' : 'section'
-      if (kind === 'title') {
+      if (headingKind === 'title') {
+        inKnowledgeSection = false
         if (firstTitle === undefined) firstTitle = text.trim()
         blocks.push({
           id: newId(),
@@ -171,18 +209,28 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
           text: text.trim(),
           ...(blocks.some((b) => b.type === 'title') ? { restartNumbering: true } : {})
         })
-      } else if (kind === 'topic') {
+        if ((para.comments?.length ?? 0) > 0) pendingNoteComments.push(...para.comments!)
+      } else if (headingKind === 'topic') {
         // 标题后面跟的是题目：题型分组；跟的是正文：知识点
         const next = nextContent(index)
         if (next !== undefined && !startsQuestion(next) && !isHeading(next)) {
           knowledge = createKnowledge({ title: text.trim() })
           blocks.push(knowledge)
+          if ((para.comments?.length ?? 0) > 0) pendingNoteComments.push(...para.comments!)
         } else {
           blocks.push({ id: newId(), type: 'topic', text: text.trim() })
+          if ((para.comments?.length ?? 0) > 0) {
+            const cb = knowledgeCommentsBlock(para.comments!)
+            if (cb !== null) blocks.push(cb)
+          }
         }
       } else {
         inKnowledgeSection = KNOWLEDGE_SECTION.test(text)
         blocks.push({ id: newId(), type: 'section', text: text.trim() })
+        if ((para.comments?.length ?? 0) > 0) {
+          const cb = knowledgeCommentsBlock(para.comments!)
+          if (cb !== null) blocks.push(cb)
+        }
       }
       continue
     }
@@ -190,19 +238,27 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     // ---------- 新题目 ----------
     const startsByStyle = role === 'question'
     // 组卷网的答案区中“N．”开头的是分题解析，不是新题（见 zujuan.ts）
-    const startsByNumber = !usesStyles && !inKnowledgeSection && para.styleName !== IN_ANSWER_STYLE && QUESTION_NUMBER.test(text) && !OPTION_START.test(text)
-    if (startsByStyle || startsByNumber) {
+    const startsByExample = !usesStyles && para.styleName !== IN_ANSWER_STYLE && (isAutoExample(para) || EXAMPLE_NUMBER.test(text))
+    const startsByNumber =
+      !usesStyles &&
+      !inKnowledgeSection &&
+      para.styleName !== IN_ANSWER_STYLE &&
+      !OPTION_START.test(text) &&
+      (isAutoQuestion(para) || QUESTION_NUMBER.test(text))
+    if (startsByStyle || startsByExample || startsByNumber) {
       finishQuestion()
       // 综合题仍在收集小题时继续收集；共用答案出现后，下一题已在综合题之外
       const c: CompositeBlock | null = composite
       if (c === null || sharedAnswer) closeOpen()
       else {
+        flushNoteComments()
         knowledge = null
         openParagraph = null
       }
       const q = createQuestion({ kind: 'solve' })
       let inlines = para.inlines
-      if (startsByNumber) inlines = stripPrefix(inlines, QUESTION_NUMBER)
+      if (EXAMPLE_NUMBER.test(text)) inlines = stripPrefix(inlines, EXAMPLE_NUMBER)
+      else if (startsByNumber && !isAutoQuestion(para) && !isAutoExample(para)) inlines = stripPrefix(inlines, QUESTION_NUMBER)
       const diff = DIFFICULTY_TAG.exec(textOf({ ...para, inlines }))
       if (diff !== null) {
         q.difficulty = diff[1]!
@@ -210,7 +266,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       }
       q.stem.push(clean(inlines))
       addFloating(q, para.floating)
-      current = { q, stage: 'stem' }
+      current = { q, stage: 'stem', comments: [...(para.comments ?? [])] }
       continue
     }
 
@@ -275,22 +331,26 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
             anchorParagraph: Math.max(0, k.content.length - 1)
           })
         }
+        if ((para.comments?.length ?? 0) > 0) pendingNoteComments.push(...para.comments!)
         continue
       }
       // 连续的普通段落合并为一个正文块
       let target: ParagraphBlock | null = openParagraph
       if (target === null) {
+        flushNoteComments()
         target = { id: newId(), type: 'paragraph', content: [] }
         blocks.push(target)
         openParagraph = target
       }
       if (rp.inlines.length > 0) target.content.push(rp)
       for (const img of para.floating) target.content.push({ inlines: [imageInline(img)] })
+      if ((para.comments?.length ?? 0) > 0) pendingNoteComments.push(...para.comments!)
       continue
     }
 
     // ---------- 题目内部 ----------
-    const cur: { q: Question; stage: 'stem' | 'options' | 'teacher' } = current
+    const cur: { q: Question; stage: 'stem' | 'options' | 'teacher'; comments: ReadComment[] } = current
+    if ((para.comments?.length ?? 0) > 0) cur.comments.push(...para.comments!)
     const { q } = cur
 
     const teacherRole =
@@ -302,16 +362,19 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
             ? 'keyPoint'
             : role === 'difficultPoint' || DIFFICULT_LABEL.test(text)
               ? 'difficultPoint'
-              : role === 'analysis' || ANALYSIS_LABEL.test(text)
-                ? 'analysis'
-                : null
+              : ORIGIN_LABEL.test(text)
+                ? 'origin'
+                : role === 'analysis' || ANALYSIS_LABEL.test(text)
+                  ? 'analysis'
+                  : null
 
-    // 综合题中一次写出多道小题答案的，归综合题共用（其后的详解也一并归入）
+    // 综合题中一次写出多道小题答案的，归综合题共用（其后的详解也一并归入；【来源】记到综合题 origin）
     const comp: CompositeBlock | null = composite
     if (comp !== null && (sharedAnswer || (teacherRole === 'answer' && isSharedAnswer(text)))) {
       cur.stage = 'teacher'
       if (!sharedAnswer && teacherRole === 'answer') comp.answer.push(clean(stripPrefix(para.inlines, ANSWER_LABEL)))
       else if (teacherRole === 'answer') comp.answer.push(clean(stripPrefix(para.inlines, ANSWER_LABEL)))
+      else if (teacherRole === 'origin') comp.origin = joinPoint(comp.origin, text.replace(ORIGIN_LABEL, ''))
       else {
         const p = withFormat(clean(para.inlines), para)
         if (p.inlines.length > 0) comp.analysis.push(p)
@@ -322,7 +385,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     }
 
     if (teacherRole !== null) {
-      cur.stage = 'teacher'
+      if (teacherRole !== 'origin') cur.stage = 'teacher'
       switch (teacherRole) {
         case 'answer':
           q.answer.push(clean(stripPrefix(para.inlines, ANSWER_LABEL)))
@@ -335,6 +398,9 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
           break
         case 'difficultPoint':
           q.difficultPoint = joinPoint(q.difficultPoint, text.replace(DIFFICULT_LABEL, ''))
+          break
+        case 'origin':
+          q.origin = joinPoint(q.origin, text.replace(ORIGIN_LABEL, ''))
           break
         case 'analysis':
           pushAnalysis(q, para)
@@ -351,15 +417,15 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
 
     // 小问之后的选项属于这个小问（如“（2）……的（　　）”后面的 A～D）：作为小问的内容，保持原来的顺序；
     // 否则会被挪到所有小问之后显示
-    if (options.optionsFollowSubQuestion === true && q.subQuestions.length > 0 && (OPTION_START.test(text) || /^\s*[B-H]\s*[．.、]/.test(text))) {
+    if (options.optionsFollowSubQuestion === true && q.subQuestions.length > 0 && (OPTION_START.test(text) || OPTION_CONT.test(text))) {
       q.subQuestions[q.subQuestions.length - 1]!.content.push(clean(para.inlines))
       addFloating(q, para.floating)
       continue
     }
 
     // 选项。“A．”由 Word 自动编号生成时文字里没有它，只能看到其后的“B．”
-    const numberedOptions = para.numbered && q.options.length === 0 && !OPTION_START.test(text) && /[\t\s　]B\s*[．.]/.test(text)
-    if (OPTION_START.test(text) || numberedOptions || (cur.stage === 'options' && /^\s*[B-H]\s*[．.、]/.test(text))) {
+    const numberedOptions = para.numbered && q.options.length === 0 && !OPTION_START.test(text) && /[\t\s　](?:B\s*[．.]|[（(]\s*B\s*[）)])/.test(text)
+    if (OPTION_START.test(text) || numberedOptions || (cur.stage === 'options' && OPTION_CONT.test(text))) {
       const inlines: Inline[] = numberedOptions ? [{ type: 'text', text: 'A．' }, ...para.inlines] : para.inlines
       const options = splitOptions(inlines, q.options.length)
       if (options.length > 0) {
@@ -370,9 +436,9 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       }
     }
 
-    // 小问
-    if (role === 'subQuestion' || SUB_QUESTION.test(text)) {
-      const inlines = role === 'subQuestion' ? para.inlines : stripPrefix(para.inlines, SUB_QUESTION)
+    // 小问（含 Word 自动编号为 (1) 的段落）
+    if (role === 'subQuestion' || SUB_QUESTION.test(text) || isAutoSubQuestion(para)) {
+      const inlines = role === 'subQuestion' || isAutoSubQuestion(para) ? para.inlines : stripPrefix(para.inlines, SUB_QUESTION)
       q.subQuestions.push({ id: newId(), content: [clean(inlines)] })
       addFloating(q, para.floating, 0, 'right-items')
       continue
@@ -407,6 +473,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     }
   }
   finishQuestion()
+  flushNoteComments()
 
   return {
     blocks,
@@ -463,16 +530,16 @@ function pushAnalysis(q: Question, para: ReadParagraph): void {
 // ---------------- 选项拆分 ----------------
 
 /**
- * 把一段中的选项拆开：“A．xx　B．yy”或“A．[图]B．[图]C．[图]”。
+ * 把一段中的选项拆开：“A．xx　B．yy”、“（A）xx　（B）yy”或“A．[图]B．[图]C．[图]”。
  * 选项字母必须按顺序出现（从 startIndex 对应的字母开始），且前面不能紧挨着字母或数字，
- * 以免把题干中的“点B.”误认为选项。
+ * 以免把题干中的“点B.”误认为选项；括号形式与点号形式不可在同一题中混用。
  */
 export function splitOptions(inlines: Inline[], startIndex = 0): ChoiceOption[] {
   const options: ChoiceOption[] = []
   let expected = startIndex
   let currentInlines: Inline[] | null = null
   let prevChar = ''
-  /** 第一个选项字母后的点号；字母前紧挨文字时，要求点号与它一致，以免误拆“点B.” */
+  /** 第一个选项字母的格式（'．'/'.'/'、' 或 '()'）；用于防止同一题混用或误拆正文中的标号 */
   let firstPunct: string | null = null
 
   for (const inline of inlines) {
@@ -485,23 +552,40 @@ export function splitOptions(inlines: Inline[], startIndex = 0): ChoiceOption[] 
     let segmentStart = 0
     for (let i = 0; i < text.length; i++) {
       const label = String.fromCharCode(65 + expected)
-      if (text[i] !== label) continue
-      const m = /^\s*([．.、])\s*/.exec(text.slice(i + 1))
-      if (m === null) continue
       const before = i === 0 ? prevChar : text[i - 1]!
-      if (/[A-Za-z0-9]/.test(before)) continue
-      const glued = before !== '' && !/[\s\u3000\uFFFC]/.test(before)
-      if (glued && firstPunct !== null && m[1] !== firstPunct) continue
+      if (text[i] === label) {
+        if (firstPunct === '()') continue
+        const m = /^\s*([．.、])\s*/.exec(text.slice(i + 1))
+        if (m === null) continue
+        if (/[A-Za-z0-9]/.test(before)) continue
+        const glued = before !== '' && !/[\s\u3000\uFFFC]/.test(before)
+        if (glued && firstPunct !== null && m[1] !== firstPunct) continue
 
-      if (currentInlines !== null && i > segmentStart) {
-        ;(currentInlines as Inline[]).push({ ...inline, text: text.slice(segmentStart, i) })
+        if (currentInlines !== null && i > segmentStart) {
+          ;(currentInlines as Inline[]).push({ ...inline, text: text.slice(segmentStart, i) })
+        }
+        firstPunct ??= m[1]!
+        currentInlines = []
+        options.push({ label, content: { inlines: currentInlines } })
+        expected += 1
+        i += m[0].length
+        segmentStart = i + 1
+      } else if (text[i] === '（' || text[i] === '(') {
+        if (firstPunct !== null && firstPunct !== '()') continue
+        const pm = /^[（(]\s*([A-H])\s*[）)]\s*/.exec(text.slice(i))
+        if (pm === null || pm[1] !== label) continue
+        if (/[A-Za-z0-9]/.test(before)) continue
+
+        if (currentInlines !== null && i > segmentStart) {
+          ;(currentInlines as Inline[]).push({ ...inline, text: text.slice(segmentStart, i) })
+        }
+        firstPunct ??= '()'
+        currentInlines = []
+        options.push({ label, content: { inlines: currentInlines } })
+        expected += 1
+        i += pm[0].length - 1
+        segmentStart = i + 1
       }
-      firstPunct ??= m[1]!
-      currentInlines = []
-      options.push({ label, content: { inlines: currentInlines } })
-      expected += 1
-      i += m[0].length
-      segmentStart = i + 1
     }
     if (currentInlines !== null && segmentStart < text.length) {
       ;(currentInlines as Inline[]).push({ ...inline, text: text.slice(segmentStart) })
@@ -529,6 +613,15 @@ export function styleRole(styleName: string | undefined): Role | undefined {
   if (styleName === undefined) return undefined
   for (const [re, role] of STYLE_ROLES) if (re.test(styleName)) return role
   return undefined
+}
+
+/** 未用“物理排版”样式的普通文档中的 Word 内置标题样式 */
+function wordHeadingRole(styleName: string | undefined): 'title' | 'section' | 'topic' | undefined {
+  if (styleName === undefined) return undefined
+  const m = /^(?:heading|标题)\s*([1-6])$/i.exec(styleName.trim())
+  if (m === null) return undefined
+  const level = Number(m[1])
+  return level <= 2 ? 'title' : level <= 4 ? 'section' : 'topic'
 }
 
 export function textOf(p: Pick<ReadParagraph, 'inlines'> & Partial<ReadParagraph>): string {

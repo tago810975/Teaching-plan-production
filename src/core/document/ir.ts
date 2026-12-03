@@ -125,6 +125,8 @@ export interface DocTable {
   valign?: 'top'
   /** 第一行是表头（跨页时在续页重复） */
   headerRow?: boolean
+  /** 单元格文字行距（240 = 单倍，与 Word 的 w:lineRule="auto" 一致）；不设时为单倍。学生版书写横线不受影响 */
+  lineAuto?: number
 }
 
 export interface DocParagraph {

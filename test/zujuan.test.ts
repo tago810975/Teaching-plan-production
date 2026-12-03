@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { importDocx } from '@core/import/import-docx'
 import { gradeOfCoefficient, isZujuan, prepareZujuan } from '@core/import/zujuan'
-import { readDocx } from '@core/import/docx-reader'
+import { readDocx, type ReadParagraph } from '@core/import/docx-reader'
+import { recognize } from '@core/import/recognize'
 import { plainText } from '@core/model/factory'
 import type { Block, CompositeBlock, QuestionBlock } from '@core/model/types'
 
@@ -100,5 +101,49 @@ describe('组卷网下载的题目', async () => {
     expect(prep.groups).toBe(11)
     expect(prep.difficulty.get(1)).toBe(0.61)
     expect(prep.difficulty.get(47)).toBe(0.65)
+  })
+
+  it('自动识别并匹配组卷网文档中的【来源】（含单题、题组共用、半角方括号及与【难度】同行）', () => {
+    const p = (text: string): ReadParagraph => ({ inlines: [{ type: 'text', text }], numbered: false, floating: [] })
+    const raw: ReadParagraph[] = [
+      p('1．单摆的周期与摆长有关吗？'),
+      p('【答案】有关'),
+      p('【难度】0.65 【来源】2024-2025学年浙江杭州高二期中'),
+      p('【知识点】单摆的周期'),
+      p('【详解】单摆周期公式确定。'),
+      p('圆周运动材料'),
+      p('2．第一问如图所示。'),
+      p('3．第二问如图所示。'),
+      p('【答案】2．A　3．B'),
+      p('【难度】0.55'),
+      p('【来源】2024·北京·高考真题'),
+      p('【知识点】向心力'),
+      p('【详解】2．解析甲。'),
+      p('3．解析乙。'),
+      p('4．独立题目。'),
+      p('【答案】C'),
+      p('【难度】0.75'),
+      p('[来源]：2025年河北石家庄期末试卷'),
+      p('【解析】由牛顿第二定律得。')
+    ]
+    expect(isZujuan(raw)).toBe(true)
+    const prep = prepareZujuan(raw)
+    const res = recognize(prep.paragraphs)
+    expect(res.blocks).toHaveLength(3)
+
+    const q1 = res.blocks[0] as QuestionBlock
+    expect(q1.question.origin).toBe('2024-2025学年浙江杭州高二期中')
+    expect(plainText(q1.question.analysis)).not.toContain('来源')
+    expect(plainText(q1.question.analysis)).toContain('单摆周期公式')
+
+    const comp = res.blocks[1] as CompositeBlock
+    expect(comp.origin).toBe('2024·北京·高考真题')
+    expect(plainText(comp.analysis)).not.toContain('2024·北京·高考真题')
+    expect(plainText(comp.analysis)).toContain('解析甲')
+
+    const q4 = res.blocks[2] as QuestionBlock
+    expect(q4.question.origin).toBe('2025年河北石家庄期末试卷')
+    expect(plainText(q4.question.analysis)).not.toContain('石家庄')
+    expect(plainText(q4.question.analysis)).toContain('牛顿第二定律')
   })
 })

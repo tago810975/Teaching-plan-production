@@ -8,7 +8,7 @@
  * 改动后在界面中重新登记用户预设（setUserPresets），预设下拉框随之更新。
  */
 import { useEffect, useRef, useState } from 'react'
-import { setUserPresets } from '@core/presets'
+import { applyTemplateCatalog } from '../state/presetsStore'
 import type { TemplateCatalog } from '@shared/ipc'
 import { CollageText } from '../theme/CollageText'
 
@@ -30,7 +30,7 @@ export function TemplatesDialog({ onClose, onChanged }: Props) {
   }, [])
 
   const apply = (next: TemplateCatalog): void => {
-    setUserPresets(next.presets)
+    applyTemplateCatalog(next)
     setCatalog(next)
     onChanged()
   }

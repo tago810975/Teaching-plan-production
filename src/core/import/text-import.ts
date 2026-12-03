@@ -12,7 +12,7 @@
  */
 import { createEmptyProject } from '../model/factory'
 import { collectAssetRefs } from '../project-file/codec'
-import type { Asset, Block, Inline, TextMarks } from '../model/types'
+import type { Asset, Block, Inline, RichText, TableCell, TableInline, TableRow, TextMarks } from '../model/types'
 import { getPreset } from '../presets'
 import { latexToOmml } from '../math/mathml-to-omml'
 import type { ReadParagraph } from './docx-reader'
@@ -51,7 +51,7 @@ export const FORMAT_GUIDE = `请把图片中的题目逐字转写成下面的格
 - 所有公式、物理量符号、单位中的上下标都用 LaTeX 写在 $ 和 $ 之间，例如 $v_0$、$F=qvB$、$\\frac{mv}{qB}$、$1.6\\times10^{-19}\\,\\mathrm{C}$。
   单独成行的长公式写成 $$…$$。不要用 Unicode 上下标（如 v₀、m²）。
 - 插图、示意图、电路图：在它出现的位置单独写一行 [图1]、[图2]……（按出现顺序编号），不要描述图的内容。
-- 表格：每行写成一段，单元格之间用“｜”隔开。
+- 表格：每行写成一段，单元格之间用“｜”隔开（连续两行以上自动转为表格；纵向合并单元格在下方对应格写“^”，横向合并在右侧写“<”）。
 
 【示例】
 1．（多选）如图所示，一带电粒子以速度 $v_0$ 垂直射入磁感应强度为 $B$ 的匀强磁场，下列说法正确的是（　　）
@@ -81,7 +81,7 @@ export const KNOWLEDGE_GUIDE = `请把图片中的知识点讲解逐字转写成
   单独成行的长公式写成 $$…$$。不要用 Unicode 上下标（如 v₀、m²）。
 - 填空的横线写成“______”（至少三个下划线），原图中较长的横线多写几个。
 - 插图、示意图：在它出现的位置单独写一行 [图1]、[图2]……（按出现顺序编号），不要描述图的内容。
-- 表格：每行写成一段，单元格之间用“｜”隔开。
+- 表格：每行写成一段，单元格之间用“｜”隔开（连续两行以上自动转为表格；纵向合并单元格在下方对应格写“^”，横向合并在右侧写“<”）。
 - 一张图片开头是上一页内容的后半部分时，照原样接着写。
 - 不要转写：图下的说明（如“（例1图）”）、二维码及“扫码看解析”、页眉页脚、页码。
 
@@ -183,9 +183,86 @@ const CAPTION = /^\s*[（(]?\s*(第\s*\d+\s*题\s*图|例\s*\d+\s*图|[甲乙丙
 const NOISE = /^\s*(扫码看解析|扫描二维码.*|第\s*\d+\s*页.*)$/
 /** 讲解中的小标题：“1.模型解析”“一、电流按正弦规律变化时的有效值计算”——短、没有句读与括号，不是题目 */
 const HEADING = /^\s*(?:\d{1,2}\s*[．.、]|[一二三四五六七八九十]+\s*[、．.])\s*[^\s，。；：？！,.;:?!（）()【】$]{1,24}\s*$/
+const MATH_SPAN = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|(?<!\\)\$(?:\\\$|[^$])+?\$|\\\([\s\S]+?\\\)/g
+
+/** 识别表格行（以全角“｜”或半角“|”分列；公式内的绝对值竖线不拆分）。不足两列时返回 null */
+function splitTableCells(line: string): string[] | null {
+  const masked = line.replace(MATH_SPAN, (m) => ' '.repeat(m.length))
+  if (!/[｜|]/.test(masked)) return null
+  const cells: string[] = []
+  let start = 0
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i]
+    if (ch === '｜' || ch === '|') {
+      cells.push(line.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  cells.push(line.slice(start).trim())
+  if (cells[0] === '') cells.shift()
+  if (cells.length > 0 && cells[cells.length - 1] === '') cells.pop()
+  return cells.length >= 2 ? cells : null
+}
+
+const isMarkdownTableDivider = (cells: readonly string[]): boolean => cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c))
+
+/** 把连续的“｜”分隔行转为 TableInline（支持左侧“<”横向合并、上方“^”纵向合并） */
+function buildTable(
+  rawRows: string[][],
+  headerRow: boolean,
+  figures: ReadonlyMap<number, TextFigure>,
+  used: Set<number>,
+  missing: Set<number>
+): TableInline {
+  const cols = Math.max(...rawRows.map((r) => r.length))
+  const padded = rawRows.map((r) => (r.length < cols ? [...r, ...Array<string>(cols - r.length).fill('')] : r))
+  interface GridSlot {
+    cell: TableCell
+    startCol: number
+    row: number
+  }
+  const grid: Array<Array<GridSlot | undefined>> = padded.map(() => Array<GridSlot | undefined>(cols).fill(undefined))
+  const rows: TableRow[] = []
+
+  for (let r = 0; r < padded.length; r++) {
+    const rowCells: TableCell[] = []
+    let c = 0
+    while (c < cols) {
+      const txt = padded[r]![c]!
+      if (txt === '<' && c > 0) {
+        const left = grid[r]![c - 1]
+        if (left !== undefined && left.row === r && (left.cell.rowSpan ?? 1) === 1) {
+          left.cell.colSpan = (left.cell.colSpan ?? 1) + 1
+          grid[r]![c] = left
+          c++
+          continue
+        }
+      }
+      if (txt === '^' && r > 0) {
+        const above = grid[r - 1]![c]
+        if (above !== undefined && above.startCol === c) {
+          const span = above.cell.colSpan ?? 1
+          if (c + span <= cols && Array.from({ length: span }, (_, k) => padded[r]![c + k]).every((v) => v === '^')) {
+            above.cell.rowSpan = (above.cell.rowSpan ?? 1) + 1
+            for (let k = 0; k < span; k++) grid[r]![c + k] = above
+            c += span
+            continue
+          }
+        }
+      }
+      const cell: TableCell = { content: [{ inlines: parseLine(txt, figures, used, missing) }] }
+      rowCells.push(cell)
+      grid[r]![c] = { cell, startCol: c, row: r }
+      c++
+    }
+    rows.push({ cells: rowCells })
+  }
+  return { type: 'table', rows, ...(headerRow ? { headerRow: true } : {}) }
+}
 
 function normalizeLine(line: string, hasSubQuestions: boolean): { text: string; heading: boolean } | null {
   if (CAPTION.test(line) || NOISE.test(line)) return null
+  if (splitTableCells(line) !== null) return { text: line, heading: false }
   let t = line
   // 圈码作小问；本题已有“（1）”这样的小问时，圈码是小问里的下一级，保留原样
   const c = CIRCLED.indexOf(t.trimStart()[0] ?? '')
@@ -324,9 +401,33 @@ export function textToParagraphs(
   lines.forEach((l, k) => {
     if (l.heading && /^\s*\d/.test(l.text) && /^\s*(A\s*[．.、]|\[\s*图\s*\d+\s*\])/.test(lines[k + 1]?.text ?? '')) l.heading = false
   })
-  for (const n of restructureInterleaved(lines)) {
+  const ordered = restructureInterleaved(lines)
+  for (let i = 0; i < ordered.length; ) {
+    const n = ordered[i]!
+    const firstCells = !n.heading ? splitTableCells(n.text) : null
+    if (firstCells !== null) {
+      const dataRows: string[][] = []
+      let headerRow = false
+      let j = i
+      while (j < ordered.length && !ordered[j]!.heading) {
+        const cells = splitTableCells(ordered[j]!.text)
+        if (cells === null) break
+        if (isMarkdownTableDivider(cells)) {
+          if (dataRows.length === 1) headerRow = true
+        } else {
+          dataRows.push(cells)
+        }
+        j++
+      }
+      if (dataRows.length >= 2) {
+        paragraphs.push({ numbered: false, inlines: [buildTable(dataRows, headerRow, figures, used, missing)], floating: [] })
+        i = j
+        continue
+      }
+    }
     // 讲解中的小标题作为“题型分组”标题，不会被当成题目
     paragraphs.push({ numbered: false, inlines: parseLine(n.text, figures, used, missing), floating: [], ...(n.heading ? { styleName: '物理排版 题目类型' } : {}) })
+    i++
   }
   return { paragraphs, usedFigures: used, missingFigures: missing, continued }
 }
@@ -379,4 +480,33 @@ function visitLatex(value: unknown, fn: (latex: string) => void): void {
     if (obj.type === 'math' && typeof obj.latex === 'string' && obj.omml === undefined) fn(obj.latex)
     else Object.values(obj).forEach((v) => visitLatex(v, fn))
   }
+}
+
+/** 将含 $LaTeX$ / **加粗** / 填空横线的纯文本按段落解析为 RichText，并检查公式可否转换为 Word 公式 */
+export function parseRichTextWithMath(text: string): { paragraphs: RichText; issues: string[] } {
+  const emptyFig = new Map<number, TextFigure>()
+  const used = new Set<number>()
+  const missing = new Set<number>()
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const paragraphs: RichText = []
+  for (const raw of lines) {
+    const line = raw.trimEnd()
+    if (line.trim() === '') continue
+    const inlines = parseLine(line, emptyFig, used, missing)
+    if (inlines.length > 0) paragraphs.push({ inlines })
+  }
+  const issues: string[] = []
+  const bad: string[] = []
+  visitLatex(paragraphs, (latex) => {
+    try {
+      latexToOmml(latex)
+    } catch {
+      bad.push(latex)
+    }
+  })
+  if (bad.length > 0) issues.push(`${bad.length} 个公式无法转换为 Word 公式：${bad.slice(0, 5).map((l) => `$${l}$`).join('，')}${bad.length > 5 ? '……' : ''}`)
+  if ((text.match(/\u200b/g) ?? []).length >= 3) {
+    issues.push('这段文字包含对话渲染零宽字符，公式可能已损坏；请让 AI 输出规范的 $LaTeX$ 原文')
+  }
+  return { paragraphs, issues }
 }

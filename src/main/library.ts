@@ -17,7 +17,7 @@ import type { ProjectBundle, Asset, Block } from '@core/model/types'
 import type { LibraryListing, OpenedProject, ProjectListItem } from '@shared/ipc'
 import { isProjectFilePath, sanitizeFileName, writeProjectFile } from './project-io'
 import { readTemplateDefaults } from './template-io'
-import { getPreset } from '@core/presets'
+import { getPreset, isBuiltinPreset, layoutFromPreset, presetLayoutDefaultsSchema, type PresetLayoutDefaults } from '@core/presets'
 import { sanitizeSchemes, type OptionStopScheme } from '@core/model/option-stop-schemes'
 import { DEFAULT_THEME, isThemeId, sanitizeEffectsOff, type ThemeEffectsOff, type ThemeId } from '@shared/themes'
 
@@ -41,6 +41,8 @@ interface Settings {
   theme?: string
   /** 风格主题中关掉的动效 */
   themeEffectsOff?: unknown
+  /** 内置格式预设的自定义版式覆盖（用户从学案“版式设置”保存到内置预设时记录） */
+  builtinPresetOverrides?: unknown
 }
 
 interface RecentEntry {
@@ -130,6 +132,45 @@ export async function setOptionStopSchemes(schemes: unknown): Promise<OptionStop
   const settings = await readJsonFile<Settings>(settingsPath(), {})
   await writeFile(settingsPath(), JSON.stringify({ ...settings, optionStopSchemes: clean }, null, 2))
   return clean
+}
+
+// ---------- 内置预设的版式覆盖 ----------
+
+function sanitizeBuiltinOverrides(raw: unknown): Record<string, PresetLayoutDefaults> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
+  const out: Record<string, PresetLayoutDefaults> = {}
+  for (const [id, v] of Object.entries(raw)) {
+    if (!isBuiltinPreset(id)) continue
+    const parsed = presetLayoutDefaultsSchema.safeParse(v)
+    if (parsed.success) out[id] = parsed.data
+  }
+  return out
+}
+
+export async function getBuiltinPresetOverrides(): Promise<Record<string, PresetLayoutDefaults>> {
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  return sanitizeBuiltinOverrides(settings.builtinPresetOverrides)
+}
+
+export async function setBuiltinPresetOverride(presetId: string, layout: PresetLayoutDefaults): Promise<Record<string, PresetLayoutDefaults>> {
+  if (!isBuiltinPreset(presetId)) throw new Error(`“${presetId}”不是内置预设`)
+  const parsed = presetLayoutDefaultsSchema.parse(layout)
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const next = { ...sanitizeBuiltinOverrides(settings.builtinPresetOverrides), [presetId]: parsed }
+  await mkdir(app.getPath('userData'), { recursive: true })
+  await writeFile(settingsPath(), JSON.stringify({ ...settings, builtinPresetOverrides: next }, null, 2))
+  return next
+}
+
+export async function clearBuiltinPresetOverride(presetId: string): Promise<Record<string, PresetLayoutDefaults>> {
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const next = { ...sanitizeBuiltinOverrides(settings.builtinPresetOverrides) }
+  delete next[presetId]
+  await mkdir(app.getPath('userData'), { recursive: true })
+  const { builtinPresetOverrides: _old, ...rest } = settings
+  const updated = Object.keys(next).length > 0 ? { ...rest, builtinPresetOverrides: next } : rest
+  await writeFile(settingsPath(), JSON.stringify(updated, null, 2))
+  return next
 }
 
 // ---------- 最近打开 ----------
@@ -237,6 +278,7 @@ export async function createProject(
   bundle.project.templateId = templateId
   const preset = getPreset(presetId)
   bundle.project.presetId = preset.id
+  bundle.project.layout = layoutFromPreset(preset)
   // 预设规定的页眉左侧文字（如知识点手册为“物理知识单”）
   if (preset.header.left !== undefined) bundle.project.header = { ...bundle.project.header, left: preset.header.left }
   if (content !== undefined) {

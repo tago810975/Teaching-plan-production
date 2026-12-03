@@ -65,7 +65,14 @@ export function splitComposite(blocks: readonly Block[], compositeId: string): {
     q0 = { ...q0, analysisFigures: [...(q0.analysisFigures ?? []), ...distributed.analysisFigures!] }
   }
 
-  const released: QuestionBlock[] = [{ ...first, question: q0 }, ...distributed.items.slice(1)]
+  const released: QuestionBlock[] = [
+    { ...first, question: q0 },
+    ...distributed.items.slice(1)
+  ].map((it) =>
+    distributed.origin !== undefined && distributed.origin.trim() !== '' && (it.question.origin === undefined || it.question.origin.trim() === '')
+      ? { ...it, question: { ...it.question, origin: distributed.origin } }
+      : it
+  )
   const hasBackground = hasRichContent(distributed.background) || distributed.figures.length > 0
   const replacement: Block[] = hasBackground
     ? [

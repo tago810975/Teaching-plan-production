@@ -49,11 +49,14 @@ function call(path, body) {
   })
 }
 
-const NOT_RUNNING = '教学案制作没有在运行。请让用户先打开“教学案制作”，在“导入题目 → 图片”窗口中放入图片并点“交给 AI 识别”（或在批量处理插图/属性栏点“AI 重绘”），再说“导入题目”或“重绘插图”。'
+const NOT_RUNNING =
+  '教学案制作没有在运行。请让用户先打开“教学案制作”，在对应窗口中发起任务（导入图片、批量重绘、组卷网搜题或 AI 补写解析）后再重试。'
 const NO_TASK = '教学案制作里现在没有等待识别的图片。请让用户在教学案制作的“导入题目 → 图片”窗口中放入图片，点“交给 AI 识别”，然后再说“导入题目”。'
 
 const textContent = (text) => ({ content: [{ type: 'text', text }] })
-const NO_REDRAW = '教学案制作里现在没有等待重绘的插图。请让用户在“从图片导入”或“批量处理插图”中选好插图并点“让 AI 重绘”，然后再说“重绘插图”。'
+const NO_REDRAW = '教学案制作里现在没有等待重绘的插图。请用户在“从图片导入”或“批量处理插图”中选好插图并点“让 AI 重绘”，然后再说“重绘插图”。'
+const NO_SEARCH = '教学案制作里现在没有等待去组卷网搜题的任务。请先在软件大纲上方打开“组卷网搜题 / 回填…”，勾选题目并点“交给 AI 组卷网搜题”。'
+const NO_ANALYSIS = '教学案制作里现在没有等待补写解析的题目。请先在软件大纲上方打开“AI 补写解析…”，勾选题目并点“交给 AI 补写解析”。'
 
 function describeCheck(r) {
   const head =
@@ -101,6 +104,49 @@ const TOOLS = [
     name: 'submit_questions',
     description: '把检查无误的转写结果交给“教学案制作”软件。提交后告诉用户回到教学案制作检查并导入。',
     inputSchema: { type: 'object', properties: { text: { type: 'string', description: '完整的转写文字（不要用代码块包起来）' } }, required: ['text'] }
+  },
+  {
+    name: 'get_questions_to_search',
+    description:
+      '取得老师在“教学案制作”软件中提交的待去组卷网（zujuan.xkw.com）搜索并加入试题篮的题目列表及选题匹配规则' +
+      '（包含选择题选项乱序视作原题、相似选项替代、综合题小题检查，以及遇登录/验证码暂停由用户手工处理的规则）。',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'report_search_result',
+    description: '每在组卷网搜索并处理完一题，立即向“教学案制作”软件汇报该题的匹配结果与是否加入试题篮。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'get_questions_to_search 返回的题目 id' },
+        status: {
+          type: 'string',
+          enum: ['exact', 'similar', 'composite', 'not-found'],
+          description: 'exact=原题（含选择题选项顺序不同）；similar=题干相同选项略异替代；composite=在综合题小题中命中；not-found=未找到'
+        },
+        note: { type: 'string', description: '可选备注（如选项差异说明、或命中综合题第几小题）' },
+        sourceTitle: { type: 'string', description: '可选，组卷网上命中的来源/试卷名称' }
+      },
+      required: ['id', 'status']
+    }
+  },
+  {
+    name: 'get_questions_for_analysis',
+    description: '取得老师在“教学案制作”软件中提交的待 AI 补写解析的题目（含题干、选项、小问、已有标准答案与附图）以及写作/公式规范。',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'submit_question_analysis',
+    description: '为单道题目提交补写的【解析】（严禁篡改原标准答案，公式使用 $LaTeX$；若原题缺答案可同时填 answer）。软件会校验 LaTeX 公式。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'get_questions_for_analysis 返回的题目 id' },
+        analysis: { type: 'string', description: '以【解析】开头的详细解析文本（公式用 $...$，不要用代码块包起来）' },
+        answer: { type: 'string', description: '可选，仅原题没有给出标准答案时填写' }
+      },
+      required: ['id', 'analysis']
+    }
   }
 ]
 
@@ -153,6 +199,84 @@ async function runTool(name, args) {
       const r = await call('/submit', { text: String((args && args.text) || '') })
       if (!r.ok) return textContent(NO_TASK)
       return textContent(`已交给教学案制作：${describeCheck(r)}\n请告诉用户回到教学案制作的“从图片导入”窗口检查结果和插图，然后点“导入”。`)
+    }
+    if (name === 'get_questions_to_search') {
+      const r = await call('/search/pending', {})
+      if (!r.task) return textContent(NO_SEARCH)
+      const t = r.task
+      const list = t.questions
+        .map((q, idx) => {
+          const lines = [`--- 第 ${idx + 1} 项 | id: ${q.id} | ${q.label} ---`]
+          lines.push(`推荐搜索词：${q.keywords}`)
+          if (q.isChoice) lines.push('题型：选择题（选项顺序不同仍视作原题；搜不到可用题干相同选项略异题代替）')
+          if (q.isCompositeItem) lines.push('说明：该题在原教案中属于材料/综合题小题，也请留意组卷网的综合题/材料题')
+          lines.push(`题干：${q.stem}`)
+          if (q.options && q.options.length > 0) lines.push(`选项：${q.options.join(' / ')}`)
+          if (q.answer) lines.push(`参考答案：${q.answer}`)
+          if (q.origin) lines.push(`参考来源：${q.origin}`)
+          return lines.join('\n')
+        })
+        .join('\n\n')
+      return textContent(
+        `${r.guide}\n\n【本次任务】教学案《${t.docTitle || '未命名'}》，共 ${t.totalCount} 题（已完成 ${t.reportedCount} 题，剩余 ${t.questions.length} 题）：\n\n${list}`
+      )
+    }
+    if (name === 'report_search_result') {
+      const id = String((args && args.id) || '')
+      const status = String((args && args.status) || '')
+      const r = await call('/search/report', {
+        id,
+        status,
+        note: args && args.note !== undefined ? String(args.note) : '',
+        sourceTitle: args && args.sourceTitle !== undefined ? String(args.sourceTitle) : ''
+      })
+      if (r.reason === 'no-task') return textContent(NO_SEARCH)
+      if (!r.ok) return textContent(`上报失败：${r.error || '参数无效'}`)
+      const left = Array.isArray(r.remaining) ? r.remaining : []
+      return textContent(
+        left.length > 0
+          ? `已记录题目 ${id}（${status}）。还剩 ${left.length} 题待处理。`
+          : `已记录题目 ${id}（${status}）。全部题目均已处理完毕！请提醒用户在组卷网打开“试题篮 → 下载试卷（勾选答案与解析，导出 Word）”，然后回到“教学案制作”软件点“从组卷网 Word 回填解析…”。`
+      )
+    }
+    if (name === 'get_questions_for_analysis') {
+      const r = await call('/analysis/pending', {})
+      if (!r.task) return textContent(NO_ANALYSIS)
+      const t = r.task
+      const content = [
+        {
+          type: 'text',
+          text: `${r.guide}\n\n【本次任务】教学案《${t.docTitle || '未命名'}》，共 ${t.totalCount} 题（已提交 ${t.receivedCount} 题，剩余 ${t.questions.length} 题）。请逐题调用 submit_question_analysis 提交。`
+        }
+      ]
+      for (const q of t.questions) {
+        content.push({ type: 'text', text: `\n=== 题目 id: ${q.id}（${q.label}） ===\n${q.promptText}` })
+        if (Array.isArray(q.images)) {
+          for (const img of q.images) {
+            content.push({ type: 'image', data: img.data, mimeType: img.mime })
+          }
+        }
+      }
+      return { content }
+    }
+    if (name === 'submit_question_analysis') {
+      const id = String((args && args.id) || '')
+      const analysis = String((args && args.analysis) || '')
+      const payload = { id, analysis }
+      if (args && typeof args.answer === 'string' && args.answer.trim() !== '') payload.answer = args.answer
+      const r = await call('/analysis/submit', payload)
+      if (r.reason === 'no-task') return textContent(NO_ANALYSIS)
+      const left = Array.isArray(r.remaining) ? r.remaining : []
+      if (!r.ok) {
+        return textContent(
+          `题目 ${id} 的解析未通过检查，请修正后重新提交该题：\n${(r.issues || []).map((i) => `- ${i}`).join('\n')}\n还剩 ${left.length} 题未完成。`
+        )
+      }
+      return textContent(
+        left.length > 0
+          ? `已收到题目 ${id} 的解析；还剩 ${left.length} 题未提交。`
+          : `已收到题目 ${id} 的解析，全部题目已收齐！请提醒老师回到“教学案制作”软件核对并点击“应用所选解析”。`
+      )
     }
     return { content: [{ type: 'text', text: `没有这个工具：${name}` }], isError: true }
   } catch (e) {

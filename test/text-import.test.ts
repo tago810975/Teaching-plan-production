@@ -208,4 +208,39 @@ describe('导入知识点', async () => {
     void recognizeAsKnowledge
     void textToParagraphs
   })
+
+  it('连续“｜”行转为真表格（支持 ^ 纵向合并与 < 横向合并）；公式内绝对值“|”和单行“｜”不误判为表格', () => {
+    const src = [
+      '一、比较',
+      '电磁阻尼｜成因｜由于 $|x|+|\\Delta\\Phi|$ 变化',
+      '^｜效果｜阻碍运动',
+      '^｜能量转化｜转化为内能',
+      '总结｜<',
+      '二、独立行',
+      '单行 A｜B 不成表，公式 $|x|+|y|$ 也不成表。'
+    ].join('\n')
+    const r = importText(src, { asKnowledge: true })
+    const ks = knowledge(r)
+    expect(ks).toHaveLength(2)
+    const tbl = ks[0]!.content[0]!.inlines[0]
+    expect(tbl?.type).toBe('table')
+    if (tbl?.type === 'table') {
+      expect(tbl.rows).toHaveLength(4)
+      expect(tbl.rows[0]!.cells[0]!.rowSpan).toBe(3)
+      expect(tbl.rows[0]!.cells[2]!.content[0]!.inlines.some((i) => i.type === 'math' && i.latex === '|x|+|\\Delta\\Phi|')).toBe(true)
+      expect(tbl.rows[1]!.cells).toHaveLength(2)
+      expect(tbl.rows[3]!.cells[0]!.colSpan).toBe(2)
+    }
+    expect(ks[1]!.content[0]!.inlines.some((i) => i.type === 'table')).toBe(false)
+
+    // Markdown 表格（带 |---|---| 分隔行）也能识别并设 headerRow
+    const md = importText('一、表\n| 项目 | 物理量 |\n| --- | --- |\n| 速度 | $v_0$ |', { asKnowledge: true })
+    const mdTbl = knowledge(md)[0]!.content[0]!.inlines[0]
+    expect(mdTbl?.type).toBe('table')
+    if (mdTbl?.type === 'table') {
+      expect(mdTbl.headerRow).toBe(true)
+      expect(mdTbl.rows).toHaveLength(2)
+      expect(mdTbl.rows[1]!.cells[1]!.content[0]!.inlines[0]).toEqual({ type: 'math', latex: 'v_0' })
+    }
+  })
 })

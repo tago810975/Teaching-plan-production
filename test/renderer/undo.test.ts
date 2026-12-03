@@ -224,3 +224,31 @@ describe('段落对齐', () => {
     expect(stem(s)[1]).toEqual({ firstLineChars: 2, align: 'right' })
   })
 })
+
+describe('切换 / 保存格式预设（set-preset）', () => {
+  it('可更新预设与模板 ID，并按 clearOverrides 清除行距与题目可选项覆写（支持撤销）', () => {
+    let s = start()
+    s = reduceAt(
+      s,
+      {
+        type: 'update-layout',
+        layout: { ...s.bundle.project.layout, lineSpacing: { body: 1.5 }, questionFields: { review: true } }
+      },
+      1000
+    )
+    expect(s.bundle.project.layout.lineSpacing).toEqual({ body: 1.5 })
+    s = reduceAt(
+      s,
+      { type: 'set-preset', presetId: 'lesson-v1-custom', templateId: 'user-lesson-v1-custom', clearOverrides: true },
+      3000
+    )
+    expect(s.bundle.project.presetId).toBe('lesson-v1-custom')
+    expect(s.bundle.project.templateId).toBe('user-lesson-v1-custom')
+    expect(s.bundle.project.layout.lineSpacing).toBeUndefined()
+    expect(s.bundle.project.layout.questionFields).toBeUndefined()
+
+    s = reduceAt(s, { type: 'undo' }, 5000)
+    expect(s.bundle.project.presetId).toBe('lesson-v1')
+    expect(s.bundle.project.layout.lineSpacing).toEqual({ body: 1.5 })
+  })
+})

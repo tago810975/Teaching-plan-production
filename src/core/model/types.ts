@@ -107,6 +107,8 @@ export interface TableInline {
   valign?: 'top'
   /** 第一行是表头：跨页时在续页重复 */
   headerRow?: boolean
+  /** 表格内文字的行距（倍数，1–3）；不设时跟随版式设置中的“表格”行距 */
+  lineSpacing?: number
 }
 
 export type Inline = TextInline | MathInline | ImageInline | BlankInline | TableInline
@@ -250,6 +252,8 @@ export interface Question {
   knowledgePoints: string[]
   keyPoint?: string
   difficultPoint?: string
+  /** 题目来源（仅教师版，如组卷网导入的【来源】；是否在教师版输出由“题目可选项”决定） */
+  origin?: string
   /** 详解，包括【详解】【点睛】等段落 */
   analysis: RichText
   /**
@@ -365,6 +369,8 @@ export interface CompositeBlock {
   knowledgePoints?: string[]
   keyPoint?: string
   difficultPoint?: string
+  /** 题目来源（仅教师版） */
+  origin?: string
   /** 审题（仅教师版，排在解析之前，标签【审题】） */
   review?: RichText
   /** 重点题：教师版题目前显示【重点题】 */
@@ -458,19 +464,22 @@ export interface QuestionFields {
   review: boolean
   /** 重点题（question.important） */
   important: boolean
+  /** 来源（question.origin / composite.origin） */
+  origin: boolean
 }
 
 export type DifficultyDisplay = 'both' | 'grade' | 'stars' | 'none'
 
 /**
  * 行距（倍数，1 = 单倍行距，与 Word 的“多倍行距”一致）：标题（大标题、栏目标题、题型分组）、
- * 题目（含综合题、答案与解析）、知识点、正文段落。表格中的文字不受影响。
+ * 题目（含综合题、答案与解析）、知识点、正文段落、表格（学生版书写横线除外）。
  */
 export interface LineSpacing {
   heading: number
   question: number
   knowledge: number
   body: number
+  table: number
 }
 
 export interface Project {

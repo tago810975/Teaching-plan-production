@@ -1,5 +1,5 @@
 /**
- * 版式设置中的行距（标题 / 题目 / 知识点 / 正文段落），以及用户模板的核心逻辑
+ * 版式设置中的行距（标题 / 题目 / 知识点 / 正文段落 / 表格），以及用户模板的核心逻辑
  * （预设校验、登记、Word 模板检查）。主进程中读写模板文件夹的部分在真实界面中验证。
  */
 import { readFileSync } from 'node:fs'
@@ -52,7 +52,7 @@ describe('行距', () => {
   it('工程没设的项用格式预设的行距（题型整理默认 1.3 倍，标题单倍）', () => {
     const project = sampleProject()
     project.presetId = 'typesummary-v1'
-    expect(resolveLineSpacing(project.layout, getPreset(project.presetId))).toEqual({ heading: 1, question: 1.3, knowledge: 1.3, body: 1.3 })
+    expect(resolveLineSpacing(project.layout, getPreset(project.presetId))).toEqual({ heading: 1, question: 1.3, knowledge: 1.3, body: 1.3, table: 1 })
     expect(lineOf(project, 'title')).toEqual([undefined])
     expect(lineOf(project, 'q').every((v) => v === 312)).toBe(true)
     // 工程中设了的项优先
@@ -71,10 +71,51 @@ describe('行距', () => {
 
   it('工程文件保存再打开（第 14 版），行距不变', async () => {
     const bundle = createEmptyBundle()
-    bundle.project.layout.lineSpacing = { heading: 1.2, body: 1.5 }
+    bundle.project.layout.lineSpacing = { heading: 1.2, body: 1.5, table: 1.4 }
     bundle.project.blocks = [{ id: newId(), type: 'paragraph', content: [para('x')] }]
     const back = await decodeBundle(await encodeBundle(bundle, { appVersion: 'test' }))
-    expect(back.project.layout.lineSpacing).toEqual({ heading: 1.2, body: 1.5 })
+    expect(back.project.layout.lineSpacing).toEqual({ heading: 1.2, body: 1.5, table: 1.4 })
+  })
+
+  it('表格行距：全局设置与单表覆盖均生效（含独立题干表格），学生版书写横线保持固定行高', async () => {
+    const { project } = createEmptyBundle()
+    const tableBlock = {
+      type: 'table' as const,
+      rows: [
+        { cells: [{ content: [para('左栏')] }, { content: [para('右栏')], studentLines: 2 }] }
+      ]
+    }
+    const q = createQuestion({
+      stem: [para('题干')],
+      tables: [
+        { table: tableBlock, placement: 'below' },
+        { table: { ...tableBlock, lineSpacing: 1 }, placement: 'right', anchorParagraph: 0 }
+      ]
+    })
+    project.blocks = [
+      { id: 'p', type: 'paragraph', content: [{ inlines: [{ ...tableBlock, lineSpacing: 2 }] }] },
+      { id: 'q', type: 'question', question: q }
+    ]
+    project.layout.lineSpacing = { table: 1.5 }
+
+    const teacherIr = buildDocument(project, 'teacher')
+    const pTableRun = teacherIr.paragraphs.find((p) => p.sourceBlockId === 'p')!.runs.find((r) => r.kind === 'table')!
+    expect(pTableRun.kind === 'table' && pTableRun.table.lineAuto).toBe(480)
+
+    const qStemParas = teacherIr.paragraphs.filter((p) => p.sourceBlockId === 'q')
+    const belowTableRun = qStemParas.flatMap((p) => p.runs).find((r) => r.kind === 'table')!
+    expect(belowTableRun.kind === 'table' && belowTableRun.table.lineAuto).toBe(360)
+    // 单个表格设为 1 倍时，覆盖全局 1.5 倍恢复单倍（lineAuto 为 undefined）
+    const floating = qStemParas[0]!.floatingTables![0]!
+    expect(floating.table.lineAuto).toBeUndefined()
+
+    // 导出 Word：普通单元格写入多倍行距，学生版书写横线仍为 exact 固定行高
+    const studentIr = buildDocument(project, 'student')
+    const bytes = await writeDocx({ ir: studentIr, assets: {}, title: 't', template })
+    const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string')
+    expect(xml).toContain('<w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="auto"/>')
+    expect(xml).toContain('<w:spacing w:before="0" w:after="0" w:line="480" w:lineRule="auto"/>')
+    expect(xml).toContain('<w:spacing w:before="0" w:after="0" w:line="560" w:lineRule="exact"/>')
   })
 })
 

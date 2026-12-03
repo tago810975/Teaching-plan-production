@@ -32,7 +32,7 @@ export const GROUP_START_STYLE = '\u0000组卷网题组'
 
 const ANSWER = /^\s*【\s*答案\s*】/
 const DIFFICULTY = /^\s*【\s*难度\s*】\s*([0-9.]+)/
-const LABEL = /^\s*【/
+const LABEL = /^\s*(?:【|\[\s*(?:答案|难度|知识点|考点|来源|出处|试题来源|题目来源|详解|解析|分析|点睛|点评)\s*\])/
 const QUESTION = /^\s*(\d{1,3})\s*[．.]/
 const STUDENT_INFO = /^\s*学校[:：]\s*_{2,}/
 /** 组卷网自动生成的分组：“一、系统分组_加入顺序” */
@@ -170,7 +170,7 @@ export function prepareZujuan(input: ReadParagraph[]): ZujuanPrepared {
     for (let j = g.answer + 1; j < nextStart; j++) inAnswer.add(j)
   })
 
-  // 7. 输出：插入题组标记（短标题段落改为标记本身），去掉【难度】行，标出答案区中的段落
+  // 7. 输出：插入题组标记（短标题段落改为标记本身），去掉【难度】行（同一行后方若还跟着【来源】等则保留后续部分），标出答案区中的段落
   const out: ReadParagraph[] = []
   paras.forEach((p, i) => {
     const start = starts.get(i)
@@ -179,10 +179,38 @@ export function prepareZujuan(input: ReadParagraph[]): ZujuanPrepared {
       out.push({ styleName: GROUP_START_STYLE, numbered: false, inlines, floating: [] })
       if (start.title !== '') return
     }
-    if (DIFFICULTY.test(textOf(p))) return
-    out.push(inAnswer.has(i) && p.styleName === undefined ? { ...p, styleName: IN_ANSWER_STYLE } : p)
+    const stripped = stripDifficulty(p)
+    if (stripped === null) return
+    out.push(inAnswer.has(i) && stripped.styleName === undefined ? { ...stripped, styleName: IN_ANSWER_STYLE } : stripped)
   })
   return { paragraphs: out, difficulty, groups: groups.length }
+}
+
+/** 去掉段首的“【难度】0.xx”；若整段只剩空白则返回 null，否则保留后半段（例如同行紧跟的【来源】） */
+function stripDifficulty(p: ReadParagraph): ReadParagraph | null {
+  const m = /^\s*【\s*难度\s*】\s*[0-9.]+\s*/.exec(textOf(p))
+  if (m === null) return p
+  let rem = m[0].length
+  const next: Inline[] = []
+  for (const inline of p.inlines) {
+    if (rem <= 0) {
+      next.push(inline)
+      continue
+    }
+    if (inline.type !== 'text') {
+      rem = 0
+      next.push(inline)
+      continue
+    }
+    if (inline.text.length <= rem) {
+      rem -= inline.text.length
+    } else {
+      next.push({ ...inline, text: inline.text.slice(rem) })
+      rem = 0
+    }
+  }
+  const cleaned: ReadParagraph = { ...p, inlines: next }
+  return isBlankPara(cleaned) ? null : cleaned
 }
 
 /** 组卷网难度系数（0～1，越大越容易）→ 难度等级：0.7 以上 A（简单），0.5～0.7 B，低于 0.5 C（难） */

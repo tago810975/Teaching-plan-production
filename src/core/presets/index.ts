@@ -8,8 +8,8 @@
  * 新增预设：在本目录添加 JSON 文件，并加入下面的 PRESETS。
  */
 import { z } from 'zod'
-import { DEFAULT_PRESET_ID } from '../model/factory'
-import { lineSpacing, questionFields } from '../model/schema'
+import { copyStops, DEFAULT_PRESET_ID, DEFAULT_PROJECT_LAYOUT } from '../model/factory'
+import { lineSpacing, optionStops, questionFields } from '../model/schema'
 import type { LineSpacing, ProjectLayout, QuestionFields } from '../model/types'
 import { STYLE_SPECS, type ParagraphStyleSpec, type StyleKey } from '../document/styles'
 import lessonV1 from './lesson-v1.json'
@@ -44,6 +44,12 @@ const presetSchema = z.object({
   lineSpacing: lineSpacing.optional(),
   /** 题目可选项（审题、重点题）默认是否使用；不设的项为不使用。工程的版式设置中可另行打开或关闭 */
   questionFields: questionFields.optional(),
+  /** 新建教学案时的默认版式设置（不设时沿用软件内置默认值） */
+  keepQuestionTogether: z.object({ teacher: z.boolean(), student: z.boolean() }).optional(),
+  keepKnowledgeTogether: z.object({ teacher: z.boolean(), student: z.boolean() }).optional(),
+  difficultyDisplay: z.enum(['both', 'grade', 'stars', 'none']).optional(),
+  optionStops: optionStops.optional(),
+  mathUpright: z.boolean().optional(),
   header: z.object({
     /** 页眉右侧是否加“(教案)”“(学案)” */
     variantSuffix: z.boolean(),
@@ -96,6 +102,29 @@ export type FormatPreset = z.infer<typeof presetSchema>
 export type HeadingFormat = FormatPreset['headings']['title']
 export type HeadingKey = keyof FormatPreset['headings']
 
+/** 从学案“版式设置”保存到格式预设的整套默认版式 */
+export const presetLayoutDefaultsSchema = z.object({
+  keepQuestionTogether: z.object({ teacher: z.boolean(), student: z.boolean() }),
+  keepKnowledgeTogether: z.object({ teacher: z.boolean(), student: z.boolean() }),
+  lineSpacing: z.object({
+    heading: z.number().min(1).max(3),
+    question: z.number().min(1).max(3),
+    knowledge: z.number().min(1).max(3),
+    body: z.number().min(1).max(3),
+    table: z.number().min(1).max(3).optional()
+  }),
+  questionFields: z.object({
+    review: z.boolean(),
+    important: z.boolean(),
+    origin: z.boolean().optional()
+  }),
+  difficultyDisplay: z.enum(['both', 'grade', 'stars', 'none']),
+  optionStops,
+  mathUpright: z.boolean().optional()
+})
+
+export type PresetLayoutDefaults = z.infer<typeof presetLayoutDefaultsSchema>
+
 /** 内置预设（随软件发布，只读），按显示顺序 */
 export const PRESETS: readonly FormatPreset[] = [presetSchema.parse(lessonV1), presetSchema.parse(typeSummaryV1)]
 
@@ -106,15 +135,49 @@ export { DEFAULT_PRESET_ID }
  * 主进程与界面各自登记一份（两边是不同的 JS 环境）。
  */
 let userPresets: readonly FormatPreset[] = []
+/** 内置预设的自定义版式覆盖（用户点击“覆盖当前内置预设”时保存在 settings.json，升级软件不丢失） */
+let builtinOverrides: Readonly<Record<string, PresetLayoutDefaults>> = {}
 
 /** 登记用户模板的预设（整体替换）；与内置预设 ID 相同的忽略 */
 export function setUserPresets(list: readonly FormatPreset[]): void {
   userPresets = list.filter((p) => !isBuiltinPreset(p.id))
 }
 
-/** 全部预设：内置的在前，其后是用户模板 */
+export function setBuiltinPresetOverrides(overrides: Readonly<Record<string, PresetLayoutDefaults>>): void {
+  const next: Record<string, PresetLayoutDefaults> = {}
+  for (const [id, raw] of Object.entries(overrides)) {
+    if (!isBuiltinPreset(id)) continue
+    const parsed = presetLayoutDefaultsSchema.safeParse(raw)
+    if (parsed.success) next[id] = parsed.data
+  }
+  builtinOverrides = next
+}
+
+export function hasBuiltinPresetOverride(id: string): boolean {
+  return builtinOverrides[id] !== undefined
+}
+
+export function mergePresetLayout(preset: FormatPreset, patch: PresetLayoutDefaults): FormatPreset {
+  const { mathUpright: _oldMath, ...base } = preset
+  return {
+    ...base,
+    keepQuestionTogether: { ...patch.keepQuestionTogether },
+    keepKnowledgeTogether: { ...patch.keepKnowledgeTogether },
+    lineSpacing: { ...patch.lineSpacing },
+    questionFields: { ...patch.questionFields },
+    difficultyDisplay: patch.difficultyDisplay,
+    optionStops: copyStops(patch.optionStops),
+    ...(patch.mathUpright !== undefined ? { mathUpright: patch.mathUpright } : {})
+  }
+}
+
+/** 全部预设：内置的在前（叠加用户自定义覆盖），其后是用户模板 */
 export function allPresets(): readonly FormatPreset[] {
-  return [...PRESETS, ...userPresets]
+  const effectiveBuiltins = PRESETS.map((p) => {
+    const ov = builtinOverrides[p.id]
+    return ov !== undefined ? mergePresetLayout(p, ov) : p
+  })
+  return [...effectiveBuiltins, ...userPresets]
 }
 
 export function isBuiltinPreset(id: string): boolean {
@@ -135,7 +198,34 @@ export function getPreset(id: string | undefined): FormatPreset {
     const mapped = all.find((p) => p.id === mappedId)
     if (mapped !== undefined) return mapped
   }
-  return PRESETS.find((p) => p.id === DEFAULT_PRESET_ID)!
+  return all.find((p) => p.id === DEFAULT_PRESET_ID) ?? PRESETS.find((p) => p.id === DEFAULT_PRESET_ID)!
+}
+
+/** 根据预设生成一份新教学案的 ProjectLayout */
+export function layoutFromPreset(preset: FormatPreset): ProjectLayout {
+  return {
+    keepQuestionTogether: { ...(preset.keepQuestionTogether ?? DEFAULT_PROJECT_LAYOUT.keepQuestionTogether) },
+    keepKnowledgeTogether: { ...(preset.keepKnowledgeTogether ?? DEFAULT_PROJECT_LAYOUT.keepKnowledgeTogether) },
+    optionStops: copyStops(preset.optionStops ?? DEFAULT_PROJECT_LAYOUT.optionStops),
+    difficultyDisplay: preset.difficultyDisplay ?? DEFAULT_PROJECT_LAYOUT.difficultyDisplay,
+    ...(preset.mathUpright !== undefined ? { mathUpright: preset.mathUpright } : {})
+  }
+}
+
+/** 从当前教学案的版式设置中提取适合写入预设的完整默认值（将未覆写项按当前预设展开） */
+export function extractPresetLayout(layout: ProjectLayout, preset: FormatPreset): PresetLayoutDefaults {
+  const ls = resolveLineSpacing(layout, preset)
+  const qf = resolveQuestionFields(layout, preset)
+  const mathUpright = layout.mathUpright ?? preset.mathUpright
+  return {
+    keepQuestionTogether: { ...layout.keepQuestionTogether },
+    keepKnowledgeTogether: { ...layout.keepKnowledgeTogether },
+    lineSpacing: { heading: ls.heading, question: ls.question, knowledge: ls.knowledge, body: ls.body, table: ls.table },
+    questionFields: { review: qf.review, important: qf.important, origin: qf.origin },
+    difficultyDisplay: layout.difficultyDisplay,
+    optionStops: copyStops(layout.optionStops),
+    ...(mathUpright !== undefined ? { mathUpright } : {})
+  }
 }
 
 /** 预设 ID 与用户模板的 Word 模板 ID 只能用小写字母、数字和连字符（用作文件夹名、写进工程文件） */
@@ -208,13 +298,13 @@ export function presetStyles(preset: FormatPreset): Readonly<Record<StyleKey, Pa
 /** 实际使用的行距：工程版式设置中设了的项优先，其次是格式预设，都没有时为单倍 */
 export function resolveLineSpacing(layout: Pick<ProjectLayout, 'lineSpacing'>, preset: FormatPreset): LineSpacing {
   const pick = (k: keyof LineSpacing): number => layout.lineSpacing?.[k] ?? preset.lineSpacing?.[k] ?? 1
-  return { heading: pick('heading'), question: pick('question'), knowledge: pick('knowledge'), body: pick('body') }
+  return { heading: pick('heading'), question: pick('question'), knowledge: pick('knowledge'), body: pick('body'), table: pick('table') }
 }
 
 /** 题目可选项：工程的设置优先，其次格式预设，都没有时不使用 */
 export function resolveQuestionFields(layout: Pick<ProjectLayout, 'questionFields'>, preset: FormatPreset): QuestionFields {
   const pick = (k: keyof QuestionFields): boolean => layout.questionFields?.[k] ?? preset.questionFields?.[k] ?? false
-  return { review: pick('review'), important: pick('important') }
+  return { review: pick('review'), important: pick('important'), origin: pick('origin') }
 }
 
 /** zod 校验问题的中文说明（老师照着改 preset.json） */

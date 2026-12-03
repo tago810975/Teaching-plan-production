@@ -12,7 +12,7 @@ import { CollageText } from './theme/CollageText'
 import { difficultyOf, type FormatPreset } from '@core/presets'
 import { plainText } from '@core/model/factory'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
-import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, QuestionBlock, QuestionLayout } from '@core/model/types'
+import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, QuestionBlock, QuestionLayout } from '@core/model/types'
 import type { EditorAction } from './state/store'
 import { useBlockClipboard } from './state/blockClipboard'
 import { AnswerPlacementControl } from './panels/AnswerPlacementControl'
@@ -148,6 +148,30 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
             拆成单题
           </button>
         )}
+        {block.type === 'paragraph' && (
+          <button
+            type="button"
+            title="转为知识点（可设标题、插图、留白、同页与重点挖空，可用 Ctrl+Z 撤销）"
+            onClick={() => {
+              dispatch({ type: 'convert-blocks', blockIds: [block.id], target: 'knowledge' })
+              onClose()
+            }}
+          >
+            转为知识点
+          </button>
+        )}
+        {block.type === 'knowledge' && (
+          <button
+            type="button"
+            title="转为正文段落（保留标题文字与插图，可设灰色底纹注释框，可用 Ctrl+Z 撤销）"
+            onClick={() => {
+              dispatch({ type: 'convert-blocks', blockIds: [block.id], target: 'paragraph' })
+              onClose()
+            }}
+          >
+            转为正文段落
+          </button>
+        )}
         <button
           type="button"
           className="danger"
@@ -256,6 +280,7 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
   const targetIds = picked.map((b) => b.id)
   const allQuestions = picked.every((b): b is QuestionBlock => b.type === 'question')
   const allKnowledge = picked.every((b): b is KnowledgeBlock => b.type === 'knowledge')
+  const allParagraph = picked.every((b): b is ParagraphBlock => b.type === 'paragraph')
 
   if (allQuestions) {
     const questions = picked
@@ -389,6 +414,16 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
         <div className="quick-menu-actions">
           <button
             type="button"
+            title="批量转为正文段落（保留标题文字与插图，可用 Ctrl+Z 一步撤销）"
+            onClick={() => {
+              dispatch({ type: 'convert-blocks', blockIds: targetIds, target: 'paragraph' })
+              onClose()
+            }}
+          >
+            转为正文段落
+          </button>
+          <button
+            type="button"
             className="danger"
             title="删除后可用 Ctrl+Z 撤销"
             onClick={() => {
@@ -398,6 +433,38 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
             }}
           >
             删除这 {knowledges.length} 个知识点
+          </button>
+        </div>
+        <BatchClipActions clipboardHas={clipboard !== null} onClose={onClose} onCopy={onCopy} onCut={onCut} onPaste={onPaste} />
+      </QuickPopover>
+    )
+  }
+
+  if (allParagraph) {
+    return (
+      <QuickPopover x={x} y={y} title={`已选 ${picked.length} 段正文`} label="批量快捷操作" onClose={onClose}>
+        <div className="quick-menu-actions">
+          <button
+            type="button"
+            title="批量转为知识点（保留格式、公式与表格，独立图片段转为插图，可用 Ctrl+Z 一步撤销）"
+            onClick={() => {
+              dispatch({ type: 'convert-blocks', blockIds: targetIds, target: 'knowledge' })
+              onClose()
+            }}
+          >
+            转为知识点
+          </button>
+          <button
+            type="button"
+            className="danger"
+            title="删除后可用 Ctrl+Z 撤销"
+            onClick={() => {
+              dispatch({ type: 'delete-blocks', blockIds: targetIds })
+              onDeleted?.()
+              onClose()
+            }}
+          >
+            删除这 {picked.length} 段正文
           </button>
         </div>
         <BatchClipActions clipboardHas={clipboard !== null} onClose={onClose} onCopy={onCopy} onCut={onCut} onPaste={onPaste} />

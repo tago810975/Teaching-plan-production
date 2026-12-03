@@ -45,6 +45,7 @@ import { findBlock, HEADER_SELECTION, LAYOUT_SELECTION, type EditorAction, type 
 import { clearBlockClipboard, getBlockClipboard, setBlockClipboard, takeBlocksForPaste, useBlockClipboard } from './state/blockClipboard'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
 import { useMathUpright } from './state/mathUpright'
+import { usePresetsVersion } from './state/presetsStore'
 
 function isEditableTarget(el: EventTarget | null): boolean {
   if (!(el instanceof Element)) return false
@@ -84,6 +85,8 @@ interface Props {
   onExportOpenChange: (open: boolean) => void
   onOpenImageImport: (kind: 'questions' | 'knowledge') => void
   onOpenFigureBatch: (initial?: { refs?: FigureRef[]; redraw?: boolean }) => void
+  onOpenZujuanSearch?: () => void
+  onOpenAnalysisAssist?: () => void
 }
 
 const VARIANTS: ReadonlyArray<readonly [Variant, string]> = [
@@ -112,6 +115,8 @@ function EditorBody({
   onExportOpenChange,
   onOpenImageImport,
   onOpenFigureBatch,
+  onOpenZujuanSearch,
+  onOpenAnalysisAssist,
   inactive: inactiveProp,
   tabId
 }: Props) {
@@ -176,11 +181,12 @@ function EditorBody({
     [openFormula, dispatch]
   )
   const { project, assets } = state.bundle
+  const presetsVersion = usePresetsVersion()
   const preset = getPreset(project.presetId)
 
   // 预览使用延迟值：快速输入时优先保证输入框流畅，预览稍后跟上
   const deferredProject = useDeferredValue(project)
-  const ir = useMemo(() => buildDocument(deferredProject, state.variant), [deferredProject, state.variant])
+  const ir = useMemo(() => buildDocument(deferredProject, state.variant), [deferredProject, state.variant, presetsVersion])
   const assetUrls = useAssetUrls(assets)
   const [pageCount, setPageCount] = useState(1)
 
@@ -776,6 +782,8 @@ function EditorBody({
           onBlockMenu={openQuickMenu}
           onBatchQuestionMenu={openBatchQuestionMenu}
           onOpenFigureBatch={() => onOpenFigureBatchRef.current({})}
+          {...(onOpenZujuanSearch !== undefined ? { onOpenZujuanSearch } : {})}
+          {...(onOpenAnalysisAssist !== undefined ? { onOpenAnalysisAssist } : {})}
           onReveal={(id) => setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }))}
         />
         <Preview

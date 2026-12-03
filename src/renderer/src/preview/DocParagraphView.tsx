@@ -4,7 +4,7 @@
 import { useContext, memo, type CSSProperties, type ReactNode, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocParagraph, DocRun, DocTable, InlineRef, OptionImageRef } from '@core/document/ir'
 import { TableResizeContext } from './table-resize'
-import { lineHeightFor, previewCss, RULE_LINE_COLOR, RULE_LINE_TWIP } from '@core/document/styles'
+import { lineHeightFor, previewCss, RULE_LINE_COLOR, RULE_LINE_TWIP, STYLE_SPECS } from '@core/document/styles'
 import { StylesContext } from './styles-context'
 import { A4_PAGE, contentWidthTwip, emuToPt, twipToPt } from '@core/document/units'
 import { MathView } from './MathView'
@@ -394,6 +394,7 @@ function TableView({
   const widths = draft ?? table.colWidthsTwip
   const total = widths.reduce((a, b) => a + b, 0)
   const resizable = onResize !== null && tableRef !== undefined
+  const cellLineHeight = lineHeightFor(STYLE_SPECS.body, table.lineAuto ?? STYLE_SPECS.body.lineAuto)
 
   /** 拖动第 i 条竖线（第 i 列的右边）：中间的线左右两列此消彼长，最右边的线改变表格总宽（不超过版心） */
   const startDrag = (e: ReactPointerEvent<HTMLSpanElement>, i: number): void => {
@@ -485,7 +486,7 @@ function TableView({
                     <div
                       key={k}
                       className={cp.font !== undefined ? `doc-table-para font-${cp.font}` : 'doc-table-para'}
-                      style={cp.align !== undefined ? { textAlign: cp.align } : undefined}
+                      style={{ lineHeight: cellLineHeight, ...(cp.align !== undefined ? { textAlign: cp.align } : {}) }}
                     >
                       {cp.runs.length > 0 ? renderRuns(cp.runs, assetUrls, onEditMath) : '\u00a0'}
                     </div>

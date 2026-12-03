@@ -7,7 +7,7 @@ import { importDocx } from '@core/import/import-docx'
 import { createEmptyBundle, createEmptyProject, createKnowledge, createQuestion, para } from '@core/model/factory'
 import { fromEditable, toEditable } from '@core/model/markup'
 import { projectSchema } from '@core/model/schema'
-import { createTable, deleteColumn, deleteRow, hasMerges, insertColumn, insertRow, layoutTable } from '@core/model/table'
+import { createTable, deleteColumn, deleteRow, hasMerges, insertColumn, insertRow, layoutTable, mergeCells, setColumnWidths, splitCell } from '@core/model/table'
 import type { Inline, Project, RichText, TableInline } from '@core/model/types'
 import { decodeBundle, encodeBundle } from '@core/project-file/codec'
 import { getPreset, setUserPresets, type FormatPreset } from '@core/presets'
@@ -341,5 +341,18 @@ describe('有合并单元格时增删行列', async () => {
     expect(docXml).toContain('<w:tblW w:w="10132" w:type="dxa"/>')
     expect(docXml).toContain('<w:jc w:val="left"/>')
     expect(docXml).toContain('<w:tblInd w:w="333" w:type="dxa"/>')
+  })
+
+  it('单表行距设置：在增删行列、合并拆分与工程保存读取后保持不变', async () => {
+    const t0: TableInline = { ...createTable(2, 2), lineSpacing: 1.6 }
+    const t1 = splitCell(mergeCells(insertColumn(insertRow(t0, 1), 1), { r0: 0, c0: 0, r1: 0, c1: 1 }), 0, 0)
+    expect(t1.lineSpacing).toBe(1.6)
+
+    const b = createEmptyBundle()
+    b.project.blocks = projectWith([{ inlines: [t1] }]).blocks
+    expect(projectSchema.safeParse(b.project).success).toBe(true)
+    const back = await decodeBundle(await encodeBundle(b, { appVersion: '0.1.0' } as never))
+    const inline = (back.project.blocks[0] as Extract<Project['blocks'][number], { type: 'knowledge' }>).content[0]!.inlines[0]!
+    expect(inline.type === 'table' && inline.lineSpacing).toBe(1.6)
   })
 })

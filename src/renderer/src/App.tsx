@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch } from 'react'
 import { buildDocument } from '@core/document/build'
-import { DEFAULT_TEMPLATE_ID } from '@core/model/factory'
+import { createEmptyBundle, DEFAULT_TEMPLATE_ID } from '@core/model/factory'
 import { createDemoBundle } from '@core/sample/demo-project'
 import { Editor, type EditorFiles } from './Editor'
 import { ErrorBanner } from './ErrorBanner'
@@ -31,14 +31,40 @@ import {
   type FigureBatchInitial,
   type FigureRedrawSession
 } from './state/figureRedrawSession'
+import {
+  cancelZujuanSearchTask,
+  describeZujuanSearchPill,
+  dismissZujuanSearchArrival,
+  minimizeZujuanSearchSession,
+  openZujuanSearchSession,
+  recordZujuanSearchResult,
+  restoreZujuanSearchSession,
+  startZujuanSearchTask,
+  type ZujuanSearchSession
+} from './state/zujuanSearchSession'
+import {
+  cancelAnalysisAssistTask,
+  describeAnalysisAssistPill,
+  dismissAnalysisAssistArrival,
+  minimizeAnalysisAssistSession,
+  openAnalysisAssistSession,
+  recordAnalysisAssistResult,
+  restoreAnalysisAssistSession,
+  startAnalysisAssistTask,
+  type AnalysisAssistSession
+} from './state/analysisAssistSession'
 import { getPreset } from '@core/presets'
 import { CreateFromDocxDialog } from './home/CreateFromDocxDialog'
 import { FigureBatchDialog } from './figures/FigureBatchDialog'
 import { ImageImportDialog } from './import/ImageImportDialog'
+import { ZujuanSearchDialog } from './import/ZujuanSearchDialog'
+import { AnalysisAssistDialog } from './import/AnalysisAssistDialog'
 import { WorkBuddyReadyNotice } from './import/WorkBuddyReadyNotice'
 import { TabTransition } from './TabTransition'
 import { TabBar, type BackgroundTaskPill } from './TabBar'
 import { useMathUpright } from './state/mathUpright'
+
+const EMPTY_BUNDLE = createEmptyBundle()
 
 export function App() {
   // 公式字母用正体（设置中修改）：整个界面中的公式预览都按它
@@ -52,9 +78,24 @@ export function App() {
   // 导入报告只在对应的标签页中显示
   const [importReport, setImportReport] = useState<{ tabId: string; report: ImportReport } | null>(null)
   const [exportTab, setExportTab] = useState<string | null>(null)
-  // 从图片导入 / 批量插图重绘会话：提升到工作区，收起到后台时可继续在任意标签页或首页操作
+  // 从图片导入 / 批量插图重绘 / 组卷网搜题 / AI 补写解析会话：提升到工作区，收起到后台时可继续在任意标签页或首页操作
   const [imageImport, setImageImport] = useState<ImageImportSession | null>(null)
   const [figureBatch, setFigureBatch] = useState<FigureRedrawSession | null>(null)
+  const [zujuanSearch, setZujuanSearch] = useState<ZujuanSearchSession | null>(null)
+  const [analysisAssist, setAnalysisAssist] = useState<AnalysisAssistSession | null>(null)
+
+  useEffect(() => {
+    const offSearch = window.api.onWorkbuddySearchResult((ev) => {
+      setZujuanSearch((s) => (s === null ? null : recordZujuanSearchResult(s, ev)))
+    })
+    const offAnalysis = window.api.onWorkbuddyAnalysisResult((ev) => {
+      setAnalysisAssist((s) => (s === null ? null : recordAnalysisAssistResult(s, ev)))
+    })
+    return () => {
+      offSearch()
+      offAnalysis()
+    }
+  }, [])
 
   const files = useWorkspaceFiles(ws, dispatch, {
     onRequestNew: () => setNewDialogOpen(true),
@@ -135,17 +176,34 @@ export function App() {
   const importTargetTitle = importTarget.tab !== null ? (importTarget.tab.state.bundle.project.meta.title || '未命名教学案') : null
   const batchTab = figureBatch !== null ? (ws.tabs.find((t) => t.id === figureBatch.tabId) ?? null) : null
   const batchTargetTitle = batchTab !== null ? (batchTab.state.bundle.project.meta.title || '未命名教学案') : null
-  const batchQuestionNumbers = useMemo(() => {
+  const searchTab = zujuanSearch !== null ? (ws.tabs.find((t) => t.id === zujuanSearch.tabId) ?? null) : null
+  const searchTargetTitle = searchTab !== null ? (searchTab.state.bundle.project.meta.title || '未命名教学案') : zujuanSearch?.targetTitle ?? null
+  const analysisTab = analysisAssist !== null ? (ws.tabs.find((t) => t.id === analysisAssist.tabId) ?? null) : null
+  const analysisTargetTitle = analysisTab !== null ? (analysisTab.state.bundle.project.meta.title || '未命名教学案') : analysisAssist?.targetTitle ?? null
+
+  const questionNumbersOfTab = (t: Tab | null): Map<string, string> => {
     const map = new Map<string, string>()
-    if (figureBatch === null || batchTab === null) return map
-    const ir = buildDocument(batchTab.state.bundle.project, batchTab.state.variant)
+    if (t === null) return map
+    const ir = buildDocument(t.state.bundle.project, t.state.variant)
     for (const p of ir.paragraphs) {
       if (p.style === 'question' && p.label !== undefined && !map.has(p.sourceBlockId)) {
         map.set(p.sourceBlockId, p.label)
       }
     }
     return map
-  }, [figureBatch !== null, batchTab?.state.bundle.project, batchTab?.state.variant])
+  }
+  const batchQuestionNumbers = useMemo(
+    () => (figureBatch === null ? new Map<string, string>() : questionNumbersOfTab(batchTab)),
+    [figureBatch !== null, batchTab?.state.bundle.project, batchTab?.state.variant]
+  )
+  const searchQuestionNumbers = useMemo(
+    () => (zujuanSearch === null ? new Map<string, string>() : questionNumbersOfTab(searchTab)),
+    [zujuanSearch !== null, searchTab?.state.bundle.project, searchTab?.state.variant]
+  )
+  const analysisQuestionNumbers = useMemo(
+    () => (analysisAssist === null ? new Map<string, string>() : questionNumbersOfTab(analysisTab)),
+    [analysisAssist !== null, analysisTab?.state.bundle.project, analysisTab?.state.variant]
+  )
   const dispatchBatch = useCallback(
     (action: EditorAction) => {
       if (figureBatch === null) return
@@ -179,6 +237,44 @@ export function App() {
       onRestore: () => setFigureBatch((s) => (s === null ? null : restoreFigureRedrawSession(s))),
       onCancel: () => setFigureBatch(null)
     })
+  }
+  if (zujuanSearch !== null) {
+    const pill = describeZujuanSearchPill(zujuanSearch)
+    if (pill !== null) {
+      backgroundTasks.push({
+        id: 'zujuan-search',
+        label: pill.label,
+        tone: pill.tone,
+        title: searchTargetTitle !== null ? `点击还原组卷网搜题窗口（目标：《${searchTargetTitle}》）` : '点击还原组卷网搜题窗口',
+        cancelLabel: '关闭组卷网搜题',
+        onRestore: () => setZujuanSearch((s) => (s === null ? null : restoreZujuanSearchSession(s))),
+        onCancel: () => {
+          if (zujuanSearch.taskId !== null && zujuanSearch.stage === 'searching') {
+            void window.api.workbuddySearchCancel(zujuanSearch.taskId)
+          }
+          setZujuanSearch(null)
+        }
+      })
+    }
+  }
+  if (analysisAssist !== null) {
+    const pill = describeAnalysisAssistPill(analysisAssist)
+    if (pill !== null) {
+      backgroundTasks.push({
+        id: 'analysis-assist',
+        label: pill.label,
+        tone: pill.tone,
+        title: analysisTargetTitle !== null ? `点击还原 AI 补写解析窗口（目标：《${analysisTargetTitle}》）` : '点击还原 AI 补写解析窗口',
+        cancelLabel: '关闭 AI 补写解析',
+        onRestore: () => setAnalysisAssist((s) => (s === null ? null : restoreAnalysisAssistSession(s))),
+        onCancel: () => {
+          if (analysisAssist.taskId !== null && analysisAssist.stage === 'generating') {
+            void window.api.workbuddyAnalysisCancel(analysisAssist.taskId)
+          }
+          setAnalysisAssist(null)
+        }
+      })
+    }
   }
 
   return (
@@ -259,6 +355,14 @@ export function App() {
                   })
                 })
               }}
+              onOpenZujuanSearch={() => {
+                const title = t.state.bundle.project.meta.title || '未命名教学案'
+                setZujuanSearch((cur) => openZujuanSearchSession(cur, { tabId: t.id, targetTitle: title }))
+              }}
+              onOpenAnalysisAssist={() => {
+                const title = t.state.bundle.project.meta.title || '未命名教学案'
+                setAnalysisAssist((cur) => openAnalysisAssistSession(cur, { tabId: t.id, targetTitle: title }))
+              }}
             />
           ))}
       </div>
@@ -320,6 +424,41 @@ export function App() {
           onClose={() => setFigureBatch(null)}
         />
       )}
+      {zujuanSearch !== null && zujuanSearch.open && (
+        <ZujuanSearchDialog
+          bundle={searchTab?.state.bundle ?? ws.tabs[0]?.state.bundle ?? EMPTY_BUNDLE}
+          questionNumbers={searchQuestionNumbers}
+          presetId={searchTab?.state.bundle.project.presetId ?? 'lesson-v1'}
+          session={zujuanSearch}
+          targetMissing={searchTab === null}
+          onStartTask={(taskId, total) => setZujuanSearch((s) => (s === null ? null : startZujuanSearchTask(s, { taskId, total })))}
+          onCancelTask={() => setZujuanSearch((s) => (s === null ? null : cancelZujuanSearchTask(s)))}
+          onMinimize={() => setZujuanSearch((s) => (s === null ? null : minimizeZujuanSearchSession(s)))}
+          onApplyPatch={(patches, assets) => {
+            if (searchTab === null) return
+            dispatch({ type: 'activate', id: searchTab.id })
+            dispatch({ type: 'doc', id: searchTab.id, action: { type: 'patch-questions', patches, assets } })
+          }}
+          onClose={() => setZujuanSearch(null)}
+        />
+      )}
+      {analysisAssist !== null && analysisAssist.open && (
+        <AnalysisAssistDialog
+          bundle={analysisTab?.state.bundle ?? ws.tabs[0]?.state.bundle ?? EMPTY_BUNDLE}
+          questionNumbers={analysisQuestionNumbers}
+          session={analysisAssist}
+          targetMissing={analysisTab === null}
+          onStartTask={(taskId, total) => setAnalysisAssist((s) => (s === null ? null : startAnalysisAssistTask(s, { taskId, total })))}
+          onCancelTask={() => setAnalysisAssist((s) => (s === null ? null : cancelAnalysisAssistTask(s)))}
+          onMinimize={() => setAnalysisAssist((s) => (s === null ? null : minimizeAnalysisAssistSession(s)))}
+          onApplyPatch={(patches) => {
+            if (analysisTab === null) return
+            dispatch({ type: 'activate', id: analysisTab.id })
+            dispatch({ type: 'doc', id: analysisTab.id, action: { type: 'patch-questions', patches } })
+          }}
+          onClose={() => setAnalysisAssist(null)}
+        />
+      )}
       <div className="wb-toast-stack">
         {imageImport !== null &&
           imageImport.minimized &&
@@ -351,6 +490,32 @@ export function App() {
               onDismiss={() => setFigureBatch((s) => (s === null ? null : dismissFigureRedrawNotice(s)))}
             />
           )}
+        {zujuanSearch !== null && zujuanSearch.minimized && zujuanSearch.unseenArrival && (
+          <WorkBuddyReadyNotice
+            kind="questions"
+            arrivalKind="search"
+            summary={null}
+            redrawProgress={null}
+            searchSummary={{ foundCount: zujuanSearch.foundCount, total: zujuanSearch.total }}
+            targetTitle={searchTargetTitle}
+            actionLabel="查看并回填"
+            onOpen={() => setZujuanSearch((s) => (s === null ? null : restoreZujuanSearchSession(s)))}
+            onDismiss={() => setZujuanSearch((s) => (s === null ? null : dismissZujuanSearchArrival(s)))}
+          />
+        )}
+        {analysisAssist !== null && analysisAssist.minimized && analysisAssist.unseenArrival && (
+          <WorkBuddyReadyNotice
+            kind="questions"
+            arrivalKind="analysis"
+            summary={null}
+            redrawProgress={null}
+            analysisCount={analysisAssist.received}
+            targetTitle={analysisTargetTitle}
+            actionLabel="查看并应用"
+            onOpen={() => setAnalysisAssist((s) => (s === null ? null : restoreAnalysisAssistSession(s)))}
+            onDismiss={() => setAnalysisAssist((s) => (s === null ? null : dismissAnalysisAssistArrival(s)))}
+          />
+        )}
       </div>
     </div>
   )
@@ -377,6 +542,8 @@ function TabEditor(props: {
   onExportOpenChange: (open: boolean) => void
   onOpenImageImport: (kind: ImageImportKind) => void
   onOpenFigureBatch: (initial?: FigureBatchInitial) => void
+  onOpenZujuanSearch: () => void
+  onOpenAnalysisAssist: () => void
 }) {
   const { tab, active, workspaceDispatch, files, ...rest } = props
   const id = tab.id

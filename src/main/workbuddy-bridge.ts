@@ -10,6 +10,8 @@
 import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import type { SearchMatchStatus } from '@core/import/zujuan-search'
+import type { AnalysisQuestionPayload, SearchQuestionPayload } from '@shared/ipc'
 
 export interface BridgeImage {
   name: string
@@ -44,6 +46,36 @@ export interface RedrawResult {
   remaining: number[]
 }
 
+/** 待去组卷网检索的题目任务 */
+export interface SearchTask {
+  id: string
+  docTitle: string
+  questions: SearchQuestionPayload[]
+  /** 已汇报状态的题目 id */
+  reported: string[]
+}
+
+export interface SearchReportResult {
+  ok: boolean
+  error?: string
+  remaining: string[]
+}
+
+/** 待 AI 补写解析的题目任务 */
+export interface AnalysisTask {
+  id: string
+  docTitle: string
+  questions: AnalysisQuestionPayload[]
+  /** 已提交通过校验的题目 id */
+  received: string[]
+}
+
+export interface AnalysisSubmitResult {
+  ok: boolean
+  issues: string[]
+  remaining: string[]
+}
+
 export interface BridgeCheck {
   questionCount: number
   /** 导入知识点时：知识点的个数 */
@@ -63,6 +95,14 @@ export interface BridgeHandlers {
   redrawPending?: () => RedrawTask | null
   redrawGuide?: () => string
   redrawSubmit?: (taskId: string, figure: number, svg: string) => RedrawResult
+  /** 组卷网搜题：当前任务、搜题规则、汇报单题结果 */
+  searchPending?: () => SearchTask | null
+  searchGuide?: () => string
+  searchReport?: (taskId: string, id: string, status: SearchMatchStatus, note?: string, sourceTitle?: string) => SearchReportResult
+  /** AI 补写解析：当前任务、规范说明、提交单题解析 */
+  analysisPending?: () => AnalysisTask | null
+  analysisGuide?: () => string
+  analysisSubmit?: (taskId: string, id: string, analysis: string, answer?: string) => AnalysisSubmitResult
 }
 
 export interface BridgeInfo {
@@ -73,7 +113,7 @@ export interface BridgeInfo {
 }
 
 export const TOKEN_HEADER = 'x-teaching-plan-token'
-const MAX_BODY = 2 * 1024 * 1024
+const MAX_BODY = 4 * 1024 * 1024
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -130,6 +170,62 @@ export async function startBridge(handlers: BridgeHandlers, infoPath: string): P
             const figure = Number(body['figure'])
             const svg = typeof body['svg'] === 'string' ? body['svg'] : ''
             return send(200, handlers.redrawSubmit(task.id, figure, svg))
+          }
+          case '/search/pending': {
+            const task = handlers.searchPending?.() ?? null
+            if (task === null) return send(200, { task: null, guide: handlers.searchGuide?.() ?? '' })
+            const reportedSet = new Set(task.reported)
+            const pendingQuestions = task.questions.filter((q) => !reportedSet.has(q.id))
+            return send(200, {
+              task: {
+                id: task.id,
+                docTitle: task.docTitle,
+                questions: pendingQuestions,
+                totalCount: task.questions.length,
+                reportedCount: task.reported.length
+              },
+              guide: handlers.searchGuide?.() ?? ''
+            })
+          }
+          case '/search/report': {
+            const task = handlers.searchPending?.() ?? null
+            if (task === null || handlers.searchReport === undefined) return send(200, { ok: false, reason: 'no-task', remaining: [] })
+            const id = typeof body['id'] === 'string' ? body['id'] : ''
+            const rawStatus = body['status']
+            const validStatus =
+              rawStatus === 'exact' || rawStatus === 'similar' || rawStatus === 'composite' || rawStatus === 'not-found'
+                ? rawStatus
+                : null
+            if (validStatus === null) {
+              return send(200, { ok: false, error: 'status 必须是 exact / similar / composite / not-found 之一', remaining: [] })
+            }
+            const note = typeof body['note'] === 'string' && body['note'].trim() !== '' ? body['note'].trim() : undefined
+            const sourceTitle = typeof body['sourceTitle'] === 'string' && body['sourceTitle'].trim() !== '' ? body['sourceTitle'].trim() : undefined
+            return send(200, handlers.searchReport(task.id, id, validStatus, note, sourceTitle))
+          }
+          case '/analysis/pending': {
+            const task = handlers.analysisPending?.() ?? null
+            if (task === null) return send(200, { task: null, guide: handlers.analysisGuide?.() ?? '' })
+            const receivedSet = new Set(task.received)
+            const pendingQuestions = task.questions.filter((q) => !receivedSet.has(q.id))
+            return send(200, {
+              task: {
+                id: task.id,
+                docTitle: task.docTitle,
+                questions: pendingQuestions,
+                totalCount: task.questions.length,
+                receivedCount: task.received.length
+              },
+              guide: handlers.analysisGuide?.() ?? ''
+            })
+          }
+          case '/analysis/submit': {
+            const task = handlers.analysisPending?.() ?? null
+            if (task === null || handlers.analysisSubmit === undefined) return send(200, { ok: false, reason: 'no-task', issues: ['当前没有等待补写解析的任务'], remaining: [] })
+            const id = typeof body['id'] === 'string' ? body['id'] : ''
+            const analysis = typeof body['analysis'] === 'string' ? body['analysis'] : ''
+            const answer = typeof body['answer'] === 'string' ? body['answer'] : undefined
+            return send(200, handlers.analysisSubmit(task.id, id, analysis, answer))
           }
           default:
             return send(404, { error: '没有这个接口' })

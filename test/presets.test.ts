@@ -1,11 +1,24 @@
 import { readFileSync } from 'node:fs'
 import JSZip from 'jszip'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { buildDocument } from '@core/document/build'
 import { writeDocx } from '@core/export/docx-writer'
 import { applyHeadingStyles } from '@core/export/heading-styles'
 import { createEmptyProject, createQuestion, newId } from '@core/model/factory'
-import { getPreset, PRESETS, presetStyles, type FormatPreset } from '@core/presets'
+import {
+  extractPresetLayout,
+  getPreset,
+  hasBuiltinPresetOverride,
+  layoutFromPreset,
+  parsePreset,
+  PRESETS,
+  presetStyles,
+  resolveLineSpacing,
+  resolveQuestionFields,
+  setBuiltinPresetOverrides,
+  type FormatPreset,
+  type PresetLayoutDefaults
+} from '@core/presets'
 import type { Project } from '@core/model/types'
 
 const TEMPLATE = new Uint8Array(readFileSync('resources/templates/physics-default/template.docx'))
@@ -228,5 +241,73 @@ describe('栏目标题、题型分组从新的一页开始、题号重新开始'
     const p = createEmptyProject()
     p.blocks = [{ id: 's', type: 'section', text: '课后练习', pageBreakBefore: true, restartNumbering: true }, { id: 't', type: 'topic', text: '放缩圆', pageBreakBefore: true }]
     expect(projectSchema.parse(p).blocks).toEqual(p.blocks)
+  })
+})
+
+describe('从学案版式设置保存到预设与内置预设覆盖', () => {
+  afterEach(() => {
+    setBuiltinPresetOverrides({})
+  })
+
+  it('extractPresetLayout 与 layoutFromPreset 完整往返，并支持内置预设覆盖与恢复', () => {
+    const base = getPreset('lesson-v1')
+    const p = createEmptyProject()
+    p.layout.keepQuestionTogether = { teacher: true, student: false }
+    p.layout.keepKnowledgeTogether = { teacher: true, student: true }
+    p.layout.difficultyDisplay = 'grade'
+    p.layout.optionStops = { two: [4800], four: [2400, 4800, 7200] }
+    p.layout.lineSpacing = { heading: 1.4, body: 1.25, table: 1.5 }
+    p.layout.questionFields = { review: true, origin: true }
+    p.layout.mathUpright = false
+
+    const extracted: PresetLayoutDefaults = extractPresetLayout(p.layout, base)
+    expect(extracted).toEqual({
+      keepQuestionTogether: { teacher: true, student: false },
+      keepKnowledgeTogether: { teacher: true, student: true },
+      lineSpacing: { heading: 1.4, question: 1, knowledge: 1, body: 1.25, table: 1.5 },
+      questionFields: { review: true, important: false, origin: true },
+      difficultyDisplay: 'grade',
+      optionStops: { two: [4800], four: [2400, 4800, 7200] },
+      mathUpright: false
+    })
+
+    // 登记内置预设覆盖后，getPreset 与 layoutFromPreset 自动反映新默认版式
+    expect(hasBuiltinPresetOverride('lesson-v1')).toBe(false)
+    setBuiltinPresetOverrides({ 'lesson-v1': extracted })
+    expect(hasBuiltinPresetOverride('lesson-v1')).toBe(true)
+
+    const overridden = getPreset('lesson-v1')
+    expect(overridden.lineSpacing).toEqual({ heading: 1.4, question: 1, knowledge: 1, body: 1.25, table: 1.5 })
+    expect(overridden.questionFields).toEqual({ review: true, important: false, origin: true })
+    expect(overridden.mathUpright).toBe(false)
+
+    const freshLayout = layoutFromPreset(overridden)
+    expect(freshLayout).toEqual({
+      keepQuestionTogether: { teacher: true, student: false },
+      keepKnowledgeTogether: { teacher: true, student: true },
+      optionStops: { two: [4800], four: [2400, 4800, 7200] },
+      difficultyDisplay: 'grade',
+      mathUpright: false
+    })
+
+    // preset.json 携带这些新字段也能通过 parsePreset 校验
+    const parsed = parsePreset(overridden)
+    expect(parsed.ok).toBe(true)
+
+    // 旧版未含 lineSpacing.table 与 questionFields.origin 的内置覆盖也能正常读取，默认分别为 1 与 false
+    const legacyWithoutNewFields = {
+      ...extracted,
+      lineSpacing: { heading: 1.4, question: 1, knowledge: 1, body: 1.25 },
+      questionFields: { review: true, important: false }
+    }
+    setBuiltinPresetOverrides({ 'lesson-v1': legacyWithoutNewFields })
+    expect(hasBuiltinPresetOverride('lesson-v1')).toBe(true)
+    expect(resolveLineSpacing({}, getPreset('lesson-v1')).table).toBe(1)
+    expect(resolveQuestionFields({}, getPreset('lesson-v1')).origin).toBe(false)
+
+    // 恢复内置默认后回到原始状态
+    setBuiltinPresetOverrides({})
+    expect(hasBuiltinPresetOverride('lesson-v1')).toBe(false)
+    expect(getPreset('lesson-v1').mathUpright).toBeUndefined()
   })
 })

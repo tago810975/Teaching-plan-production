@@ -7,13 +7,14 @@
  */
 import { createEmptyBundle } from '@core/model/factory'
 import type { FigureRef, InlineRef } from '@core/document/ir'
-import type { Asset, Block, Inline, PageHeader, ProjectBundle, ProjectLayout, QuestionBlock, QuestionFigure, RichParagraph, Variant } from '@core/model/types'
+import type { Asset, Block, Inline, PageHeader, ProjectBundle, ProjectLayout, Question, QuestionBlock, QuestionFigure, RichParagraph, RichText, Variant } from '@core/model/types'
 import { moveFigure, moveImage, withFigures, type MoveFigureTarget, type TransferImageSource, type TransferImageTarget } from '@core/model/figure-lists'
 import { formatParagraphRange, type FormatOp, type InlinePos } from '@core/model/markup'
 import { setColumnWidths } from '@core/model/table'
 import { liftAllTables } from '@core/model/question-tables'
 import { moveQuestion, moveQuestionAt, moveQuestionTo, type QuestionDrop } from '@core/model/move-question'
 import { mergeQuestionsToComposite, splitComposite } from '@core/model/composite-ops'
+import { convertBlocksKind } from '@core/model/block-convert'
 import { figureFieldId, listKeyOf, replaceFigureAssets, type FigureAssetChange } from '@core/model/figure-refs'
 
 /** 选中页眉时 selectedBlockId 的取值 */
@@ -121,6 +122,8 @@ export type EditorAction =
   | { type: 'split-composite'; blockId: string }
   /** 把多道选中的题目合并为一道综合题：一步撤销 */
   | { type: 'merge-to-composite'; blockIds: string[] }
+  /** 正文段落与知识点互相转换（支持单选与多选批量）：一步撤销 */
+  | { type: 'convert-blocks'; blockIds: string[]; target: 'paragraph' | 'knowledge' }
   | { type: 'delete-block'; blockId: string }
   /** 批量删除多个内容块（含综合题中的小题）：一步撤销 */
   | { type: 'delete-blocks'; blockIds: string[] }
@@ -146,6 +149,8 @@ export type EditorAction =
   | { type: 'add-asset'; asset: Asset }
   /** 批量替换插图的图片（变清晰、换成重绘的 SVG）：一步撤销 */
   | { type: 'replace-figure-assets'; assets: Asset[]; changes: FigureAssetChange[] }
+  /** 批量回填或 AI 补写多道题目的解析 / 答案 / 来源 / 知识点（含顶层题与综合题小题）：一步撤销 */
+  | { type: 'patch-questions'; patches: QuestionPatch[]; assets?: Record<string, Asset> }
   /** 插入内容块：放在 afterBlockId 之后；为 null 时放在末尾。可选在同一步移除 removeBlockIds（同文档剪切粘贴，一步撤销） */
   | { type: 'insert-blocks'; blocks: Block[]; assets?: Record<string, Asset>; afterBlockId: string | null; removeBlockIds?: string[] }
   /**
@@ -162,12 +167,24 @@ export type EditorAction =
   | { type: 'set-table-widths'; ref: InlineRef; widths: number[] }
   | { type: 'undo'; focus?: CaretAt }
   | { type: 'redo'; focus?: CaretAt }
+  /** 切换到另一套格式预设（或保存覆盖当前预设后清除已被预设接管的行距 / 可选项覆写） */
+  | { type: 'set-preset'; presetId: string; templateId?: string; clearOverrides?: boolean }
   /** 修改页眉文字或图片；image 为 null 表示移除该图片，asset 为新图片的资源 */
   | {
       type: 'update-header'
       patch?: Partial<Pick<PageHeader, 'left' | 'phone' | 'right'>>
       image?: { slot: HeaderImageSlot; value: PageHeader[HeaderImageSlot] | null; asset?: Asset }
     }
+
+export interface QuestionPatch {
+  blockId: string
+  analysis?: RichText
+  analysisFigures?: QuestionFigure[]
+  answer?: RichText
+  answerFigures?: QuestionFigure[]
+  origin?: string
+  knowledgePoints?: string[]
+}
 
 export function initEditorState(bundle: ProjectBundle): EditorState {
   return {
@@ -415,6 +432,11 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       const next = withBlocks(state, () => res.blocks)
       return { ...next, selectedBlockId: res.compositeId, revision: next.revision + 1 }
     }
+    case 'convert-blocks': {
+      const next = withBlocks(state, (blocks) => convertBlocksKind(blocks, action.blockIds, action.target))
+      if (next === state) return state
+      return { ...next, revision: state.revision + 1 }
+    }
     case 'move-block':
       return withBlocks(state, (blocks) => {
         // 题目（含综合题中的小题）：可以移出、移进综合题
@@ -494,6 +516,54 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       const assets = { ...next.bundle.assets }
       for (const a of action.assets) assets[a.id] = a
       return { ...next, bundle: { ...next.bundle, assets } }
+    }
+    case 'patch-questions': {
+      if (action.patches.length === 0) return state
+      const byId = new Map<string, QuestionPatch>(action.patches.map((p) => [p.blockId, p]))
+      const applyQuestion = (q: Question, p: QuestionPatch): Question => ({
+        ...q,
+        ...(p.analysis !== undefined ? { analysis: p.analysis } : {}),
+        ...(p.analysisFigures !== undefined ? { analysisFigures: p.analysisFigures } : {}),
+        ...(p.answer !== undefined ? { answer: p.answer } : {}),
+        ...(p.answerFigures !== undefined ? { answerFigures: p.answerFigures } : {}),
+        ...(p.origin !== undefined ? { origin: p.origin } : {}),
+        ...(p.knowledgePoints !== undefined ? { knowledgePoints: p.knowledgePoints } : {})
+      })
+      let changed = false
+      const next = withBlocks(state, (blocks) => {
+        const mapped = blocks.map((b) => {
+          if (b.type === 'question') {
+            const p = byId.get(b.id)
+            if (p === undefined) return b
+            changed = true
+            return { ...b, question: applyQuestion(b.question, p) }
+          }
+          if (b.type === 'composite' && b.items.some((it) => byId.has(it.id))) {
+            let itemChanged = false
+            const items = b.items.map((it) => {
+              const p = byId.get(it.id)
+              if (p === undefined) return it
+              itemChanged = true
+              return { ...it, question: applyQuestion(it.question, p) }
+            })
+            if (itemChanged) {
+              changed = true
+              return { ...b, items }
+            }
+          }
+          return b
+        })
+        return changed ? mapped : blocks
+      })
+      if (!changed) return state
+      const assets = action.assets !== undefined ? { ...next.bundle.assets, ...action.assets } : next.bundle.assets
+      const firstId = action.patches[0]?.blockId
+      return {
+        ...next,
+        ...(firstId !== undefined ? { selectedBlockId: firstId } : {}),
+        revision: state.revision + 1,
+        bundle: { ...next.bundle, assets }
+      }
     }
     case 'add-asset':
       return { ...state, bundle: { ...state.bundle, assets: { ...state.bundle.assets, [action.asset.id]: action.asset } } }
@@ -598,6 +668,21 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       return { ...state, linkOptionImages: action.value }
     case 'update-layout':
       return touch(state, { ...state.bundle.project, layout: action.layout })
+    case 'set-preset': {
+      const { project } = state.bundle
+      let layout = project.layout
+      if (action.clearOverrides === true) {
+        const { lineSpacing: _ls, questionFields: _qf, ...rest } = layout
+        layout = rest
+      }
+      const next = touch(state, {
+        ...project,
+        presetId: action.presetId,
+        ...(action.templateId !== undefined ? { templateId: action.templateId } : {}),
+        layout
+      })
+      return { ...next, revision: state.revision + 1 }
+    }
     case 'set-title': {
       const { project } = state.bundle
       return touch(state, { ...project, meta: { ...project.meta, title: action.title } })

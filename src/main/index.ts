@@ -20,11 +20,20 @@ import { buildAppMenu } from './menu'
 import { isThemeId, themeInfo } from '@shared/themes'
 import { openMoanWindow } from './moan-window'
 import { readTemplateDefaults } from './template-io'
-import { currentCatalog, deleteTemplateFolder, duplicateTemplate, exportTemplate, importTemplate, loadUserTemplates, userTemplateDir } from './user-templates'
+import {
+  currentCatalog,
+  deleteTemplateFolder,
+  duplicateTemplate,
+  exportTemplate,
+  importTemplate,
+  loadUserTemplates,
+  savePresetLayout,
+  userTemplateDir
+} from './user-templates'
 import { importDocxFiles } from './import-io'
 import { existingExportFiles, exportWord } from './export-io'
 import { defaultExportDir, dialogDir, rememberDialogDir, rememberExportDir } from './dialog-dirs'
-import type { ExportRequest, PickedFile } from '@shared/ipc'
+import type { ExportRequest, PickedFile, SavePresetLayoutRequest } from '@shared/ipc'
 import type { Variant } from '@core/model/types'
 import {
   ensureProjectExtension,
@@ -385,6 +394,13 @@ function registerIpc(): void {
       return { ok: true, value: await loadUserTemplates() }
     } catch (err) {
       return { ok: false, error: `删除模板失败：${describeError(err)}` }
+    }
+  })
+  ipcMain.handle(IPC.savePresetLayout, async (_event, req: SavePresetLayoutRequest) => {
+    try {
+      return { ok: true, value: await savePresetLayout(req) }
+    } catch (err) {
+      return { ok: false, error: `保存预设失败：${describeError(err)}` }
     }
   })
 

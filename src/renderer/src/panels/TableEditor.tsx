@@ -246,7 +246,30 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
           {totalCm > cm(CONTENT_TWIP) + 0.01 ? '（超出版心，导出时按比例缩小）' : ''}
         </span>
       </div>
-      <div className="table-editor-widths" role="group" aria-label="学生版书写横线">
+      <div className="table-editor-widths" role="group" aria-label="表格行距与学生版书写横线">
+        <label title="本表格内文字的行距（倍数，1–3）；留空或点“跟随版式”则使用版式设置中的表格行距">
+          表格行距
+          <TableLineSpacingInput
+            value={state.shape.lineSpacing}
+            onCommit={(v) => {
+              const { lineSpacing: _ls, ...rest } = state.shape
+              const nextShape: TableInline = v !== undefined ? { ...rest, lineSpacing: v } : rest
+              commit({ ...state, shape: nextShape }, 'lineSpacing')
+            }}
+          />
+          倍
+        </label>
+        {state.shape.lineSpacing !== undefined && (
+          <button
+            type="button"
+            onClick={() => {
+              const { lineSpacing: _ls, ...rest } = state.shape
+              commit({ ...state, shape: rest }, 'lineSpacing')
+            }}
+          >
+            跟随版式
+          </button>
+        )}
         <label title="学生版中，这个单元格的内容换成若干行虚线，供学生书写；教师版照常显示内容。0 表示两版相同">
           当前单元格在学生版换成书写横线
           <input
@@ -351,6 +374,38 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
 const TWIP_PER_CM = 567
 const CONTENT_TWIP = contentWidthTwip(A4_PAGE)
 const cm = (twip: number): number => Math.round((twip / TWIP_PER_CM) * 100) / 100
+
+/** 表格行距输入框：留空表示跟随版式设置，支持 1–3 倍 */
+function TableLineSpacingInput({ value, onCommit }: { value: number | undefined; onCommit: (v: number | undefined) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [prevValue, setPrevValue] = useState(value)
+  if (value !== prevValue) {
+    setPrevValue(value)
+    setDraft(null)
+  }
+  return (
+    <input
+      type="number"
+      step={0.1}
+      min={1}
+      max={3}
+      placeholder="默认"
+      aria-label="表格行距（倍数）"
+      value={draft ?? (value !== undefined ? String(value) : '')}
+      onChange={(e) => {
+        const raw = e.target.value
+        setDraft(raw)
+        if (raw.trim() === '') {
+          if (value !== undefined) onCommit(undefined)
+          return
+        }
+        const n = Math.round(Number(raw) * 100) / 100
+        if (Number.isFinite(n) && n >= 1 && n <= 3 && n !== value) onCommit(n)
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  )
+}
 
 /** 列宽输入框：输入过程中允许暂时无效的数字，有效时立即生效，离开时恢复为实际值 */
 function WidthInput({ cm: value, label, onCommit }: { cm: number; label: string; onCommit: (cm: number) => void }) {

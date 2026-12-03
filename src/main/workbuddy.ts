@@ -12,9 +12,18 @@ import { copyFile, mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { FORMAT_GUIDE, importText, KNOWLEDGE_GUIDE, type TextFigure } from '@core/import/text-import'
-import { IPC, type McpClientId, type WorkBuddyStatus, type WorkBuddyTaskInput } from '@shared/ipc'
+import { ANALYSIS_GUIDE, parseAnalysisSubmission } from '@core/import/ai-analysis'
+import { ZUJUAN_SEARCH_GUIDE, type SearchMatchStatus } from '@core/import/zujuan-search'
+import {
+  IPC,
+  type AnalysisQuestionPayload,
+  type McpClientId,
+  type SearchQuestionPayload,
+  type WorkBuddyStatus,
+  type WorkBuddyTaskInput
+} from '@shared/ipc'
 import { resourcesDir } from './template-io'
-import { startBridge, type BridgeCheck, type BridgeTask, type RedrawTask } from './workbuddy-bridge'
+import { startBridge, type AnalysisTask, type BridgeCheck, type BridgeTask, type RedrawTask, type SearchTask } from './workbuddy-bridge'
 import { REDRAW_GUIDE, validateSvg } from '@core/import/svg-redraw'
 import {
   connectMcpClient,
@@ -29,6 +38,8 @@ export { SERVER_NAME }
 
 let task: (BridgeTask & { sender: number }) | null = null
 let redraw: (RedrawTask & { sender: number }) | null = null
+let searchTask: (SearchTask & { sender: number }) | null = null
+let analysisTask: (AnalysisTask & { sender: number }) | null = null
 let seq = 0
 
 const userData = (): string => app.getPath('userData')
@@ -124,6 +135,63 @@ export async function startWorkBuddy(): Promise<void> {
           notifyWindowAttention(wc, '教学案制作 · 已收到 AI 重绘插图', `已收齐 ${redraw.figures.length} 张重绘 SVG，点击回到软件对照选用。`)
         }
         return { ok: true, issues: check.issues, remaining: left }
+      },
+      searchPending: () => searchTask,
+      searchGuide: () => ZUJUAN_SEARCH_GUIDE,
+      searchReport: (taskId, id, status: SearchMatchStatus, note, sourceTitle) => {
+        const remaining = (): string[] =>
+          searchTask === null ? [] : searchTask.questions.map((q) => q.id).filter((qid) => !searchTask!.reported.includes(qid))
+        if (searchTask === null || searchTask.id !== taskId) return { ok: false, error: '搜题任务已结束或被取消', remaining: [] }
+        if (!searchTask.questions.some((q) => q.id === id)) {
+          return { ok: false, error: `没有题目 id=${id}，请使用 get_questions_to_search 返回的 id`, remaining: remaining() }
+        }
+        const wc = webContents.fromId(searchTask.sender)
+        if (wc === undefined || wc.isDestroyed()) return { ok: false, error: '教学案制作的窗口已关闭', remaining: [] }
+        wc.send(IPC.workbuddySearchResult, {
+          taskId,
+          id,
+          status,
+          ...(note !== undefined ? { note } : {}),
+          ...(sourceTitle !== undefined ? { sourceTitle } : {})
+        })
+        if (!searchTask.reported.includes(id)) searchTask.reported.push(id)
+        const left = remaining()
+        if (left.length === 0) {
+          const total = searchTask.questions.length
+          searchTask = null
+          notifyWindowAttention(wc, '教学案制作 · 组卷网搜题已完成', `全部 ${total} 道题已处理完毕，请下载试题篮 Word 回填解析。`)
+        }
+        return { ok: true, remaining: left }
+      },
+      analysisPending: () => analysisTask,
+      analysisGuide: () => ANALYSIS_GUIDE,
+      analysisSubmit: (taskId, id, analysis, answer) => {
+        const remaining = (): string[] =>
+          analysisTask === null ? [] : analysisTask.questions.map((q) => q.id).filter((qid) => !analysisTask!.received.includes(qid))
+        if (analysisTask === null || analysisTask.id !== taskId) return { ok: false, issues: ['补写解析任务已结束或被取消'], remaining: [] }
+        if (!analysisTask.questions.some((q) => q.id === id)) {
+          return { ok: false, issues: [`没有题目 id=${id}，请使用 get_questions_for_analysis 返回的 id`], remaining: remaining() }
+        }
+        const parsed = parseAnalysisSubmission(analysis, answer)
+        if (!parsed.ok) return { ok: false, issues: parsed.issues, remaining: remaining() }
+        const wc = webContents.fromId(analysisTask.sender)
+        if (wc === undefined || wc.isDestroyed()) return { ok: false, issues: ['教学案制作的窗口已关闭'], remaining: [] }
+        wc.send(IPC.workbuddyAnalysisResult, {
+          taskId,
+          id,
+          analysis: parsed.analysis,
+          ...(parsed.answer !== undefined ? { answer: parsed.answer } : {}),
+          rawAnalysis: analysis,
+          ...(answer !== undefined && answer.trim() !== '' ? { rawAnswer: answer } : {})
+        })
+        if (!analysisTask.received.includes(id)) analysisTask.received.push(id)
+        const left = remaining()
+        if (left.length === 0) {
+          const total = analysisTask.questions.length
+          analysisTask = null
+          notifyWindowAttention(wc, '教学案制作 · AI 补写解析已完成', `已收齐 ${total} 道题的解析，点击回到软件核对并应用。`)
+        }
+        return { ok: true, issues: [], remaining: left }
       }
     },
     infoPath()
@@ -165,5 +233,31 @@ export function registerWorkBuddyIpc(): void {
   })
   ipcMain.handle(IPC.workbuddyRedrawCancel, (_event, taskId: string) => {
     if (redraw !== null && redraw.id === taskId) redraw = null
+  })
+  ipcMain.handle(IPC.workbuddySearchStart, (event, input: { docTitle: string; questions: SearchQuestionPayload[] }) => {
+    searchTask = {
+      id: `search-${Date.now()}-${++seq}`,
+      docTitle: input.docTitle,
+      questions: input.questions,
+      reported: [],
+      sender: event.sender.id
+    }
+    return searchTask.id
+  })
+  ipcMain.handle(IPC.workbuddySearchCancel, (_event, taskId: string) => {
+    if (searchTask !== null && searchTask.id === taskId) searchTask = null
+  })
+  ipcMain.handle(IPC.workbuddyAnalysisStart, (event, input: { docTitle: string; questions: AnalysisQuestionPayload[] }) => {
+    analysisTask = {
+      id: `analysis-${Date.now()}-${++seq}`,
+      docTitle: input.docTitle,
+      questions: input.questions,
+      received: [],
+      sender: event.sender.id
+    }
+    return analysisTask.id
+  })
+  ipcMain.handle(IPC.workbuddyAnalysisCancel, (_event, taskId: string) => {
+    if (analysisTask !== null && analysisTask.id === taskId) analysisTask = null
   })
 }

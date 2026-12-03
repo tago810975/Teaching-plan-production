@@ -7,9 +7,11 @@ import {
 
 interface Props {
   kind: ImageImportKind
-  arrivalKind: 'recognition' | 'redraw'
+  arrivalKind: 'recognition' | 'redraw' | 'search' | 'analysis'
   summary: ImageImportSummary | null
   redrawProgress: ImageImportRedrawProgress | null
+  searchSummary?: { foundCount: number; total: number } | null
+  analysisCount?: number | null
   targetTitle: string | null
   actionLabel?: string
   onOpen: () => void
@@ -25,16 +27,29 @@ export function WorkBuddyReadyNotice({
   arrivalKind,
   summary,
   redrawProgress,
+  searchSummary,
+  analysisCount,
   targetTitle,
   actionLabel = '查看并导入',
   onOpen,
   onDismiss
 }: Props) {
-  const title = arrivalKind === 'redraw' ? '已收到 AI 重绘插图' : '已收到 AI 识别结果'
+  const title =
+    arrivalKind === 'redraw'
+      ? '已收到 AI 重绘插图'
+      : arrivalKind === 'search'
+        ? '组卷网搜题已完成'
+        : arrivalKind === 'analysis'
+          ? 'AI 补写解析已完成'
+          : '已收到 AI 识别结果'
   const detail =
     arrivalKind === 'redraw'
       ? `已收到 ${redrawProgress?.received ?? 0}/${redrawProgress?.total ?? 0} 张重绘插图，可与原图逐张对照后选用。`
-      : describeReceivedSummary(kind, summary)
+      : arrivalKind === 'search'
+        ? `已处理 ${searchSummary?.total ?? 0} 道题，其中命中 ${searchSummary?.foundCount ?? 0} 题。请在组卷网导出试题篮 Word，并回到软件一键回填解析。`
+        : arrivalKind === 'analysis'
+          ? `已收齐 ${analysisCount ?? 0} 道题的解析，点击回到软件核对并一键应用。`
+          : describeReceivedSummary(kind, summary)
 
   return (
     <div className="export-toast wb-toast" role="status" aria-live="polite">

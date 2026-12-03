@@ -4,11 +4,13 @@
  * 渲染进程不直接接触文件系统，所有磁盘操作经由这里定义的接口交给主进程。
  */
 import type { ThemeEffectsOff, ThemeId } from './themes'
-import type { Asset, Block, ProjectBundle, Variant } from '@core/model/types'
+import type { Asset, Block, ProjectBundle, RichText, Variant } from '@core/model/types'
+import type { SearchMatchStatus } from '@core/import/zujuan-search'
+export type { SearchMatchStatus }
 import type { OptionStopScheme } from '@core/model/option-stop-schemes'
 import type { ProjectSummary } from '@core/project-file/codec'
 import type { TemplateDefaults } from '@core/template/defaults'
-import type { FormatPreset } from '@core/presets'
+import type { FormatPreset, PresetLayoutDefaults } from '@core/presets'
 
 /** 墨案采集窗口的预加载脚本向主进程报告页面内记录到的请求（{ request } 或 { note }） */
 export const MOAN_CAPTURE_CHANNEL = 'moan-capture:report'
@@ -55,6 +57,12 @@ export const IPC = {
   workbuddyRedrawStart: 'workbuddy:redraw-start',
   workbuddyRedrawCancel: 'workbuddy:redraw-cancel',
   workbuddyRedrawResult: 'workbuddy:redraw-result',
+  workbuddySearchStart: 'workbuddy:search-start',
+  workbuddySearchCancel: 'workbuddy:search-cancel',
+  workbuddySearchResult: 'workbuddy:search-result',
+  workbuddyAnalysisStart: 'workbuddy:analysis-start',
+  workbuddyAnalysisCancel: 'workbuddy:analysis-cancel',
+  workbuddyAnalysisResult: 'workbuddy:analysis-result',
   setMathUpright: 'settings:set-math-upright',
   setExportPointsDefault: 'settings:set-export-points-default',
   getTheme: 'settings:get-theme',
@@ -70,6 +78,7 @@ export const IPC = {
   exportTemplate: 'templates:export',
   duplicateTemplate: 'templates:duplicate',
   deleteTemplate: 'templates:delete',
+  savePresetLayout: 'templates:save-preset-layout',
   setWindowState: 'window:set-state',
   confirmClose: 'window:confirm-close',
   askSaveChanges: 'window:ask-save-changes',
@@ -118,6 +127,45 @@ export interface WorkBuddyStatus {
   configPath: string
   /** 各个客户端的独立检测与连接状态 */
   clients: McpClientStatus[]
+}
+
+/** 交给 WorkBuddy / Antigravity 在组卷网搜题的一道题 */
+export interface SearchQuestionPayload {
+  id: string
+  label: string
+  keywords: string
+  stem: string
+  options?: string[]
+  answer?: string
+  origin?: string
+  isChoice: boolean
+  isCompositeItem?: boolean
+}
+
+export interface SearchResultEvent {
+  taskId: string
+  id: string
+  status: SearchMatchStatus
+  note?: string
+  sourceTitle?: string
+}
+
+/** 交给 WorkBuddy / Antigravity 补写解析的一道题 */
+export interface AnalysisQuestionPayload {
+  id: string
+  label: string
+  promptText: string
+  hasAnswer: boolean
+  images?: Array<{ name: string; mime: string; data: string }>
+}
+
+export interface AnalysisResultEvent {
+  taskId: string
+  id: string
+  analysis: RichText
+  answer?: RichText
+  rawAnalysis: string
+  rawAnswer?: string
 }
 
 /** 交给 WorkBuddy 识别的一批图片 */
@@ -232,6 +280,20 @@ export interface TemplateCatalog {
   problems: TemplateProblem[]
   /** 用户模板的预设（界面据此登记，见 core/presets 的 setUserPresets） */
   presets: FormatPreset[]
+  /** 内置预设的版式覆盖（从本机设置读取） */
+  builtinOverrides?: Record<string, PresetLayoutDefaults>
+}
+
+export type SavePresetLayoutRequest =
+  | { mode: 'overwrite'; targetPresetId: string; layout: PresetLayoutDefaults }
+  | { mode: 'save-as'; sourcePresetId: string; name: string; layout: PresetLayoutDefaults }
+  | { mode: 'reset-builtin'; targetPresetId: string }
+
+export interface SavePresetLayoutResult {
+  catalog: TemplateCatalog
+  savedPresetId: string
+  savedPresetName: string
+  savedTemplateId: string
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -308,6 +370,14 @@ export interface RendererApi {
   workbuddyRedrawStart(figures: Array<{ n: number; mime: string; data: string; width: number; height: number; fontSize?: number; stroke?: number; thin?: number; arrowWidth?: number; arrowHeight?: number }>): Promise<string>
   workbuddyRedrawCancel(taskId: string): Promise<void>
   onWorkbuddyRedrawResult(handler: (result: { taskId: string; figure: number; svg: string }) => void): () => void
+  /** 让 Antigravity / WorkBuddy 操作浏览器去组卷网搜题并加入试题篮 */
+  workbuddySearchStart(input: { docTitle: string; questions: SearchQuestionPayload[] }): Promise<string>
+  workbuddySearchCancel(taskId: string): Promise<void>
+  onWorkbuddySearchResult(handler: (result: SearchResultEvent) => void): () => void
+  /** 让 Antigravity / WorkBuddy 为题目补写解析 */
+  workbuddyAnalysisStart(input: { docTitle: string; questions: AnalysisQuestionPayload[] }): Promise<string>
+  workbuddyAnalysisCancel(taskId: string): Promise<void>
+  onWorkbuddyAnalysisResult(handler: (result: AnalysisResultEvent) => void): () => void
   setMathUpright(on: boolean): Promise<void>
   /** 设置：界面配色主题 */
   getTheme(): Promise<ThemeId>
@@ -341,6 +411,8 @@ export interface RendererApi {
   duplicateTemplate(presetId: string): Promise<Result<TemplateCatalog>>
   /** 删除自制模板（文件夹移到回收站） */
   deleteTemplate(presetId: string): Promise<Result<TemplateCatalog>>
+  /** 从编辑器的“版式设置”保存预设（覆盖已有预设、另存为新自制预设或恢复内置默认） */
+  savePresetLayout(req: SavePresetLayoutRequest): Promise<Result<SavePresetLayoutResult>>
   onMenuCommand(handler: (command: MenuCommand) => void): () => void
   onSaveBeforeClose(handler: () => void): () => void
   onOpenFileRequest(handler: (filePath: string) => void): () => void

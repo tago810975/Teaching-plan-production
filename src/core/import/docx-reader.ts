@@ -23,16 +23,31 @@ export interface DocxImage {
   description?: string
 }
 
+export interface ListFormat {
+  numFmt: string
+  lvlText: string
+  ilvl: number
+}
+
+export interface ReadComment {
+  id: string
+  paragraphs: ReadParagraph[]
+}
+
 export interface ReadParagraph {
   /** 段落样式名（如“物理排版 题目”），无样式时为 undefined */
   styleName?: string
   /** 段落是否带有 Word 自动编号 */
   numbered: boolean
+  /** Word 自动编号格式（从 word/numbering.xml 读取） */
+  listFormat?: ListFormat
   inlines: Inline[]
   /** 四周环绕或浮于文字上方的图片 */
   floating: DocxImage[]
   /** 段落格式（首行缩进、对齐），已合并段落样式中的设置 */
   format?: ParagraphFormat
+  /** 锚定在本段或本表格中的 Word 批注 */
+  comments?: ReadComment[]
 }
 
 export interface ReadResult {
@@ -67,9 +82,13 @@ class Reader {
   paragraphs: ReadParagraph[] = []
   assets: Record<string, Asset> = {}
   private rels = new Map<string, string>()
+  private commentRels = new Map<string, string>()
+  private commentsById = new Map<string, ReadParagraph[]>()
+  private referencedComments = new Set<string>()
   private styles = new Map<string, string>()
   /** 样式的段落格式与所继承的样式，用于计算段落实际的首行缩进与对齐 */
-  private styleFormats = new Map<string, { format: ParagraphFormat; basedOn?: string }>()
+  private styleFormats = new Map<string, { format: ParagraphFormat; numPr?: { numId?: string; ilvl?: number }; basedOn?: string }>()
+  private numFormats = new Map<string, Map<number, { numFmt: string; lvlText: string }>>()
   private assetByTarget = new Map<string, Asset>()
   private counts = {
     vectorImages: 0,
@@ -80,6 +99,7 @@ class Reader {
     eqFailed: 0,
     textBoxes: 0,
     tables: 0,
+    comments: 0,
     missingImages: 0
   }
   /**
@@ -106,9 +126,77 @@ class Reader {
         const name = attr(child(style, W, 'name'), W, 'val')
         if (id !== undefined && name !== undefined) this.styles.set(id, name)
         if (id !== undefined && style.getAttributeNS(W, 'type') !== 'character') {
+          const pPr = child(style, W, 'pPr')
           const basedOn = attr(child(style, W, 'basedOn'), W, 'val')
-          this.styleFormats.set(id, { format: paragraphFormat(child(style, W, 'pPr')), ...(basedOn !== undefined ? { basedOn } : {}) })
+          const np = pPr !== undefined ? child(pPr, W, 'numPr') : undefined
+          const numId = np !== undefined ? attr(child(np, W, 'numId'), W, 'val') : undefined
+          const ilvlRaw = np !== undefined ? attr(child(np, W, 'ilvl'), W, 'val') : undefined
+          const numPr = np !== undefined ? { ...(numId !== undefined ? { numId } : {}), ...(ilvlRaw !== undefined ? { ilvl: Number(ilvlRaw) } : {}) } : undefined
+          this.styleFormats.set(id, { format: paragraphFormat(pPr), ...(numPr !== undefined ? { numPr } : {}), ...(basedOn !== undefined ? { basedOn } : {}) })
         }
+      }
+    }
+    const numXml = await this.zip.file('word/numbering.xml')?.async('string')
+    if (numXml !== undefined) {
+      const numDoc = parseXml(numXml).documentElement as Element
+      const abstracts = new Map<string, Map<number, { numFmt: string; lvlText: string }>>()
+      for (const abs of children(numDoc, W, 'abstractNum')) {
+        const absId = attr(abs, W, 'abstractNumId')
+        if (absId === undefined) continue
+        const levels = new Map<number, { numFmt: string; lvlText: string }>()
+        for (const lvl of children(abs, W, 'lvl')) {
+          const ilvl = Number(attr(lvl, W, 'ilvl') ?? 0)
+          const numFmt = attr(child(lvl, W, 'numFmt'), W, 'val') ?? ''
+          const lvlText = attr(child(lvl, W, 'lvlText'), W, 'val') ?? ''
+          levels.set(ilvl, { numFmt, lvlText })
+        }
+        abstracts.set(absId, levels)
+      }
+      for (const num of children(numDoc, W, 'num')) {
+        const numId = attr(num, W, 'numId')
+        if (numId === undefined) continue
+        const absId = attr(child(num, W, 'abstractNumId'), W, 'val')
+        const base = absId !== undefined ? abstracts.get(absId) : undefined
+        const levels = new Map<number, { numFmt: string; lvlText: string }>(base)
+        for (const ov of children(num, W, 'lvlOverride')) {
+          const lvl = child(ov, W, 'lvl')
+          if (lvl === undefined) continue
+          const ilvl = Number(attr(ov, W, 'ilvl') ?? attr(lvl, W, 'ilvl') ?? 0)
+          const numFmt = attr(child(lvl, W, 'numFmt'), W, 'val') ?? ''
+          const lvlText = attr(child(lvl, W, 'lvlText'), W, 'val') ?? ''
+          levels.set(ilvl, { numFmt, lvlText })
+        }
+        this.numFormats.set(numId, levels)
+      }
+    }
+    const commentRelsXml = await this.zip.file('word/_rels/comments.xml.rels')?.async('string')
+    if (commentRelsXml !== undefined) {
+      for (const rel of descendants(parseXml(commentRelsXml).documentElement as Element, NS.rel, 'Relationship')) {
+        const id = rel.getAttribute('Id')
+        const target = rel.getAttribute('Target')
+        if (id !== null && target !== null) this.commentRels.set(id, target)
+      }
+    }
+    const commentsXml = await this.zip.file('word/comments.xml')?.async('string')
+    if (commentsXml !== undefined) {
+      const commentsDoc = parseXml(commentsXml).documentElement as Element
+      const savedRels = this.rels
+      const savedParagraphs = this.paragraphs
+      const savedFields = this.fields
+      try {
+        this.rels = this.commentRels
+        for (const comment of children(commentsDoc, W, 'comment')) {
+          const id = attr(comment, W, 'id')
+          if (id === undefined) continue
+          this.paragraphs = []
+          this.fields = []
+          await this.readContainer(comment)
+          this.commentsById.set(id, this.paragraphs)
+        }
+      } finally {
+        this.rels = savedRels
+        this.paragraphs = savedParagraphs
+        this.fields = savedFields
       }
     }
   }
@@ -119,6 +207,16 @@ class Reader {
     const entry = this.styleFormats.get(styleId)
     if (entry === undefined) return {}
     return { ...this.styleFormat(entry.basedOn, depth + 1), ...entry.format }
+  }
+
+  /** 样式（含继承）中的自动编号定义 */
+  private styleNum(styleId: string | undefined, depth = 0): { numId?: string; ilvl?: number } | undefined {
+    if (styleId === undefined || depth > 10) return undefined
+    const entry = this.styleFormats.get(styleId)
+    if (entry === undefined) return undefined
+    const parent = this.styleNum(entry.basedOn, depth + 1)
+    if (parent === undefined && entry.numPr === undefined) return undefined
+    return { ...parent, ...entry.numPr }
   }
 
   warningList(): string[] {
@@ -137,6 +235,7 @@ class Reader {
     if (c.eqFailed > 0) out.push(`${c.eqFailed} 个 EQ 域公式无法识别，已保留其中的文字，请检查。`)
     if (c.textBoxes > 0) out.push(`${c.textBoxes} 个文本框中的文字已拆成普通段落，请检查位置是否合适。`)
     if (c.tables > 0) out.push(`导入了 ${c.tables} 个表格，请核对合并单元格与列宽。`)
+    if (c.comments > 0) out.push(`从文档批注中读取了 ${c.comments} 条注释（题目的批注已自动拆分至“答案 / 解析 / 来源”，知识点批注保留为仅教师版灰底段落）。`)
     if (c.missingImages > 0) out.push(`${c.missingImages} 张图片在文档中找不到对应文件，已跳过。`)
     return out
   }
@@ -148,8 +247,9 @@ class Reader {
       if (el.localName === 'p') await this.readParagraph(el)
       else if (el.localName === 'tbl') {
         this.counts.tables += 1
-        // 表格独占一段
-        this.paragraphs.push({ numbered: false, inlines: [await this.readTable(el)], floating: [] })
+        // 表格独占一段（单元格内附带的批注一并挂到表格段落上）
+        const { table, comments } = await this.readTable(el)
+        this.paragraphs.push({ numbered: false, inlines: [table], floating: [], ...(comments.length > 0 ? { comments } : {}) })
       } else if (el.localName === 'sdt') {
         const content = child(el, W, 'sdtContent')
         if (content !== undefined) await this.readContainer(content)
@@ -161,10 +261,12 @@ class Reader {
    * 读取表格：横向合并（gridSpan）记为 colSpan；纵向合并（vMerge）的续行单元格不单独记录，
    * 而是加到上方起始单元格的 rowSpan 上。单元格内容按段落读取（公式、图片、格式都保留，表格可嵌套）。
    */
-  private async readTable(tbl: Element): Promise<TableInline> {
+  private async readTable(tbl: Element): Promise<{ table: TableInline; comments: ReadComment[] }> {
     const grid = child(tbl, W, 'tblGrid')
     const colWidthsTwip = grid !== undefined ? children(grid, W, 'gridCol').map((g) => Number(attr(g, W, 'w') ?? 0)) : []
     const rows: TableRow[] = []
+    const tableComments: ReadComment[] = []
+    const seenComments = new Set<string>()
     // 每一列上正在向下合并的单元格
     const merging = new Map<number, TableCell>()
     for (const tr of children(tbl, W, 'tr')) {
@@ -185,8 +287,15 @@ class Reader {
           }
         }
         const fill = tcPr !== undefined ? attr(child(tcPr, W, 'shd'), W, 'fill') : undefined
+        const readCell = await this.readCell(tc)
+        for (const cm of readCell.comments) {
+          if (!seenComments.has(cm.id)) {
+            seenComments.add(cm.id)
+            tableComments.push(cm)
+          }
+        }
         const cell: TableCell = {
-          content: await this.readCell(tc),
+          content: readCell.content,
           ...(span > 1 ? { colSpan: span } : {}),
           ...(fill !== undefined && /^[0-9A-Fa-f]{6}$/.test(fill) && fill.toUpperCase() !== 'FFFFFF' ? { shading: fill.toUpperCase() } : {})
         }
@@ -199,18 +308,26 @@ class Reader {
     }
     const cols = layoutTable(rows).cols
     const widthsOk = colWidthsTwip.length === cols && colWidthsTwip.every((w) => w > 0)
-    return { type: 'table', rows, ...(widthsOk ? { colWidthsTwip } : {}) }
+    return { table: { type: 'table', rows, ...(widthsOk ? { colWidthsTwip } : {}) }, comments: tableComments }
   }
 
-  /** 单元格中的段落 → 富文本（只保留对齐；浮动图片改为行内图片） */
-  private async readCell(tc: Element): Promise<RichText> {
+  /** 单元格中的段落 → 富文本（只保留对齐；浮动图片改为行内图片），并收集单元格内的批注 */
+  private async readCell(tc: Element): Promise<{ content: RichText; comments: ReadComment[] }> {
     const saved = this.paragraphs
     this.paragraphs = []
     await this.readContainer(tc)
     const read = this.paragraphs
     this.paragraphs = saved
     const out: RichText = []
+    const comments: ReadComment[] = []
+    const seen = new Set<string>()
     for (const p of read) {
+      for (const cm of p.comments ?? []) {
+        if (!seen.has(cm.id)) {
+          seen.add(cm.id)
+          comments.push(cm)
+        }
+      }
       const inlines: Inline[] = [...p.inlines, ...p.floating.map((f): Inline => ({ type: 'image', assetId: f.assetId, widthEmu: f.widthEmu, heightEmu: f.heightEmu }))]
       // 去掉首尾空白
       const first = inlines[0]
@@ -223,7 +340,7 @@ class Reader {
     }
     // 去掉末尾的空段落，至少留一段
     while (out.length > 1 && out[out.length - 1]!.inlines.length === 0) out.pop()
-    return out.length > 0 ? out : [{ inlines: [] }]
+    return { content: out.length > 0 ? out : [{ inlines: [] }], comments }
   }
 
   private async readParagraph(p: Element): Promise<void> {
@@ -231,9 +348,17 @@ class Reader {
     const styleId = attr(pPr && child(pPr, W, 'pStyle'), W, 'val')
     const format = { ...this.styleFormat(styleId), ...paragraphFormat(pPr) }
     if (format.firstLineChars === 0) delete format.firstLineChars
+    const directNumPr = pPr !== undefined ? child(pPr, W, 'numPr') : undefined
+    const inheritedNum = this.styleNum(styleId)
+    const numId = (directNumPr !== undefined ? attr(child(directNumPr, W, 'numId'), W, 'val') : undefined) ?? inheritedNum?.numId
+    const ilvlRaw = directNumPr !== undefined ? attr(child(directNumPr, W, 'ilvl'), W, 'val') : undefined
+    const ilvl = ilvlRaw !== undefined ? Number(ilvlRaw) : (inheritedNum?.ilvl ?? 0)
+    const numbered = numId !== undefined && numId !== '0'
+    const fmt = numbered ? this.numFormats.get(numId)?.get(ilvl) : undefined
     const para: ReadParagraph = {
       ...(styleId !== undefined ? { styleName: this.styles.get(styleId) ?? styleId } : {}),
-      numbered: pPr !== undefined && child(pPr, W, 'numPr') !== undefined,
+      numbered,
+      ...(fmt !== undefined ? { listFormat: { ...fmt, ilvl } } : {}),
       inlines: [],
       floating: [],
       ...(Object.keys(format).length > 0 ? { format } : {})
@@ -290,6 +415,18 @@ class Reader {
       if (node.namespaceURI === W && name === 'instrText') {
         const top = this.fields[this.fields.length - 1]
         if (top?.phase === 'instr') top.instr += node.textContent ?? ''
+        continue
+      }
+      if (node.namespaceURI === W && name === 'commentReference') {
+        const id = attr(node, W, 'id')
+        const paragraphs = id !== undefined ? this.commentsById.get(id) : undefined
+        if (id !== undefined && paragraphs !== undefined && !(para.comments ?? []).some((c) => c.id === id)) {
+          ;(para.comments ??= []).push({ id, paragraphs })
+          if (!this.referencedComments.has(id)) {
+            this.referencedComments.add(id)
+            this.counts.comments += 1
+          }
+        }
         continue
       }
       // 域代码部分、以及已转为公式的 EQ 域结果，不读取其中的内容

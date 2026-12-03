@@ -219,10 +219,11 @@ class ExportContext {
     const bodyStyle = this.styleIds.get(STYLE_SPECS.body.wordStyleName)
     // 书写横线：固定行高的空段落，下方虚线（相邻的几行边框相同，Word 会合成一组，所以同时写 between）
     const ruleBorder = (name: string): string => `<w:${name} w:val="dotted" w:sz="6" w:space="1" w:color="${RULE_LINE_COLOR}"/>`
+    const cellSpacing = t.lineAuto !== undefined ? `<w:spacing w:before="0" w:after="0" w:line="${t.lineAuto}" w:lineRule="auto"/>` : '<w:spacing w:before="0" w:after="0"/>'
     const cellPara = (cp: DocCellParagraph | undefined): string =>
       cp?.ruleLine === true
         ? `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}<w:pBdr>${ruleBorder('bottom')}${ruleBorder('between')}</w:pBdr><w:spacing w:before="0" w:after="0" w:line="${RULE_LINE_TWIP}" w:lineRule="exact"/><w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/></w:pPr></w:p>`
-        : `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}<w:spacing w:before="0" w:after="0"/><w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/>${cp?.align !== undefined ? `<w:jc w:val="${cp.align}"/>` : ''}</w:pPr>${(cp?.runs ?? []).map((r) => this.run(r, cp?.font)).join('')}</w:p>`
+        : `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}${cellSpacing}<w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/>${cp?.align !== undefined ? `<w:jc w:val="${cp.align}"/>` : ''}</w:pPr>${(cp?.runs ?? []).map((r) => this.run(r, cp?.font)).join('')}</w:p>`
     const alignXml = floating ? '' : indentLeft > 0 ? `<w:jc w:val="left"/><w:tblInd w:w="${indentLeft}" w:type="dxa"/>` : '<w:jc w:val="center"/>'
     // 浮动表格：贴栏右边，与其后段落的顶端对齐，左侧与文字留 9 磅（与右侧图相同）
     const floatXml = floating

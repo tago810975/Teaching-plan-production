@@ -11,7 +11,7 @@ import type { Inline, Project, RichParagraph, TableInline } from './types'
 const fontFamily = z.enum(['song', 'hei', 'kai', 'fang'])
 
 const twip = z.number().min(0).max(20000)
-const optionStops = z.object({ two: z.tuple([twip]), four: z.tuple([twip, twip, twip]) })
+export const optionStops = z.object({ two: z.tuple([twip]), four: z.tuple([twip, twip, twip]) })
 
 const textMarks = z.object({
   font: fontFamily.optional(),
@@ -67,6 +67,9 @@ const richParagraph: z.ZodType<RichParagraph> = z.object({
 })
 const richText = z.array(richParagraph)
 
+/** 行距倍数：单倍 1，最大 3 */
+const spacingFactor = z.number().min(1).max(3)
+
 const tableInline: z.ZodType<TableInline> = z.object({
   type: z.literal('table'),
   rows: z.array(
@@ -91,23 +94,24 @@ const tableInline: z.ZodType<TableInline> = z.object({
     .regex(/^[0-9A-Fa-f]{6}$/)
     .optional(),
   valign: z.literal('top').optional(),
-  headerRow: z.boolean().optional()
+  headerRow: z.boolean().optional(),
+  lineSpacing: spacingFactor.optional()
 })
 
 
-/** 行距倍数：单倍 1，最大 3 */
-const spacingFactor = z.number().min(1).max(3)
-/** 题目可选项（审题、重点题）是否使用；工程与格式预设中都可只写其中几项 */
+/** 题目可选项（审题、重点题、来源）是否使用；工程与格式预设中都可只写其中几项 */
 export const questionFields = z.object({
   review: z.boolean().optional(),
-  important: z.boolean().optional()
+  important: z.boolean().optional(),
+  origin: z.boolean().optional()
 })
 
 export const lineSpacing = z.object({
   heading: spacingFactor.optional(),
   question: spacingFactor.optional(),
   knowledge: spacingFactor.optional(),
-  body: spacingFactor.optional()
+  body: spacingFactor.optional(),
+  table: spacingFactor.optional()
 })
 
 const variant = z.enum(['teacher', 'student'])
@@ -151,6 +155,7 @@ const question = z.object({
   knowledgePoints: z.array(z.string()),
   keyPoint: z.string().optional(),
   difficultPoint: z.string().optional(),
+  origin: z.string().optional(),
   analysis: richText,
   review: richText.optional(),
   answerFigures: z.array(figure).optional(),
@@ -229,6 +234,7 @@ const block = z.discriminatedUnion('type', [
     knowledgePoints: z.array(z.string()).optional(),
     keyPoint: z.string().optional(),
     difficultPoint: z.string().optional(),
+    origin: z.string().optional(),
     review: richText.optional(),
     important: z.boolean().optional(),
     analysis: richText,

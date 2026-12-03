@@ -13,10 +13,21 @@
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import JSZip from 'jszip'
-import { allPresets, getPreset, isBuiltinPreset, parsePreset, PRESETS, setUserPresets, type FormatPreset } from '@core/presets'
+import {
+  allPresets,
+  getPreset,
+  isBuiltinPreset,
+  parsePreset,
+  PRESETS,
+  presetLayoutDefaultsSchema,
+  setBuiltinPresetOverrides,
+  setUserPresets,
+  type FormatPreset,
+  type PresetLayoutDefaults
+} from '@core/presets'
 import { checkWordTemplate } from '@core/template/check'
-import type { TemplateCatalog, TemplateProblem } from '@shared/ipc'
-import { getLibraryDir } from './library'
+import type { SavePresetLayoutRequest, SavePresetLayoutResult, TemplateCatalog, TemplateProblem } from '@shared/ipc'
+import { clearBuiltinPresetOverride, getBuiltinPresetOverrides, getLibraryDir, setBuiltinPresetOverride } from './library'
 import { builtinTemplateDir, setUserPresetDirs, setUserTemplateDirs, templateDir } from './template-io'
 
 export const USER_TEMPLATE_FOLDER = '模板'
@@ -84,15 +95,18 @@ export async function loadUserTemplates(): Promise<TemplateCatalog> {
       user.splice(user.indexOf(info), 1)
     }
   }
+  const builtinOverrides = await getBuiltinPresetOverrides()
   setUserTemplateDirs(dirs)
   setUserPresetDirs(presetDirs)
   setUserPresets(presets)
+  setBuiltinPresetOverrides(builtinOverrides)
   catalog = {
     dir,
     builtin: PRESETS.map((p) => ({ id: p.id, name: p.name, description: p.description })),
     user,
     problems,
-    presets
+    presets,
+    ...(Object.keys(builtinOverrides).length > 0 ? { builtinOverrides } : {})
   }
   return catalog
 }
@@ -173,6 +187,98 @@ export async function duplicateTemplate(presetId: string): Promise<string> {
   const dir = join(await userTemplatesDir(), id)
   await writeFiles(dir, files)
   return dir
+}
+
+function applyLayoutToJson(raw: Record<string, unknown>, layout: PresetLayoutDefaults): Record<string, unknown> {
+  const { mathUpright: _oldMath, ...rest } = raw
+  return {
+    ...rest,
+    keepQuestionTogether: { ...layout.keepQuestionTogether },
+    keepKnowledgeTogether: { ...layout.keepKnowledgeTogether },
+    lineSpacing: { ...layout.lineSpacing },
+    questionFields: { ...layout.questionFields },
+    difficultyDisplay: layout.difficultyDisplay,
+    optionStops: { two: [layout.optionStops.two[0]], four: [...layout.optionStops.four] },
+    ...(layout.mathUpright !== undefined ? { mathUpright: layout.mathUpright } : {})
+  }
+}
+
+/** 从编辑器的“版式设置”保存预设：覆盖当前/指定预设、另存为新自制预设，或恢复内置预设默认 */
+export async function savePresetLayout(req: SavePresetLayoutRequest): Promise<SavePresetLayoutResult> {
+  if (req.mode === 'reset-builtin') {
+    if (!isBuiltinPreset(req.targetPresetId)) throw new Error(`“${req.targetPresetId}”不是内置预设`)
+    await clearBuiltinPresetOverride(req.targetPresetId)
+    const nextCatalog = await loadUserTemplates()
+    const saved = getPreset(req.targetPresetId)
+    return {
+      catalog: nextCatalog,
+      savedPresetId: saved.id,
+      savedPresetName: saved.name,
+      savedTemplateId: saved.templateId
+    }
+  }
+
+  const parsedLayout = presetLayoutDefaultsSchema.safeParse(req.layout)
+  if (!parsedLayout.success) throw new Error('版式设置数据无效，无法保存预设')
+
+  if (req.mode === 'overwrite') {
+    if (isBuiltinPreset(req.targetPresetId)) {
+      await setBuiltinPresetOverride(req.targetPresetId, parsedLayout.data)
+      const nextCatalog = await loadUserTemplates()
+      const saved = getPreset(req.targetPresetId)
+      return {
+        catalog: nextCatalog,
+        savedPresetId: saved.id,
+        savedPresetName: saved.name,
+        savedTemplateId: saved.templateId
+      }
+    }
+    const user = catalog.user.find((u) => u.id === req.targetPresetId)
+    if (user === undefined) throw new Error('找不到要覆盖的格式预设，可能已被删除')
+    const jsonPath = join(user.dir, 'preset.json')
+    const raw = JSON.parse(await readFile(jsonPath, 'utf8')) as Record<string, unknown>
+    const next = applyLayoutToJson(raw, parsedLayout.data)
+    const checked = parsePreset(next)
+    if (!checked.ok) throw new Error(checked.error)
+    await writeFile(jsonPath, JSON.stringify(next, null, 2) + '\n')
+    const nextCatalog = await loadUserTemplates()
+    const saved = getPreset(req.targetPresetId)
+    return {
+      catalog: nextCatalog,
+      savedPresetId: saved.id,
+      savedPresetName: saved.name,
+      savedTemplateId: saved.templateId
+    }
+  }
+
+  // mode === 'save-as'
+  const name = req.name.trim()
+  if (name === '') throw new Error('请输入新预设名称')
+  if (name.length > 30) throw new Error('预设名称请不超过 30 个字')
+  const source = getPreset(req.sourcePresetId)
+  const root = await userTemplatesDir()
+  const taken = new Set(allPresets().map((p) => p.id))
+  const baseId = `${source.id}-custom`
+  let id = baseId
+  for (let n = 2; taken.has(id) || (await exists(join(root, id))); n++) id = `${baseId}-${n}`
+
+  const files = await templateFiles(source.id)
+  const raw = JSON.parse(String(files.get('preset.json'))) as Record<string, unknown>
+  const next = applyLayoutToJson({ ...raw, id, name }, parsedLayout.data)
+  const checked = parsePreset(next)
+  if (!checked.ok) throw new Error(checked.error)
+  files.set('preset.json', JSON.stringify(next, null, 2) + '\n')
+  if (!files.has('README.md')) files.set('README.md', readmeFor(checked.preset))
+  await writeFiles(join(root, id), files)
+
+  const nextCatalog = await loadUserTemplates()
+  const saved = getPreset(id)
+  return {
+    catalog: nextCatalog,
+    savedPresetId: saved.id,
+    savedPresetName: saved.name,
+    savedTemplateId: saved.templateId
+  }
 }
 
 /** 从 zip 导入：preset.json 可在 zip 根目录或唯一的一层文件夹中；装到“模板\<id>” */

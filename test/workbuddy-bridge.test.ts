@@ -5,7 +5,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { FORMAT_GUIDE, importText } from '@core/import/text-import'
-import { startBridge, TOKEN_HEADER, type BridgeTask, type RedrawTask } from '../src/main/workbuddy-bridge'
+import { ANALYSIS_GUIDE, parseAnalysisSubmission } from '@core/import/ai-analysis'
+import { ZUJUAN_SEARCH_GUIDE } from '@core/import/zujuan-search'
+import {
+  startBridge,
+  TOKEN_HEADER,
+  type AnalysisTask,
+  type BridgeTask,
+  type RedrawTask,
+  type SearchTask
+} from '../src/main/workbuddy-bridge'
 import { REDRAW_GUIDE, validateSvg } from '@core/import/svg-redraw'
 
 const SCRIPT = 'resources/mcp/teaching-plan-mcp.cjs'
@@ -42,6 +51,10 @@ describe('与 WorkBuddy 的连接：MCP 脚本 + 本机服务（模拟 WorkBuddy
   const submitted: Array<{ taskId: string; text: string; questionCount?: number }> = []
   let redraw: RedrawTask | null = null
   const svgs: Array<{ figure: number; svg: string }> = []
+  let search: SearchTask | null = null
+  const searchReported: Array<{ id: string; status: string; note?: string }> = []
+  let analysis: AnalysisTask | null = null
+  const analysisSubmitted: Array<{ id: string; analysis: string }> = []
   let bridge: Awaited<ReturnType<typeof startBridge>>
 
   beforeAll(async () => {
@@ -68,6 +81,30 @@ describe('与 WorkBuddy 的连接：MCP 脚本 + 本机服务（模拟 WorkBuddy
           svgs.push({ figure, svg: c.svg! })
           redraw.received.push(figure)
           return { ok: true, issues: c.issues, remaining: remaining() }
+        },
+        searchPending: () => search,
+        searchGuide: () => ZUJUAN_SEARCH_GUIDE,
+        searchReport: (_taskId, id, status, note) => {
+          const remaining = () => (search === null ? [] : search.questions.map((q) => q.id).filter((x) => !search!.reported.includes(x)))
+          if (search === null || !search.questions.some((q) => q.id === id)) {
+            return { ok: false, error: `没有题目 id=${id}`, remaining: remaining() }
+          }
+          searchReported.push({ id, status, ...(note !== undefined ? { note } : {}) })
+          search.reported.push(id)
+          return { ok: true, remaining: remaining() }
+        },
+        analysisPending: () => analysis,
+        analysisGuide: () => ANALYSIS_GUIDE,
+        analysisSubmit: (_taskId, id, text, answer) => {
+          const remaining = () => (analysis === null ? [] : analysis.questions.map((q) => q.id).filter((x) => !analysis!.received.includes(x)))
+          if (analysis === null || !analysis.questions.some((q) => q.id === id)) {
+            return { ok: false, issues: [`没有题目 id=${id}`], remaining: remaining() }
+          }
+          const parsed = parseAnalysisSubmission(text, answer)
+          if (!parsed.ok) return { ok: false, issues: parsed.issues, remaining: remaining() }
+          analysisSubmitted.push({ id, analysis: text })
+          analysis.received.push(id)
+          return { ok: true, issues: [], remaining: remaining() }
         }
       },
       infoPath
@@ -81,7 +118,17 @@ describe('与 WorkBuddy 的连接：MCP 脚本 + 本机服务（模拟 WorkBuddy
   it('初始化与工具列表', async () => {
     const [init, list] = await mcp(infoPath, [{ method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }, { method: 'tools/list' }])
     expect((init!['result'] as { serverInfo: { name: string } }).serverInfo.name).toBe('teaching-plan')
-    expect((list!['result'] as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(['get_pending_images', 'check_questions', 'get_figures_to_redraw', 'submit_svg', 'submit_questions'])
+    expect((list!['result'] as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual([
+      'get_pending_images',
+      'check_questions',
+      'get_figures_to_redraw',
+      'submit_svg',
+      'submit_questions',
+      'get_questions_to_search',
+      'report_search_result',
+      'get_questions_for_analysis',
+      'submit_question_analysis'
+    ])
   })
 
   it('没有待识别的图片时，提示老师先在软件中交出图片', async () => {
@@ -157,5 +204,68 @@ describe('与 WorkBuddy 的连接：MCP 脚本 + 本机服务（模拟 WorkBuddy
     expect(toolText(ok1!)).toBe('图1 已收到。还差：图2。')
     expect(toolText(ok2!)).toBe('图2 已收到。全部插图都已交齐。')
     expect(svgs.map((x) => x.figure)).toEqual([1, 2])
+  })
+
+  it('组卷网搜题：取待搜题目与规则 → 回报 exact/similar/composite/not-found → 全数完毕', async () => {
+    search = null
+    const [none] = await mcp(infoPath, [callTool('get_questions_to_search')])
+    expect(toolText(none!)).toContain('没有等待去组卷网搜题的任务')
+
+    search = {
+      id: 's1',
+      docTitle: '电磁感应专题',
+      questions: [
+        { id: 'qb1', label: '第 1 题', keywords: '导体棒切割磁感线', stem: '如图所示，导体棒切割磁感线...', options: ['A. a', 'B. b'], isChoice: true },
+        { id: 'qb2', label: '第 2 题', keywords: '感生电动势变化率', stem: '材料中第2小题...', isChoice: false, isCompositeItem: true }
+      ],
+      reported: []
+    }
+    const [got, badId, r1, r2] = await mcp(infoPath, [
+      callTool('get_questions_to_search'),
+      callTool('report_search_result', { id: 'missing', status: 'exact' }),
+      callTool('report_search_result', { id: 'qb1', status: 'similar', note: 'C 选项数值略异' }),
+      callTool('report_search_result', { id: 'qb2', status: 'composite', note: '材料第2小题' })
+    ])
+    expect(toolText(got!)).toContain('选项（A/B/C/D）的排列顺序不同时，仍当作原题')
+    expect(toolText(got!)).toContain('导体棒切割磁感线')
+    expect(toolText(badId!)).toContain('上报失败')
+    expect(toolText(r1!)).toContain('还剩 1 题')
+    expect(toolText(r2!)).toContain('全部题目均已处理完毕')
+    expect(searchReported).toEqual([
+      { id: 'qb1', status: 'similar', note: 'C 选项数值略异' },
+      { id: 'qb2', status: 'composite', note: '材料第2小题' }
+    ])
+  })
+
+  it('AI 补写解析：取题与多模态附图 → 错误公式退回 → 修正重交后通过', async () => {
+    analysis = null
+    const [none] = await mcp(infoPath, [callTool('get_questions_for_analysis')])
+    expect(toolText(none!)).toContain('没有等待补写解析的题目')
+
+    analysis = {
+      id: 'a1',
+      docTitle: '电磁感应专题',
+      questions: [
+        {
+          id: 'aq1',
+          label: '第 1 题',
+          promptText: '【题号】第 1 题\n【题干】求电动势 $E$\n【已有标准答案】$BLv$',
+          hasAnswer: true,
+          images: [{ name: '图1', mime: 'image/png', data: PNG }]
+        }
+      ],
+      received: []
+    }
+    const [got, badLatex, ok] = await mcp(infoPath, [
+      callTool('get_questions_for_analysis'),
+      callTool('submit_question_analysis', { id: 'aq1', analysis: '【解析】由 $\\badlatexmacro{x}$ 可得。' }),
+      callTool('submit_question_analysis', { id: 'aq1', analysis: '【解析】由法拉第电磁感应定律得 $E = BLv$。' })
+    ])
+    const content = (got!['result'] as { content: Array<{ type: string; text?: string; data?: string }> }).content
+    expect(content[0]!.text).toContain('严禁篡改或推翻原题已给出的标准答案')
+    expect(content.filter((c) => c.type === 'image').map((c) => c.data)).toEqual([PNG])
+    expect(toolText(badLatex!)).toContain('未通过检查')
+    expect(toolText(ok!)).toContain('全部题目已收齐')
+    expect(analysisSubmitted).toHaveLength(1)
   })
 })

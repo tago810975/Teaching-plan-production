@@ -7,7 +7,7 @@ import 'temml/dist/Temml-Local.css'
 import './styles/app.css'
 import './styles/page.css'
 
-import { setUserPresets } from '@core/presets'
+import { applyTemplateCatalog } from './state/presetsStore'
 import { initTheme } from './theme/theme'
 
 initTheme()
@@ -16,7 +16,7 @@ initTheme()
 // 打开用自制模板做的教学案时才找得到它的预设
 void window.api
   .listTemplates()
-  .then((catalog) => setUserPresets(catalog.presets))
+  .then((catalog) => applyTemplateCatalog(catalog))
   .catch((err: unknown) => console.error('读取用户模板失败', err))
   .finally(() => {
     createRoot(document.getElementById('root')!).render(
