@@ -145,6 +145,74 @@ describe('预览样式表的颜色与模板一致', () => {
   })
 })
 
+describe('预览样式表的行距、段距、缩进与孤行控制与模板一致', () => {
+  it('逐个对照模板 styles.xml（含 basedOn 继承），避免某一样式行高或缩进漏配导致预览与导出偏差', async () => {
+    const { lineHeightFor } = await import('@core/document/styles')
+    const zip = await JSZip.loadAsync(readFileSync('resources/templates/physics-default/template.docx'))
+    const xml = await zip.file('word/styles.xml')!.async('string')
+    const raw = new Map<string, { id: string; name: string; basedOn?: string; pPr: string }>()
+    for (const m of xml.matchAll(/<w:style\b[^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/g)) {
+      const body = m[2]!
+      const name = /<w:name w:val="([^"]+)"/.exec(body)?.[1] ?? m[1]!
+      const basedOn = /<w:basedOn w:val="([^"]+)"/.exec(body)?.[1]
+      const pPr = /<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(body)?.[1] ?? ''
+      raw.set(m[1]!, { id: m[1]!, name, ...(basedOn !== undefined ? { basedOn } : {}), pPr })
+    }
+    const resolve = (styleName: string) => {
+      const start = [...raw.values()].find((s) => s.name === styleName)
+      expect(start, `模板缺少样式 ${styleName}`).toBeDefined()
+      const chain: Array<typeof start> = []
+      let cur = start
+      for (let i = 0; cur !== undefined && i < 10; i++) {
+        chain.unshift(cur)
+        cur = cur.basedOn === undefined ? undefined : raw.get(cur.basedOn)
+      }
+      let before = 0
+      let after = 0
+      let line = 240
+      let left = 0
+      let hanging = 0
+      let widow = true
+      for (const node of chain) {
+        const p = node!.pPr
+        const sp = /<w:spacing\b([^>]*)\/>/.exec(p)
+        if (sp !== null) {
+          const b = /w:before="(\d+)"/.exec(sp[1]!)
+          if (b !== null) before = Number(b[1]!)
+          const a = /w:after="(\d+)"/.exec(sp[1]!)
+          if (a !== null) after = Number(a[1]!)
+          const l = /w:line="(\d+)"/.exec(sp[1]!)
+          if (l !== null) line = Number(l[1]!)
+        }
+        const ind = /<w:ind\b([^>]*)\/>/.exec(p)
+        if (ind !== null) {
+          const l = /w:left="(\d+)"/.exec(ind[1]!)
+          if (l !== null) left = Number(l[1]!)
+          const h = /w:hanging="(\d+)"/.exec(ind[1]!)
+          if (h !== null) hanging = Number(h[1]!)
+        }
+        const w = /<w:widowControl(?: w:val="(\w+)")?\/>/.exec(p)
+        if (w !== null) widow = !['0', 'false', 'off'].includes(w[1] ?? '')
+      }
+      return { before, after, line, left, hanging, widow }
+    }
+
+    const mismatches: string[] = []
+    for (const [key, spec] of Object.entries(STYLE_SPECS)) {
+      const tpl = resolve(spec.wordStyleName)
+      const expectedLeft = tpl.left + (spec.directIndentTwip ?? 0)
+      if (tpl.line !== spec.lineAuto) mismatches.push(`${key} lineAuto: 模板=${tpl.line} 预览=${spec.lineAuto}`)
+      if (tpl.before !== spec.spaceBeforeTwip) mismatches.push(`${key} spaceBeforeTwip: 模板=${tpl.before} 预览=${spec.spaceBeforeTwip}`)
+      if (tpl.after !== spec.spaceAfterTwip) mismatches.push(`${key} spaceAfterTwip: 模板=${tpl.after} 预览=${spec.spaceAfterTwip}`)
+      if (expectedLeft !== spec.indentLeftTwip) mismatches.push(`${key} indentLeftTwip: 模板+direct=${expectedLeft} 预览=${spec.indentLeftTwip}`)
+      if (tpl.hanging !== spec.hangingTwip) mismatches.push(`${key} hangingTwip: 模板=${tpl.hanging} 预览=${spec.hangingTwip}`)
+      if (tpl.widow !== (spec.widowControl === true)) mismatches.push(`${key} widowControl: 模板=${tpl.widow} 预览=${spec.widowControl === true}`)
+    }
+    expect(mismatches).toEqual([])
+    expect(lineHeightFor(STYLE_SPECS.subQuestion)).toBeCloseTo((1.3 * 312) / 240, 5)
+  })
+})
+
 describe('导入时识别字体、加粗与颜色', async () => {
   const { importDocx } = await import('@core/import/import-docx')
   const r = await importDocx(new Uint8Array(readFileSync('reference/samples/2026秋季高二物理敏思_带电粒子在磁场中的运动/教案_T_带电粒子在磁场中的运动.docx')))

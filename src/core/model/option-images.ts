@@ -34,10 +34,10 @@ export function optionImages(q: Question): OptionImage[] {
   return out
 }
 
-/** 选项图片尺寸的签名：尺寸变化时据此让属性面板中的选项输入框重新读取内容 */
+/** 选项图片资源或尺寸的签名：变化时据此让属性面板中的选项输入框重新读取内容 */
 export function optionImageSignature(q: Question): string {
   return optionImages(q)
-    .map((x) => `${x.image.widthEmu}x${x.image.heightEmu}`)
+    .map((x) => `${x.image.assetId}:${x.image.widthEmu}x${x.image.heightEmu}`)
     .join(',')
 }
 
@@ -77,6 +77,16 @@ export function resizeOptionImage(q: Question, at: OptionImageAt, widthEmu: numb
 export function scaleOptionImages(q: Question, factor: number): Question {
   if (!Number.isFinite(factor) || factor <= 0) return q
   return mapImages(q, (image) => fitWidth(image, image.widthEmu * factor))
+}
+
+/** 删除某个选项中的指定图片（可由外层动作一步撤销） */
+export function removeOptionImage(q: Question, at: OptionImageAt): Question {
+  const opt = q.options[at.option]
+  if (opt === undefined || opt.content.inlines[at.inline]?.type !== 'image') return q
+  const options = q.options.map((o, i) =>
+    i !== at.option ? o : { ...o, content: { ...o.content, inlines: o.content.inlines.filter((_, k) => k !== at.inline) } }
+  )
+  return { ...q, options }
 }
 
 /**

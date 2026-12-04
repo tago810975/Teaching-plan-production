@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createEmptyBundle, createQuestion, newId } from '@core/model/factory'
-import { figureFieldId, listFigures, replaceFigureAssets } from '@core/model/figure-refs'
+import { createComposite, createEmptyBundle, createQuestion, newId } from '@core/model/factory'
+import { figureFieldId, figureRefKey, listFigures, optionFigureRef, replaceFigureAssets } from '@core/model/figure-refs'
 import type { Block, QuestionFigure } from '@core/model/types'
 import { initEditorState, reduceAt } from '../../src/renderer/src/state/store'
 
@@ -132,5 +132,57 @@ describe('工程中的插图', () => {
     expect(afterUndo1.question.options[0]!.content.inlines[0]).toMatchObject({ type: 'image', assetId: 'stem-0' })
     s = reduceAt(s, { type: 'undo' }, 7000)
     expect(listFigures(s.bundle.project.blocks).find((e) => e.figure.assetId === 'stem-0')?.ref).toEqual({ blockId: 'q', figureIndex: 0 })
+  })
+
+  it('选项图片纳入 listFigures 与 replaceFigureAssets，替换后保持宽度按新宽高比更新高度并可一步撤销', () => {
+    const bundle = createEmptyBundle()
+    const optImg = { type: 'image' as const, assetId: 'opt-old', widthEmu: 1000, heightEmu: 500 }
+    const q = createQuestion({
+      stem: [{ inlines: [{ type: 'text', text: '选图' }] }],
+      figures: [fig('stem-0')],
+      options: [
+        { label: 'A', content: { inlines: [optImg] } },
+        { label: 'B', content: { inlines: [{ type: 'text', text: '文字' }] } }
+      ]
+    })
+    const sub = createQuestion({
+      options: [{ label: 'A', content: { inlines: [{ type: 'image', assetId: 'sub-opt-old', widthEmu: 800, heightEmu: 400 }] } }]
+    })
+    bundle.project.blocks = [
+      { id: 'q1', type: 'question', question: q },
+      { ...createComposite({ title: '材料', background: [], figures: [], items: [{ id: 'sq1', type: 'question', question: sub }], answer: [], analysis: [] }), id: 'comp' }
+    ]
+
+    const list = listFigures(bundle.project.blocks)
+    expect(list.map((e) => `${e.ref.blockId}/${e.list}/${e.figure.assetId}`)).toEqual([
+      'q1/figures/stem-0',
+      'q1/option/opt-old',
+      'sq1/option/sub-opt-old'
+    ])
+    const optRef = optionFigureRef({ blockId: 'q1', option: 0, inline: 0 })
+    expect(figureRefKey(optRef)).toBe('q1|option:0|0')
+
+    let s = initEditorState(bundle)
+    const asset = { id: 'opt-svg', mime: 'image/svg+xml', data: new Uint8Array([60]) }
+    const subRef = optionFigureRef({ blockId: 'sq1', option: 0, inline: 0 })
+    s = reduceAt(
+      s,
+      {
+        type: 'replace-figure-assets',
+        assets: [asset],
+        changes: [
+          { ref: optRef, assetId: 'opt-svg', aspect: 4 },
+          { ref: subRef, assetId: 'opt-svg', aspect: 2 }
+        ]
+      },
+      1000
+    )
+    const afterList = listFigures(s.bundle.project.blocks)
+    expect(afterList[1]!.figure).toMatchObject({ assetId: 'opt-svg', widthEmu: 1000, heightEmu: 250 })
+    expect(afterList[2]!.figure).toMatchObject({ assetId: 'opt-svg', widthEmu: 800, heightEmu: 400 })
+    expect(s.bundle.assets['opt-svg']).toBe(asset)
+
+    s = reduceAt(s, { type: 'undo' }, 5000)
+    expect(listFigures(s.bundle.project.blocks).map((e) => e.figure.assetId)).toEqual(['stem-0', 'opt-old', 'sub-opt-old'])
   })
 })

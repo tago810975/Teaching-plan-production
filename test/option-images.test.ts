@@ -9,6 +9,7 @@ import {
   OPTION_IMAGE_MIN_EMU,
   optionImages,
   optionImageSignature,
+  removeOptionImage,
   resizeOptionImage,
   scaleOptionImages,
   unifyOptionImages
@@ -95,10 +96,23 @@ describe('选项图片：统一大小', () => {
     })
   })
 
-  it('没有图片时原样返回', () => {
-    const q = createQuestion({ options: [{ label: 'A', content: { inlines: [{ type: 'text', text: '甲' }] } }] })
-    expect(unifyOptionImages(q)).toBe(q)
-    expect(optionImageSignature(q)).toBe('')
+  it('没有图片时原样返回；更换 assetId 或删除图片同步反映到签名', () => {
+    const empty = createQuestion({ options: [{ label: 'A', content: { inlines: [{ type: 'text', text: '甲' }] } }] })
+    expect(unifyOptionImages(empty)).toBe(empty)
+    expect(optionImageSignature(empty)).toBe('')
+
+    const q = imageQuestion([[3, 2], [4, 2]])
+    const swapped = {
+      ...q,
+      options: q.options.map((o, idx) =>
+        idx === 0 ? { ...o, content: { inlines: [{ ...(o.content.inlines[0] as ImageInline), assetId: 'b' }] } } : o
+      )
+    }
+    expect(optionImageSignature(swapped)).not.toBe(optionImageSignature(q))
+
+    const removed = removeOptionImage(q, { option: 0, inline: 0 })
+    expect(optionImages(removed)).toHaveLength(1)
+    expect(removed.options[0]!.content.inlines).toEqual([])
   })
 })
 

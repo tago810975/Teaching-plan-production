@@ -3,7 +3,8 @@
  * 渲染进程无法直接使用 Node 或 Electron 的能力。
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type AnalysisResultEvent, type MenuCommand, type RendererApi, type SavePresetLayoutRequest, type SearchResultEvent } from '@shared/ipc'
+import { IPC, type AnalysisResultEvent, type MenuCommand, type PdfRenderJob, type RendererApi, type SavePresetLayoutRequest, type SearchResultEvent } from '@shared/ipc'
+import type { ProjectBundle } from '@core/model/types'
 
 function subscribe<T extends unknown[]>(
   channel: string,
@@ -50,7 +51,7 @@ const api: RendererApi = {
   createFromDocxAt: (filePath, templateId, presetId) => ipcRenderer.invoke(IPC.createFromDocxAt, filePath, templateId, presetId),
   setOptionStopSchemes: (schemes) => ipcRenderer.invoke(IPC.setOptionStopSchemes, schemes),
   defaultExportDir: (projectPath) => ipcRenderer.invoke(IPC.defaultExportDir, projectPath),
-  exportCheck: (dir, baseName, variants, points) => ipcRenderer.invoke(IPC.exportCheck, dir, baseName, variants, points),
+  exportCheck: (dir, baseName, variants, points, formats) => ipcRenderer.invoke(IPC.exportCheck, dir, baseName, variants, points, formats),
   getExportPointsDefault: () => ipcRenderer.invoke(IPC.getExportPointsDefault),
   getMathUpright: () => ipcRenderer.invoke(IPC.getMathUpright),
   workbuddyStatus: () => ipcRenderer.invoke(IPC.workbuddyStatus),
@@ -76,6 +77,12 @@ const api: RendererApi = {
   getThemeEffectsOff: () => ipcRenderer.invoke(IPC.getThemeEffectsOff),
   setThemeEffectsOff: (value) => ipcRenderer.invoke(IPC.setThemeEffectsOff, value),
   exportWord: (request) => ipcRenderer.invoke(IPC.exportWord, request),
+  exportPdf: (request) => ipcRenderer.invoke(IPC.exportPdf, request),
+  notifyPdfPrintReady: () => ipcRenderer.send(IPC.pdfPrintReady),
+  notifyPdfRenderDone: (jobId) => ipcRenderer.send(IPC.pdfRenderDone, jobId),
+  notifyPdfRenderError: (jobId, error) => ipcRenderer.send(IPC.pdfRenderError, jobId, error),
+  onPdfLoadBundle: (handler) => subscribe<[{ bundle: ProjectBundle; mathUpright: boolean }]>(IPC.pdfLoadBundle, handler),
+  onPdfRenderJob: (handler) => subscribe<[PdfRenderJob]>(IPC.pdfRenderJob, handler),
   openPath: (path) => ipcRenderer.invoke(IPC.openPath, path),
   saveProject: (request) => ipcRenderer.invoke(IPC.saveProject, request),
   getStartupFile: () => ipcRenderer.invoke(IPC.getStartupFile),

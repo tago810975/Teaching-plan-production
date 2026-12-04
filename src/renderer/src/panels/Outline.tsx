@@ -1,7 +1,7 @@
 /**
  * 大纲：按顺序列出全部内容块，用于定位、选择和调整顺序。
  */
-import { useEffect, useMemo, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent } from 'react'
 import { useOutlineDrag } from './useOutlineDrag'
 import {
   computeOutlineFoldState,
@@ -46,6 +46,17 @@ interface Props {
   onReveal?: (blockId: string) => void
 }
 
+const SETTINGS_COLLAPSED_KEY = 'editor.outlineSettingsCollapsed'
+
+function loadSettingsCollapsed(): boolean {
+  try {
+    const raw = localStorage.getItem(SETTINGS_COLLAPSED_KEY)
+    return raw === '0' ? false : true
+  } catch {
+    return true
+  }
+}
+
 export function Outline({
   blocks,
   questionNumbers,
@@ -82,6 +93,16 @@ export function Outline({
   const siblings: Array<{ id: string }> = parent?.type === 'composite' ? parent.items : blocks
   const selectedIndex = siblings.findIndex((b) => b.id === selectedBlockId)
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set())
+  const [settingsCollapsed, setSettingsCollapsed] = useState<boolean>(loadSettingsCollapsed)
+  const settingsPanelId = useId()
+  const hasFixedSelection = selectedBlockId === HEADER_SELECTION || selectedBlockId === LAYOUT_SELECTION
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_COLLAPSED_KEY, settingsCollapsed ? '1' : '0')
+    } catch {
+      // 存储不可用时仅不持久化，不影响当前会话切换
+    }
+  }, [settingsCollapsed])
   const fold = useMemo(() => computeOutlineFoldState(blocks, collapsedIds), [blocks, collapsedIds])
   const blocksRef = useRef(blocks)
   blocksRef.current = blocks
@@ -107,44 +128,60 @@ export function Outline({
 
   return (
     <nav className="panel outline" aria-label="大纲">
-      <h2 className="panel-title"><CollageText text="大纲" /></h2>
-      <div className="outline-fixed">
+      <h2 className={`panel-title panel-title--outline${settingsCollapsed ? ' is-collapsed' : ''}`}>
         <button
           type="button"
-          className={`outline-item outline-item--header${selectedBlockId === HEADER_SELECTION ? ' is-selected' : ''}`}
-          onClick={() => {
-            onClearMultiSelect?.()
-            dispatch({ type: 'select', blockId: HEADER_SELECTION })
-          }}
+          className={`outline-title-btn${settingsCollapsed ? ' is-collapsed' : ''}${settingsCollapsed && hasFixedSelection ? ' is-active' : ''}`}
+          aria-expanded={!settingsCollapsed}
+          aria-controls={settingsPanelId}
+          title={settingsCollapsed ? '点击展开页眉、版式与批量工具选项' : '点击收纳页眉、版式与批量工具选项'}
+          onClick={() => setSettingsCollapsed((prev) => !prev)}
         >
-          <span className="outline-text">页眉与水印</span>
+          <CollageText text="大纲" />
+          <span className="outline-title-caret" aria-hidden="true">
+            {settingsCollapsed ? '▸' : '▾'}
+          </span>
         </button>
-        <button
-          type="button"
-          className={`outline-item outline-item--header${selectedBlockId === LAYOUT_SELECTION ? ' is-selected' : ''}`}
-          onClick={() => {
-            onClearMultiSelect?.()
-            dispatch({ type: 'select', blockId: LAYOUT_SELECTION })
-          }}
-        >
-          <span className="outline-text">版式设置</span>
-        </button>
-        {onOpenFigureBatch !== undefined && (
-          <button type="button" className="outline-item outline-item--header" onClick={onOpenFigureBatch} title="勾选多张插图，一起变清晰或交给 AI 重绘">
-            <span className="outline-text">批量处理插图…</span>
+      </h2>
+      {!settingsCollapsed && (
+        <div id={settingsPanelId} className="outline-fixed">
+          <button
+            type="button"
+            className={`outline-item outline-item--header${selectedBlockId === HEADER_SELECTION ? ' is-selected' : ''}`}
+            onClick={() => {
+              onClearMultiSelect?.()
+              dispatch({ type: 'select', blockId: HEADER_SELECTION })
+            }}
+          >
+            <span className="outline-text">页眉与水印</span>
           </button>
-        )}
-        {onOpenZujuanSearch !== undefined && (
-          <button type="button" className="outline-item outline-item--header" onClick={onOpenZujuanSearch} title="勾选题目交给 AI 去组卷网加入试题篮，并从组卷网 Word 回填解析与来源">
-            <span className="outline-text">组卷网搜题 / 回填…</span>
+          <button
+            type="button"
+            className={`outline-item outline-item--header${selectedBlockId === LAYOUT_SELECTION ? ' is-selected' : ''}`}
+            onClick={() => {
+              onClearMultiSelect?.()
+              dispatch({ type: 'select', blockId: LAYOUT_SELECTION })
+            }}
+          >
+            <span className="outline-text">版式设置</span>
           </button>
-        )}
-        {onOpenAnalysisAssist !== undefined && (
-          <button type="button" className="outline-item outline-item--header" onClick={onOpenAnalysisAssist} title="勾选缺解析题目交给 AI 补写带公式的【解析】">
-            <span className="outline-text">AI 补写解析…</span>
-          </button>
-        )}
-      </div>
+          {onOpenFigureBatch !== undefined && (
+            <button type="button" className="outline-item outline-item--header" onClick={onOpenFigureBatch} title="勾选多张插图，一起变清晰或交给 AI 重绘">
+              <span className="outline-text">批量处理插图…</span>
+            </button>
+          )}
+          {onOpenZujuanSearch !== undefined && (
+            <button type="button" className="outline-item outline-item--header" onClick={onOpenZujuanSearch} title="勾选题目交给 AI 去组卷网加入试题篮，并从组卷网 Word 回填解析与来源">
+              <span className="outline-text">组卷网搜题 / 回填…</span>
+            </button>
+          )}
+          {onOpenAnalysisAssist !== undefined && (
+            <button type="button" className="outline-item outline-item--header" onClick={onOpenAnalysisAssist} title="勾选缺解析题目交给 AI 补写带公式的【解析】">
+              <span className="outline-text">AI 补写解析…</span>
+            </button>
+          )}
+        </div>
+      )}
       {blocks.length === 0 ? (
         <p className="panel-empty">还没有内容。用顶栏的“导入题目 ▾”“导入知识点 ▾”从 Word 文档或图片导入，或用“添加 ▾”新建。</p>
       ) : (

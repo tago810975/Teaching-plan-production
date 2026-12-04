@@ -109,6 +109,46 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
             <input type="checkbox" checked={layout.pageBreakBefore} onChange={(e) => setLayout({ pageBreakBefore: e.target.checked })} />
             从新的一页开始
           </label>
+          {block.type === 'question' && (
+            <label className="checkbox quick-menu-check" title="从本题开始题号重新从 1 编号（与变式题互斥）">
+              <input
+                type="checkbox"
+                checked={block.question.restartNumbering === true}
+                onChange={(e) =>
+                  update((b) => {
+                    if (b.type !== 'question') return b
+                    const { numberStyle: _ns, restartNumbering: _rn, ...rest } = b.question
+                    return {
+                      ...b,
+                      question: e.target.checked
+                        ? { ...rest, restartNumbering: true }
+                        : b.question.numberStyle === 'variant'
+                          ? { ...rest, numberStyle: 'variant' }
+                          : rest
+                    }
+                  })
+                }
+              />
+              从 1 重新编号
+            </label>
+          )}
+          {block.type === 'composite' && (
+            <label className="checkbox quick-menu-check" title="从本综合题开始题号重新从 1 编号">
+              <input
+                type="checkbox"
+                checked={block.restartNumbering === true}
+                onChange={(e) =>
+                  update((b) => {
+                    if (b.type !== 'composite') return b
+                    if (e.target.checked) return { ...b, restartNumbering: true }
+                    const { restartNumbering: _rn, ...rest } = b
+                    return rest
+                  })
+                }
+              />
+              从 1 重新编号
+            </label>
+          )}
         </>
       )}
       {block.type === 'composite' && block.items.length > 0 && (

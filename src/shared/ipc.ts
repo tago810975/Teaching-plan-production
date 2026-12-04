@@ -3,6 +3,7 @@
  *
  * 渲染进程不直接接触文件系统，所有磁盘操作经由这里定义的接口交给主进程。
  */
+import type { ExportFormat } from './export-name'
 import type { ThemeEffectsOff, ThemeId } from './themes'
 import type { Asset, Block, ProjectBundle, RichText, Variant } from '@core/model/types'
 import type { SearchMatchStatus } from '@core/import/zujuan-search'
@@ -70,7 +71,13 @@ export const IPC = {
   getThemeEffectsOff: 'settings:get-theme-effects-off',
   setThemeEffectsOff: 'settings:set-theme-effects-off',
   exportWord: 'export:word',
+  exportPdf: 'export:pdf',
   defaultExportDir: 'export:default-dir',
+  pdfPrintReady: 'pdf-print:ready',
+  pdfLoadBundle: 'pdf-print:load-bundle',
+  pdfRenderJob: 'pdf-print:render-job',
+  pdfRenderDone: 'pdf-print:render-done',
+  pdfRenderError: 'pdf-print:render-error',
   openPath: 'shell:open-path',
   listTemplates: 'templates:list',
   reloadTemplates: 'templates:reload',
@@ -90,7 +97,7 @@ export const IPC = {
   openFileRequest: 'app:open-file-request'
 } as const
 
-export type MenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'export-word' | 'close' | 'undo' | 'redo'
+export type MenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'export-word' | 'export-pdf' | 'close' | 'undo' | 'redo'
 
 export interface OpenedProject {
   filePath: string
@@ -210,6 +217,21 @@ export interface ExportRequest {
   baseName: string
   /** Word 不支持的图片（SVG、WebP）在界面中转成的 PNG，按原资源 ID 替换 */
   replacementAssets: Record<string, Asset>
+}
+
+export type PdfRenderJob =
+  | { jobId: number; kind: 'variant'; variant: Variant }
+  | { jobId: number; kind: 'points' }
+
+export interface ExportPdfRequest {
+  bundle: ProjectBundle
+  variants: Variant[]
+  /** 同时导出知识点重点难点汇总（“(T)名称(知识点重点难点).pdf”） */
+  points?: boolean
+  dir: string
+  /** 教学案文件路径（未保存时不填）：记住这份教学案导出到的文件夹 */
+  projectPath?: string | null
+  baseName: string
 }
 
 export interface ExportResult {
@@ -351,7 +373,7 @@ export interface RendererApi {
   /** 导出的默认位置：工程文件所在文件夹，未保存时为教学案库 */
   defaultExportDir(projectPath: string | null): Promise<string>
   /** 目标位置已存在的同名文件 */
-  exportCheck(dir: string, baseName: string, variants: Variant[], points?: boolean): Promise<string[]>
+  exportCheck(dir: string, baseName: string, variants: Variant[], points?: boolean, formats?: ExportFormat[]): Promise<string[]>
   /** 设置：导出 Word 时是否默认勾选“知识点重点难点汇总”（默认不勾） */
   getExportPointsDefault(): Promise<boolean>
   setExportPointsDefault(on: boolean): Promise<void>
@@ -386,6 +408,13 @@ export interface RendererApi {
   getThemeEffectsOff(): Promise<ThemeEffectsOff>
   setThemeEffectsOff(value: ThemeEffectsOff): Promise<void>
   exportWord(request: ExportRequest): Promise<Result<ExportResult>>
+  exportPdf(request: ExportPdfRequest): Promise<Result<ExportResult>>
+  /** 隐藏 PDF 打印窗口专用通道 */
+  notifyPdfPrintReady(): void
+  notifyPdfRenderDone(jobId: number): void
+  notifyPdfRenderError(jobId: number, error: string): void
+  onPdfLoadBundle(handler: (payload: { bundle: ProjectBundle; mathUpright: boolean }) => void): () => void
+  onPdfRenderJob(handler: (job: PdfRenderJob) => void): () => void
   /** 用系统默认程序打开文件（如 Word） */
   openPath(path: string): Promise<string | null>
   revealInFolder(filePath: string): void

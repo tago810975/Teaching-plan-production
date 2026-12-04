@@ -4,8 +4,8 @@
  * 属性栏与预览右键菜单中的单张“AI 重绘”也打开这里：只勾选那一张并立即交出；等待期间可收起到后台继续编辑。
  */
 import { useEffect, useMemo, useRef, useState, type Dispatch } from 'react'
-import type { FigureRef } from '@core/document/ir'
-import { listFigures, type FigureEntry } from '@core/model/figure-refs'
+import { figureRefKey, isOptionFigureRef, listFigures, type EditableFigureRef, type FigureEntry } from '@core/model/figure-refs'
+import type { FigureBatchInitial } from '../state/figureRedrawSession'
 import type { Asset, Block } from '@core/model/types'
 import type { McpClientStatus } from '@shared/ipc'
 import { createAsset } from '@core/project-file/codec'
@@ -21,7 +21,7 @@ interface Props {
   questionNumbers: ReadonlyMap<string, string>
   dispatch: Dispatch<EditorAction>
   /** 打开时只勾选这些；redraw 为真时立即交给 AI 重绘 */
-  initial?: { refs?: FigureRef[]; redraw?: boolean }
+  initial?: FigureBatchInitial
   minimized?: boolean
   onMinimize?: () => void
   targetTitle?: string | null
@@ -34,11 +34,16 @@ interface Props {
 const opName = (mode: 'normal' | 'none', o: EnhanceOptions): string =>
   mode === 'none' ? (o.transparent === true ? '去白底' : o.autoLevels === true ? '加深' : '处理') : `变清晰${o.transparent === true ? '并去白底' : ''}`
 
-const keyOf = (ref: FigureRef): string => `${ref.blockId}|${ref.list ?? 'figures'}|${ref.figureIndex}`
+const keyOf = figureRefKey
 
-/** 插图的说明：第 3 题 解析插图 1、知识点“加速电场”插图 2…… */
+/** 插图的说明：第 3 题 解析插图 1、第 2 题 选项 A 图片、知识点“加速电场”插图 2…… */
 export function figureLabel(e: FigureEntry, numbers: ReadonlyMap<string, string>): string {
-  const i = e.ref.figureIndex + 1
+  if (e.list === 'option') {
+    const n = numbers.get(e.ref.blockId)?.replace(/[．.、\s]+$/, '')
+    const suffix = (e.optionImageCount ?? 1) > 1 ? ` ${(e.optionImageIndex ?? 0) + 1}` : ''
+    return `${n !== undefined ? `第 ${n} 题` : '题目'} 选项 ${e.optionLabel ?? '?'} 图片${suffix}`
+  }
+  const i = (isOptionFigureRef(e.ref) ? 0 : e.ref.figureIndex) + 1
   if (e.owner === 'question') {
     // 题号映射中的值带着标点（如“1.”）
     const n = numbers.get(e.ref.blockId)?.replace(/[．.、\s]+$/, '')
@@ -125,7 +130,7 @@ export function FigureBatchDialog({
   const sharpen = async (mode: 'normal' | 'none', options: EnhanceOptions = {}): Promise<void> => {
     setNote(null)
     const newAssets: Asset[] = []
-    const changes: Array<{ ref: FigureRef; assetId: string }> = []
+    const changes: Array<{ ref: EditableFigureRef; assetId: string }> = []
     // 同一张图片被多处使用时只处理一次
     const done = new Map<string, Asset>()
     for (let k = 0; k < selected.length; k++) {
@@ -203,7 +208,7 @@ export function FigureBatchDialog({
 
   const apply = async (): Promise<void> => {
     const newAssets: Asset[] = []
-    const changes: Array<{ ref: FigureRef; assetId: string; aspect?: number }> = []
+    const changes: Array<{ ref: EditableFigureRef; assetId: string; aspect?: number }> = []
     for (const e of entries) {
       const key = keyOf(e.ref)
       const svg = svgs.get(key)

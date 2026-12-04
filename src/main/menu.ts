@@ -24,6 +24,7 @@ export function buildAppMenu(send: (command: MenuCommand) => void, actions: Main
       { label: '另存为…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-as') },
       { type: 'separator' },
       { label: '导出 Word…', accelerator: 'CmdOrCtrl+E', click: () => send('export-word') },
+      { label: '导出 PDF…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('export-pdf') },
       { type: 'separator' },
       { label: '从墨案导入…', click: () => actions.moanImport() },
       { type: 'separator' },

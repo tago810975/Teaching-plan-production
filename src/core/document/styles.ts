@@ -141,7 +141,10 @@ export const STYLE_SPECS: Readonly<Record<StyleKey, ParagraphStyleSpec>> = {
   subQuestion: {
     ...base,
     wordStyleName: '物理排版 题目 次级题目',
-    indentLeftTwip: 333,
+    align: 'left',
+    lineAuto: 312,
+    indentLeftTwip: 317,
+    hangingTwip: 317,
     autoNumbered: true,
     widowControl: true
   },

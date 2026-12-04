@@ -60,7 +60,7 @@ export function FileTable({ items, actions, showLocation, emptyText }: Props) {
     const ok = item.status === 'ok'
     return [
       { label: '打开', disabled: !ok, onSelect: () => actions.open(item) },
-      { label: '导出 Word…', disabled: !ok, onSelect: () => actions.exportWord(item) },
+      { label: '导出 Word / PDF…', disabled: !ok, onSelect: () => actions.exportWord(item) },
       'separator',
       rename,
       reveal,

@@ -90,4 +90,23 @@ describe('插图重绘后台会话状态', () => {
     expect(s.receivedNonce).toBe(2)
     expect(s.noticeDismissed).toBe(false)
   })
+
+  it('选项图片作为重绘目标时按 OptionFigureRef 判重', () => {
+    const s = createFigureRedrawSession({
+      tabId: 'tab-1',
+      initial: { refs: [{ kind: 'option', blockId: 'q1', option: 0, inline: 0 }], redraw: true }
+    })
+    const active = minimizeFigureRedrawSession(updateFigureRedrawSession(s, { redrawProgress: { received: 0, total: 1 }, unappliedCount: 0 }))
+    const same = openFigureRedrawSession(active, {
+      tabId: 'tab-1',
+      initial: { refs: [{ kind: 'option', blockId: 'q1', option: 0, inline: 0 }], redraw: true }
+    })
+    expect(same.reopenHint).toBeNull()
+    const diff = openFigureRedrawSession(active, {
+      tabId: 'tab-1',
+      initial: { refs: [{ kind: 'option', blockId: 'q1', option: 1, inline: 0 }], redraw: true },
+      currentTargetTitle: '自感'
+    })
+    expect(diff.reopenHint).toContain('《自感》')
+  })
 })

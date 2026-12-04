@@ -2,7 +2,7 @@
  * 插图的变清晰与 WorkBuddy 重绘：属性栏、右键快捷栏、“批量处理插图”窗口共用。
  */
 import { createContext } from 'react'
-import type { FigureRef } from '@core/document/ir'
+import type { EditableFigureRef } from '@core/model/figure-refs'
 import type { TransferImageSource } from '@core/model/figure-lists'
 import { detectFigures } from '@core/import/figure-detect'
 import type { EnhanceMode, EnhanceOptions } from '@core/image/enhance'
@@ -16,15 +16,15 @@ export interface FigureActions {
    * 变清晰（一步撤销；矢量图跳过）；mode 为 'none' 时不处理；
    * options：去白底（白色变透明）、一键加深、手动调整。返回处理与跳过的张数
    */
-  sharpen: (refs: FigureRef[], mode?: EnhanceMode, options?: EnhanceOptions) => Promise<{ done: number; skipped: number }>
+  sharpen: (refs: EditableFigureRef[], mode?: EnhanceMode, options?: EnhanceOptions) => Promise<{ done: number; skipped: number }>
   /** 打开“手动调色”（亮度、对比度、饱和度） */
-  openAdjust: (ref: FigureRef) => void
+  openAdjust: (ref: EditableFigureRef) => void
   /** 打开“转移插图”，把当前图片移到其他题目 / 内容块 / 插图组或选择题选项 */
   openTransfer: (source: TransferImageSource) => void
   /** 预览滚动到这张图（属性栏中单击插图时），并短暂高亮 */
-  reveal: (ref: FigureRef) => void
+  reveal: (ref: EditableFigureRef) => void
   /** 打开“批量处理插图”；给出 refs 时只勾选这些，redraw 为真时立即交给 WorkBuddy 重绘 */
-  openBatch: (options?: { refs?: FigureRef[]; redraw?: boolean }) => void
+  openBatch: (options?: { refs?: EditableFigureRef[]; redraw?: boolean }) => void
 }
 
 export const FigureActionsContext = createContext<FigureActions | null>(null)

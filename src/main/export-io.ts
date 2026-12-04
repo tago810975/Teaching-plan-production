@@ -7,7 +7,7 @@ import { buildDocument } from '@core/document/build'
 import { writeDocx } from '@core/export/docx-writer'
 import type { Variant } from '@core/model/types'
 import type { ExportRequest, ExportResult } from '@shared/ipc'
-import { exportFileName, pointsFileName } from '@shared/export-name'
+import { exportFileName, pointsFileName, type ExportFormat } from '@shared/export-name'
 import { buildPointsDocument } from '@core/document/points'
 import { templateDir } from './template-io'
 import { getMathUpright } from './library'
@@ -15,9 +15,18 @@ import { getMathUpright } from './library'
 export { exportFileName }
 
 /** 返回目标位置已存在的文件名，用于询问是否覆盖 */
-export async function existingExportFiles(dir: string, baseName: string, variants: Variant[], points = false): Promise<string[]> {
+export async function existingExportFiles(
+  dir: string,
+  baseName: string,
+  variants: Variant[],
+  points = false,
+  formats: ExportFormat[] = ['docx']
+): Promise<string[]> {
   const out: string[] = []
-  const names = [...variants.map((v) => exportFileName(baseName, v)), ...(points ? [pointsFileName(baseName)] : [])]
+  const names = formats.flatMap((fmt) => [
+    ...variants.map((v) => exportFileName(baseName, v, fmt)),
+    ...(points ? [pointsFileName(baseName, fmt)] : [])
+  ])
   for (const name of names) {
     try {
       await stat(join(dir, name))

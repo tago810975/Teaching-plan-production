@@ -33,6 +33,23 @@ describe('形状示意图 → SVG', () => {
     expect(svg).toContain('<ellipse')
   })
 
+  it('组合自身的旋转与翻转：按组外框中心变换，不丢失电感/元件方向', () => {
+    const inner = (attrs: string) =>
+      `<wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="1000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="1000"/></a:xfrm></wpg:grpSpPr>` +
+      `<wpg:grpSp><wpg:grpSpPr><a:xfrm${attrs}><a:off x="100" y="200"/><a:ext cx="400" cy="100"/><a:chOff x="100" y="200"/><a:chExt cx="400" cy="100"/></a:xfrm></wpg:grpSpPr>` +
+      wsp(`${xfrm(100, 200, 400, 100)}<a:prstGeom prst="line"/>${line}`) +
+      `</wpg:grpSp></wpg:wgp>`
+
+    const rot90 = drawingToSvg(gd(inner(' rot="5400000"')), 1000, 1000, () => undefined)!.svg
+    expect(rot90).toContain('translate(100 200) rotate(90 200 50) scale(1 1) translate(-100 -200)')
+
+    const rot270 = drawingToSvg(gd(inner(' rot="16200000"')), 1000, 1000, () => undefined)!.svg
+    expect(rot270).toContain('translate(100 200) rotate(270 200 50) scale(1 1) translate(-100 -200)')
+
+    const flipped = drawingToSvg(gd(inner(' flipH="1" flipV="1"')), 1000, 1000, () => undefined)!.svg
+    expect(flipped).toContain('translate(100 200) translate(200 50) scale(-1 -1) translate(-200 -50)')
+  })
+
   it('旋转与翻转', () => {
     const svg = drawingToSvg(gd(wsp(`${xfrm(0, 0, 100, 50, ' rot="5400000" flipH="1"')}<a:prstGeom prst="rect"/>${line}`)), 100, 50, () => undefined)!.svg
     expect(svg).toContain('rotate(90 50 25)')

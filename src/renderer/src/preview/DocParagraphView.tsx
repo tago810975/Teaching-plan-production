@@ -115,6 +115,7 @@ export const DocParagraphView = memo(function DocParagraphView({
     paddingBottom: p.spaceAfterTwip !== undefined ? `${twipToPt(p.spaceAfterTwip)}pt` : css.marginBottom,
     paddingLeft: p.indentLeftTwip !== undefined ? `${twipToPt(p.indentLeftTwip)}pt` : css.paddingLeft,
     textIndent: p.firstLineIndentTwip !== undefined ? `${twipToPt(p.firstLineIndentTwip)}pt` : p.indentLeftTwip !== undefined ? '0pt' : css.textIndent,
+    ...(p.noWrap === true ? { whiteSpace: 'nowrap' } : {}),
     ...(pullUpPx > 0 ? { marginTop: `${-pullUpPx}px` } : {})
   }
 
@@ -135,7 +136,7 @@ export const DocParagraphView = memo(function DocParagraphView({
     p.label === undefined ? null : (
       <span
         className={hasHanging ? 'para-label para-label--hanging' : 'para-label'}
-        style={hasHanging ? { width: `${twipToPt(spec.hangingTwip)}pt` } : undefined}
+        style={hasHanging ? { minWidth: `${twipToPt(spec.hangingTwip)}pt` } : undefined}
       >
         {p.label}
       </span>
@@ -243,17 +244,17 @@ function TabbedRuns(props: {
   // 前几列是定宽的行内块（对应制表位）；最后一列是普通行内文字。
   // 选项旁有右侧图时，若整行略宽于图旁的空间，最后一列的文字在图旁折行（与 Word 相同），
   // 而不是整行被挤到图片下方（整行作为一个不可拆分的块时会这样）
+  const rowNoWrap = props.noWrap === true ? { whiteSpace: 'nowrap' as const } : undefined
   return (
-    <span className="tab-row">
+    <span className="tab-row" style={rowNoWrap}>
       {segments.map((seg, i) => {
         const width = i + 1 < edges.length ? edges[i + 1]! - edges[i]! : undefined
-        const noWrap = props.noWrap === true ? { whiteSpace: 'nowrap' as const } : {}
         return width === undefined ? (
-          <span key={i} data-cell={i} className="tab-tail" style={noWrap}>
+          <span key={i} data-cell={i} className="tab-tail" style={rowNoWrap}>
             {renderRuns(seg, props.assetUrls, props.onEditMath, props.figures)}
           </span>
         ) : (
-          <span key={i} data-cell={i} className="tab-cell" style={{ width: `${twipToPt(width)}pt`, ...noWrap }}>
+          <span key={i} data-cell={i} className="tab-cell" style={{ width: `${twipToPt(width)}pt`, ...rowNoWrap }}>
             {renderRuns(seg, props.assetUrls, props.onEditMath, props.figures)}
           </span>
         )

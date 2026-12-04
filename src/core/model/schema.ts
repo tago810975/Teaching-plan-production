@@ -162,6 +162,7 @@ const question = z.object({
   analysisFigures: z.array(figure).optional(),
   important: z.boolean().optional(),
   numberStyle: z.literal('variant').optional(),
+  restartNumbering: z.boolean().optional(),
   source: z
     .object({
       bankId: z.string().optional(),
@@ -237,6 +238,7 @@ const block = z.discriminatedUnion('type', [
     origin: z.string().optional(),
     review: richText.optional(),
     important: z.boolean().optional(),
+    restartNumbering: z.boolean().optional(),
     analysis: richText,
     analysisFigures: z.array(figure).optional(),
     layout: blockLayout

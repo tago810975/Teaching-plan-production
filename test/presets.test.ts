@@ -170,11 +170,14 @@ describe('导入时的星级难度', () => {
 })
 
 describe('导出文件名', async () => {
-  const { exportFileName } = await import('@shared/export-name')
-  it('版本标记放在最前面：(T) 教师版、(S) 学生版', () => {
+  const { exportFileName, pointsFileName } = await import('@shared/export-name')
+  it('版本标记放在最前面：(T) 教师版、(S) 学生版（支持 docx 与 pdf）', () => {
     expect(exportFileName('知识点清单-光', 'teacher')).toBe('(T)知识点清单-光.docx')
     expect(exportFileName('知识点清单-光', 'student')).toBe('(S)知识点清单-光.docx')
     expect(exportFileName('a/b:c', 'student')).toBe('(S)a_b_c.docx')
+    expect(exportFileName('知识点清单-光', 'teacher', 'pdf')).toBe('(T)知识点清单-光.pdf')
+    expect(exportFileName('知识点清单-光', 'student', 'pdf')).toBe('(S)知识点清单-光.pdf')
+    expect(pointsFileName('知识点清单-光', 'pdf')).toBe('(T)知识点清单-光(知识点重点难点).pdf')
   })
 })
 

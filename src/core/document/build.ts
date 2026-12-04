@@ -41,6 +41,10 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
   let variantNo = 0
   /** 下一道题的题号文字：普通题 1. 2. 3.，变式题 a. b. c.（文档开头就是变式题时按普通题编号） */
   const nextLabel = (q: Question): string => {
+    if (q.restartNumbering === true) {
+      questionNo = 0
+      variantNo = 0
+    }
     if (q.numberStyle === 'variant' && questionNo > 0) {
       variantNo += 1
       return `${variantLetters(variantNo)}.`
@@ -115,6 +119,10 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
         out.push(...buildKnowledge(block, variant, project.layout.keepKnowledgeTogether[variant], spacing.table))
         break
       case 'composite': {
+        if (block.restartNumbering === true) {
+          questionNo = 0
+          variantNo = 0
+        }
         const kt = project.layout.keepQuestionTogether[variant]
         out.push(
           ...buildComposite(
@@ -337,7 +345,7 @@ function buildQuestion(
       anchorIndex: i,
       editTarget: { field: 'stem', paragraph: i },
       style: i === 0 ? 'question' : 'questionContinued',
-      ...(i === 0 && numbered ? { label, ...(/^\d/.test(label) ? {} : { manualLabel: true }) } : {}),
+      ...(i === 0 && numbered ? { label, ...(/^\d/.test(label) ? {} : { manualLabel: true }), ...(q.restartNumbering === true ? { restartNumbering: true } : {}) } : {}),
       ...(numbered ? {} : { ...(i === 0 ? { unnumbered: true } : {}), indentLeftTwip: 0, firstLineIndentTwip: UNNUMBERED_STEM_INDENT_TWIP }),
       ...fontProp(p),
       runs
@@ -828,6 +836,7 @@ function buildComposite(
   }
   const first = paras[0]
   if (c.layout.pageBreakBefore && first !== undefined) first.pageBreakBefore = true
+  if (c.restartNumbering === true && first !== undefined && first.restartNumbering !== true) first.restartNumbering = true
   return paras
 }
 

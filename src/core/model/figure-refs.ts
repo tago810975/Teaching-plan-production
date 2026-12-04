@@ -1,27 +1,40 @@
 /**
- * 工程中所有的插图：题目的题图、答案插图、解析插图，知识点的插图，综合题的背景配图（含综合题中各小题的插图）。
- * 供“批量处理插图”（变清晰、WorkBuddy 重绘）、点击预览中的插图定位到属性栏使用。
+ * 工程中所有的插图：题目的题图、选项图片、答案插图、解析插图，知识点的插图，综合题的背景配图（含综合题中各小题的插图）。
+ * 供“批量处理插图”（变清晰、WorkBuddy 重绘）、右键编辑、点击预览中的插图定位到属性栏使用。
  */
-import type { FigureListName, FigureRef } from '../document/ir'
-import type { Block, Question, QuestionFigure } from './types'
+import type { FigureListName, FigureRef, OptionImageRef } from '../document/ir'
+import type { Block, ImageInline, Question, QuestionFigure } from './types'
 
-/** 插图所在的组：题图（以及知识点插图、背景配图）、答案插图、解析插图 */
-export type FigureListKey = 'figures' | FigureListName
+/** 插图所在的组：题图（以及知识点插图、背景配图）、选项图片、答案插图、解析插图 */
+export type FigureListKey = 'figures' | FigureListName | 'option'
+export type OptionFigureRef = { kind: 'option' } & OptionImageRef
+export type EditableFigureRef = FigureRef | OptionFigureRef
+
+export const isOptionFigureRef = (ref: EditableFigureRef): ref is OptionFigureRef =>
+  'kind' in ref && ref.kind === 'option'
+
+export const optionFigureRef = (ref: OptionImageRef): OptionFigureRef => ({ kind: 'option', ...ref })
 
 export interface FigureEntry {
-  ref: FigureRef
+  ref: EditableFigureRef
   list: FigureListKey
-  figure: QuestionFigure
+  figure: Pick<QuestionFigure, 'assetId' | 'widthEmu' | 'heightEmu'>
   /** 所在内容：题目（含小题）、知识点、综合题背景 */
   owner: 'question' | 'knowledge' | 'composite'
   /** 知识点、综合题的标题 */
   title?: string
+  /** 选项图片所属选项的标签与同选项内序号 */
+  optionLabel?: string
+  optionImageIndex?: number
+  optionImageCount?: number
 }
 
-export const listKeyOf = (ref: FigureRef): FigureListKey => ref.list ?? 'figures'
+export const listKeyOf = (ref: EditableFigureRef): FigureListKey =>
+  isOptionFigureRef(ref) ? 'option' : (ref.list ?? 'figures')
 
 /** 预览中插图元素的标识（data-figure）：属性栏中单击插图时据此找到它 */
-export function figureRefKey(ref: FigureRef): string {
+export function figureRefKey(ref: EditableFigureRef): string {
+  if (isOptionFigureRef(ref)) return `${ref.blockId}|option:${ref.option}|${ref.inline}`
   return `${ref.blockId}|${listKeyOf(ref)}|${ref.figureIndex}`
 }
 
@@ -30,18 +43,37 @@ export function figureFieldId(list: FigureListKey, index: number): string {
   return `figure:${list}:${index}`
 }
 
-const questionLists = (q: Question): Array<[FigureListKey, QuestionFigure[]]> => [
-  ['figures', q.figures],
-  ['answer', q.answerFigures ?? []],
-  ['analysis', q.analysisFigures ?? []]
-]
-
-/** 按文档顺序列出所有插图 */
+/** 按文档顺序列出所有插图（含选择题选项图片） */
 export function listFigures(blocks: readonly Block[]): FigureEntry[] {
   const out: FigureEntry[] = []
   const pushQuestion = (id: string, q: Question): void => {
-    for (const [list, figs] of questionLists(q)) {
-      figs.forEach((figure, figureIndex) => out.push({ ref: { blockId: id, figureIndex, ...(list !== 'figures' ? { list } : {}) }, list, figure, owner: 'question' }))
+    q.figures.forEach((figure, figureIndex) =>
+      out.push({ ref: { blockId: id, figureIndex }, list: 'figures', figure, owner: 'question' })
+    )
+    q.options.forEach((opt, option) => {
+      const imgs = opt.content.inlines
+        .map((inline, inlineIndex) => ({ inline, inlineIndex }))
+        .filter((x): x is { inline: ImageInline; inlineIndex: number } => x.inline.type === 'image')
+      const label = opt.label.trim() !== '' ? opt.label.trim() : String.fromCharCode(65 + option)
+      imgs.forEach((x, idx) => {
+        out.push({
+          ref: { kind: 'option', blockId: id, option, inline: x.inlineIndex },
+          list: 'option',
+          figure: x.inline,
+          owner: 'question',
+          optionLabel: label,
+          optionImageIndex: idx,
+          optionImageCount: imgs.length
+        })
+      })
+    })
+    for (const [list, figs] of [
+      ['answer', q.answerFigures ?? []],
+      ['analysis', q.analysisFigures ?? []]
+    ] as const) {
+      figs.forEach((figure, figureIndex) =>
+        out.push({ ref: { blockId: id, figureIndex, list }, list, figure, owner: 'question' })
+      )
     }
   }
   for (const b of blocks) {
@@ -62,25 +94,47 @@ export function listFigures(blocks: readonly Block[]): FigureEntry[] {
 }
 
 export interface FigureAssetChange {
-  ref: FigureRef
+  ref: EditableFigureRef
   assetId: string
   /** 换成重绘的 SVG 时宽高比可能略有不同：给出时按它调整高度（宽度不变） */
   aspect?: number
 }
 
-/** 替换若干插图的图片（宽度不变；给出宽高比时调整高度） */
+/** 替换若干插图或选项图片的图片（宽度不变；给出宽高比时调整高度） */
 export function replaceFigureAssets(blocks: Block[], changes: readonly FigureAssetChange[]): Block[] {
   const byBlock = new Map<string, FigureAssetChange[]>()
   for (const c of changes) byBlock.set(c.ref.blockId, [...(byBlock.get(c.ref.blockId) ?? []), c])
-  const apply = (figs: QuestionFigure[], list: FigureListKey, cs: FigureAssetChange[]): QuestionFigure[] =>
+  const apply = (figs: QuestionFigure[], list: Exclude<FigureListKey, 'option'>, cs: FigureAssetChange[]): QuestionFigure[] =>
     figs.map((f, i) => {
-      const c = cs.find((x) => listKeyOf(x.ref) === list && x.ref.figureIndex === i)
+      const c = cs.find((x) => !isOptionFigureRef(x.ref) && listKeyOf(x.ref) === list && x.ref.figureIndex === i)
       if (c === undefined) return f
       return { ...f, assetId: c.assetId, ...(c.aspect !== undefined && c.aspect > 0 ? { heightEmu: Math.round(f.widthEmu / c.aspect) } : {}) }
     })
+  const applyOptions = (options: Question['options'], cs: FigureAssetChange[]): Question['options'] => {
+    const optChanges = cs.filter((c): c is FigureAssetChange & { ref: OptionFigureRef } => isOptionFigureRef(c.ref))
+    if (optChanges.length === 0) return options
+    return options.map((opt, optionIndex) => {
+      const relevant = optChanges.filter((c) => c.ref.option === optionIndex)
+      if (relevant.length === 0) return opt
+      let changed = false
+      const inlines = opt.content.inlines.map((inline, inlineIndex) => {
+        if (inline.type !== 'image') return inline
+        const c = relevant.find((x) => x.ref.inline === inlineIndex)
+        if (c === undefined) return inline
+        changed = true
+        return {
+          ...inline,
+          assetId: c.assetId,
+          ...(c.aspect !== undefined && c.aspect > 0 ? { heightEmu: Math.round(inline.widthEmu / c.aspect) } : {})
+        }
+      })
+      return changed ? { ...opt, content: { ...opt.content, inlines } } : opt
+    })
+  }
   const fixQuestion = (q: Question, cs: FigureAssetChange[]): Question => ({
     ...q,
     figures: apply(q.figures, 'figures', cs),
+    options: applyOptions(q.options, cs),
     ...(q.answerFigures !== undefined ? { answerFigures: apply(q.answerFigures, 'answer', cs) } : {}),
     ...(q.analysisFigures !== undefined ? { analysisFigures: apply(q.analysisFigures, 'analysis', cs) } : {})
   })

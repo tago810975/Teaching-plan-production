@@ -5,10 +5,10 @@
  * 可以点“收起到后台 / 后台等待”继续编辑教学案、切换标签页或导出；
  * 全部重绘插图收齐后，右下角自动弹出提醒卡片，并在顶部标签栏显示进度胶囊。
  */
-import type { FigureRef } from '@core/document/ir'
+import { figureRefKey, type EditableFigureRef } from '@core/model/figure-refs'
 
 export interface FigureBatchInitial {
-  refs?: FigureRef[]
+  refs?: EditableFigureRef[]
   redraw?: boolean
 }
 
@@ -66,10 +66,7 @@ function sameInitial(a: FigureBatchInitial, b: FigureBatchInitial): boolean {
   const ra = a.refs ?? []
   const rb = b.refs ?? []
   if (ra.length !== rb.length) return false
-  return ra.every((x, i) => {
-    const y = rb[i]!
-    return x.blockId === y.blockId && x.figureIndex === y.figureIndex && (x.list ?? '') === (y.list ?? '')
-  })
+  return ra.every((x, i) => figureRefKey(x) === figureRefKey(rb[i]!))
 }
 
 /**

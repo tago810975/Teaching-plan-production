@@ -21,14 +21,16 @@ import { FigureTransferDialog } from './figures/FigureTransferDialog'
 import { findBlockRecursive, type TransferImageSource } from '@core/model/figure-lists'
 import { FigureActionsContext, sharpenAsset, type FigureActions } from './figures/figure-actions'
 import { FigureClickContext } from './preview/image-menu'
-import { figureFieldId, figureRefKey, listFigures, listKeyOf } from '@core/model/figure-refs'
+import { figureFieldId, figureRefKey, listFigures, listKeyOf, type EditableFigureRef } from '@core/model/figure-refs'
 import type { FigureRef } from '@core/document/ir'
+import type { FigureBatchInitial } from './state/figureRedrawSession'
 import { FigureQuickMenu, OptionImageQuickMenu } from './ImageQuickMenu'
 import type { ImageTarget } from './preview/image-menu'
 import { FormulaEditorProvider, useOpenFormulaEditor } from './formula/context'
 import { ommlToLatex } from '@core/math/omml-to-latex'
 import type { MathRun, ParagraphFocus } from './preview/DocParagraphView'
 import { FieldFocusContext } from './panels/fieldFocus'
+import type { ExportFormat } from '@shared/export-name'
 import type { ImportReport } from '@shared/ipc'
 import type { Block } from '@core/model/types'
 import { Inspector } from './panels/Inspector'
@@ -82,9 +84,10 @@ interface Props {
   onImportReport: (report: ImportReport | null) => void
   onError: (message: string) => void
   exportOpen: boolean
+  exportFormats?: ExportFormat[] | undefined
   onExportOpenChange: (open: boolean) => void
   onOpenImageImport: (kind: 'questions' | 'knowledge') => void
-  onOpenFigureBatch: (initial?: { refs?: FigureRef[]; redraw?: boolean }) => void
+  onOpenFigureBatch: (initial?: FigureBatchInitial) => void
   onOpenZujuanSearch?: () => void
   onOpenAnalysisAssist?: () => void
 }
@@ -112,6 +115,7 @@ function EditorBody({
   onImportReport,
   onError,
   exportOpen,
+  exportFormats,
   onExportOpenChange,
   onOpenImageImport,
   onOpenFigureBatch,
@@ -383,7 +387,7 @@ function EditorBody({
   const onOpenFigureBatchRef = useRef(onOpenFigureBatch)
   onOpenFigureBatchRef.current = onOpenFigureBatch
   // 调整图片（亮度、对比度、灰度）
-  const [adjustRef, setAdjustRef] = useState<FigureRef | null>(null)
+  const [adjustRef, setAdjustRef] = useState<EditableFigureRef | null>(null)
   // 转移图片（换到其他题目、知识点、答案/解析或选择题选项）
   const [transferRef, setTransferRef] = useState<TransferImageSource | null>(null)
   // 公式字母正体 / 斜体：这份教学案的版式设置优先，没有设置时用本机设置（预览与导出一致）
@@ -552,10 +556,10 @@ function EditorBody({
     () => ({
       sharpen: async (refs, mode = 'normal', options = {}) => {
         const { bundle } = stateRef.current
-        const keys = new Set(refs.map((r) => `${r.blockId}|${r.list ?? ''}|${r.figureIndex}`))
-        const entries = listFigures(bundle.project.blocks).filter((e) => keys.has(`${e.ref.blockId}|${e.ref.list ?? ''}|${e.ref.figureIndex}`))
+        const keys = new Set(refs.map((r) => figureRefKey(r)))
+        const entries = listFigures(bundle.project.blocks).filter((e) => keys.has(figureRefKey(e.ref)))
         const newAssets: Asset[] = []
-        const changes: Array<{ ref: FigureRef; assetId: string }> = []
+        const changes: Array<{ ref: EditableFigureRef; assetId: string }> = []
         let skipped = 0
         for (const e of entries) {
           const asset = bundle.assets[e.figure.assetId]
@@ -686,8 +690,8 @@ function EditorBody({
             />
           )}
           <span className="page-count">共 {pageCount} 页</span>
-          <button type="button" onClick={() => onExportOpenChange(true)} title="导出教案与学案 Word 文档（Ctrl+E）">
-            导出 Word…
+          <button type="button" onClick={() => onExportOpenChange(true)} title="导出教案与学案（Word / PDF，Ctrl+E）">
+            导出…
           </button>
           <button type="button" className="primary" onClick={() => void files.save()}>
             保存
@@ -756,6 +760,7 @@ function EditorBody({
         <ExportDialog
           bundle={state.bundle}
           projectPath={state.filePath}
+          {...(exportFormats !== undefined ? { initialFormats: exportFormats } : {})}
           onCancel={() => onExportOpenChange(false)}
           onDone={(f) => {
             onExportOpenChange(false)
@@ -839,9 +844,8 @@ function EditorBody({
       </main>
       {adjustRef !== null &&
         (() => {
-          const entry = listFigures(project.blocks).find(
-            (e) => e.ref.blockId === adjustRef.blockId && e.ref.figureIndex === adjustRef.figureIndex && (e.ref.list ?? '') === (adjustRef.list ?? '')
-          )
+          const targetKey = figureRefKey(adjustRef)
+          const entry = listFigures(project.blocks).find((e) => figureRefKey(e.ref) === targetKey)
           const asset = entry !== undefined ? state.bundle.assets[entry.figure.assetId] : undefined
           if (entry === undefined || asset === undefined) return null
           return (
@@ -861,12 +865,8 @@ function EditorBody({
           let assetId: string | undefined
           let sourceLabel = ''
           if (transferRef.kind === 'figure') {
-            const entry = listFigures(project.blocks).find(
-              (e) =>
-                e.ref.blockId === transferRef.ref.blockId &&
-                e.ref.figureIndex === transferRef.ref.figureIndex &&
-                (e.ref.list ?? '') === (transferRef.ref.list ?? '')
-            )
+            const targetKey = figureRefKey(transferRef.ref)
+            const entry = listFigures(project.blocks).find((e) => figureRefKey(e.ref) === targetKey)
             if (entry === undefined) return null
             assetId = entry.figure.assetId
             sourceLabel = figureLabel(entry, questionNumbers)

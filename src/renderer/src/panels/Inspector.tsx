@@ -712,7 +712,21 @@ function CompositeForm({
     </div>
   )
 
-  const layoutSection = <LayoutFields layout={block.layout} onChange={setLayout} keepLabel="整题同页" />
+  const layoutSection = (
+    <LayoutFields layout={block.layout} onChange={setLayout} keepLabel="整题同页">
+      <Checkbox
+        label="从 1 重新编号"
+        checked={block.restartNumbering === true}
+        onChange={(restartNumbering) =>
+          update((b) => {
+            if (restartNumbering) return { ...b, restartNumbering: true }
+            const { restartNumbering: _drop, ...rest } = b
+            return rest
+          })
+        }
+      />
+    </LayoutFields>
+  )
 
   if (tab === 'teacher') {
     return (
@@ -1117,6 +1131,14 @@ function QuestionForm({
           onChange={(e) => update((b) => ({ ...b, question: withNumberStyle(b.question, e.target.checked) }))}
         />
         变式题（题号 a. b. c.）
+      </label>
+      <label className="checkbox" title="从本题开始题号重新从 1 编号（与变式题互斥，导出 Word 同步生效）">
+        <input
+          type="checkbox"
+          checked={q.restartNumbering === true}
+          onChange={(e) => update((b) => ({ ...b, question: withRestartNumbering(b.question, e.target.checked) }))}
+        />
+        从 1 重新编号
       </label>
       <Field
         label="题干"
@@ -1743,9 +1765,16 @@ function Segmented<T extends string | number>({
   )
 }
 
-/** 设为变式题或取消（取消时去掉字段，不留 undefined） */
+/** 设为变式题或取消（取消时去掉字段，不留 undefined；设为变式题时互斥去掉“从 1 重新编号”） */
 function withNumberStyle(q: Question, variant: boolean): Question {
-  if (variant) return { ...q, numberStyle: 'variant' }
-  const { numberStyle: _drop, ...rest } = q
-  return rest
+  const { numberStyle: _dropStyle, restartNumbering: _dropRestart, ...rest } = q
+  if (variant) return { ...rest, numberStyle: 'variant' }
+  return q.restartNumbering === true ? { ...rest, restartNumbering: true } : rest
+}
+
+/** 设为“从 1 重新编号”或取消（取消时去掉字段，不留 undefined；启用时与变式题互斥） */
+function withRestartNumbering(q: Question, restart: boolean): Question {
+  const { numberStyle: _dropStyle, restartNumbering: _dropRestart, ...rest } = q
+  if (restart) return { ...rest, restartNumbering: true }
+  return q.numberStyle === 'variant' ? { ...rest, numberStyle: 'variant' } : rest
 }

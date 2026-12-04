@@ -6,6 +6,7 @@ import { Editor, type EditorFiles } from './Editor'
 import { ErrorBanner } from './ErrorBanner'
 import { HomeScreen } from './home/HomeScreen'
 import { NewProjectDialog } from './home/NewProjectDialog'
+import type { ExportFormat } from '@shared/export-name'
 import type { ImportReport } from '@shared/ipc'
 import { findBlock, type EditorAction } from './state/store'
 import { useWorkspaceFiles } from './state/useWorkspaceFiles'
@@ -77,7 +78,7 @@ export function App() {
   const [demoError, setDemoError] = useState<string | null>(null)
   // 导入报告只在对应的标签页中显示
   const [importReport, setImportReport] = useState<{ tabId: string; report: ImportReport } | null>(null)
-  const [exportTab, setExportTab] = useState<string | null>(null)
+  const [exportReq, setExportReq] = useState<{ tabId: string; formats?: ExportFormat[] } | null>(null)
   // 从图片导入 / 批量插图重绘 / 组卷网搜题 / AI 补写解析会话：提升到工作区，收起到后台时可继续在任意标签页或首页操作
   const [imageImport, setImageImport] = useState<ImageImportSession | null>(null)
   const [figureBatch, setFigureBatch] = useState<FigureRedrawSession | null>(null)
@@ -99,7 +100,7 @@ export function App() {
 
   const files = useWorkspaceFiles(ws, dispatch, {
     onRequestNew: () => setNewDialogOpen(true),
-    onRequestExport: (id) => setExportTab(id)
+    onRequestExport: (id, format) => setExportReq(format !== undefined ? { tabId: id, formats: [format] } : { tabId: id })
   })
 
   const openDemo = useCallback(async () => {
@@ -320,8 +321,9 @@ export function App() {
               importReport={importReport?.tabId === t.id ? importReport.report : null}
               onImportReport={(report) => setImportReport(report === null ? null : { tabId: t.id, report })}
               onError={setDemoError}
-              exportOpen={exportTab === t.id}
-              onExportOpenChange={(open) => setExportTab(open ? t.id : null)}
+              exportOpen={exportReq?.tabId === t.id}
+              exportFormats={exportReq?.tabId === t.id ? exportReq.formats : undefined}
+              onExportOpenChange={(open) => setExportReq(open ? { tabId: t.id } : null)}
               onOpenImageImport={(kind: ImageImportKind) => {
                 setImageImport((cur) => {
                   const curTarget =
@@ -539,6 +541,7 @@ function TabEditor(props: {
   onImportReport: (report: ImportReport | null) => void
   onError: (message: string) => void
   exportOpen: boolean
+  exportFormats: ExportFormat[] | undefined
   onExportOpenChange: (open: boolean) => void
   onOpenImageImport: (kind: ImageImportKind) => void
   onOpenFigureBatch: (initial?: FigureBatchInitial) => void

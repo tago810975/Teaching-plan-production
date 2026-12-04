@@ -414,6 +414,44 @@ body.is-resizing * {
   font-weight: 600;
   color: var(--ink-soft);
 }
+.panel-title--outline {
+  padding: 6px 6px 4px;
+}
+.panel-title--outline.is-collapsed {
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: var(--hairline) solid var(--rule);
+}
+.outline-title-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.outline-title-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+}
+.outline-title-btn:active:not(:disabled) {
+  background: var(--button-pressed);
+}
+.outline-title-btn.is-active {
+  color: var(--ink);
+}
+.outline-title-caret {
+  font-size: 11px;
+  line-height: 1;
+  font-style: normal;
+  opacity: 0.72;
+}
 
 .panel-empty {
   margin: 8px 14px;
@@ -914,6 +952,12 @@ button.link:hover:not(:disabled) {
 }
 .file-icon--docx::before {
   content: 'W';
+}
+.file-icon--pdf {
+  background: #c62828;
+}
+.file-icon--pdf::before {
+  content: 'P';
 }
 .file-icon--folder {
   background: none;
@@ -1675,12 +1719,18 @@ body.is-dragging-outline * {
   }
 }
 
-/* 选项图片：单张宽度、整体缩放、统一大小 */
+/* 选项图片：单张宽度、图片编辑、整体缩放、统一大小 */
 .option-image-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: var(--hairline) solid var(--rule);
+}
+.option-image-main {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
 }
 .option-image-thumb {
   flex: none;
@@ -1693,6 +1743,7 @@ body.is-dragging-outline * {
   border: var(--hairline) solid var(--rule);
   border-radius: 4px;
   overflow: hidden;
+  cursor: pointer;
 }
 .option-image-thumb img {
   max-width: 100%;
@@ -1711,10 +1762,6 @@ body.is-dragging-outline * {
 .option-image-height {
   color: var(--ink-soft);
   white-space: nowrap;
-}
-.option-image-row .figure-btn {
-  margin-left: auto;
-  flex: none;
 }
 .option-image-tools {
   display: flex;
@@ -4510,7 +4557,7 @@ input[type='checkbox']:disabled {
 :root[data-theme='tide'] .folder-row.is-active .folder-toggle {
   color: #061430;
 }
-:root[data-theme='tide'] :is(.outline-toggle, .outline-main):active:not(:disabled) {
+:root[data-theme='tide'] :is(.outline-toggle, .outline-main, .outline-title-btn):active:not(:disabled) {
   transform: none !important;
 }
 :root[data-theme='tide'] .outline-item.is-selected .outline-grade {

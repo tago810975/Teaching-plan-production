@@ -182,7 +182,7 @@ export interface DocParagraph {
   align?: 'center' | 'right'
   /** 整段字体大类，覆盖样式中的字体（文字自身的 marks.font 优先） */
   font?: FontFamily
-  /** 从本段之后重新开始题号（如“作业单”大标题） */
+  /** 从本段起或本段之后重新开始题号（作业单/标题/综合题首段为之后的题目从 1 开始；题目首段为从本题起从 1 开始） */
   restartNumbering?: boolean
   /** 锚定在本段的浮动图片（文字环绕） */
   floatingImages?: FloatingImage[]

@@ -10,7 +10,8 @@ import { FigureActionsContext } from './figures/figure-actions'
 import { assetMime } from './preview/assets'
 import type { FigureListName, OptionImageRef } from '@core/document/ir'
 import { figuresOf, withFigures } from '@core/model/figure-lists'
-import { optionImages, resizeOptionImage, scaleOptionImages, unifyOptionImages } from '@core/model/option-images'
+import { optionFigureRef } from '@core/model/figure-refs'
+import { optionImages, removeOptionImage, resizeOptionImage, scaleOptionImages, unifyOptionImages } from '@core/model/option-images'
 import type { Block, Question, QuestionFigure } from '@core/model/types'
 import { QuickPopover, Row } from './BlockQuickMenu'
 import { EMU_PER_CM, excerpt, KNOWLEDGE_PLACEMENTS, needsParagraph, placementPatch, QUESTION_PLACEMENTS, swap, toCm, widthPatch } from './panels/figure-options'
@@ -222,6 +223,8 @@ export function OptionImageQuickMenu(props: {
 }) {
   const { block, optionRef, x, y, dispatch, onClose, stage = false } = props
   const actions = useContext(FigureActionsContext)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
   if (block.type !== 'question') return null
   const q = block.question
   const image = q.options[optionRef.option]?.content.inlines[optionRef.inline]
@@ -229,6 +232,8 @@ export function OptionImageQuickMenu(props: {
   const label = q.options[optionRef.option]?.label ?? ''
   const count = optionImages(q).length
   const at = { option: optionRef.option, inline: optionRef.inline }
+  const ref = optionFigureRef(optionRef)
+  const vector = (assetMime(image.assetId) ?? '').includes('svg')
   const update = (fn: (q: Question) => Question): void =>
     dispatch({ type: 'update-block', blockId: block.id, update: (b) => (b.type === 'question' ? { ...b, question: fn(b.question) } : b) })
   return (
@@ -255,6 +260,78 @@ export function OptionImageQuickMenu(props: {
         <div className="quick-menu-actions">
           <button
             type="button"
+            disabled={busy || vector}
+            title={vector ? '矢量图本来就清晰' : '去掉灰底与杂点、放大（不改变内容）；可撤销'}
+            onClick={() => {
+              setBusy(true)
+              void actions.sharpen([ref]).then((r) => {
+                setBusy(false)
+                if (r.done > 0) onClose()
+                else setNote('这张图没有处理（矢量图本来就清晰）。')
+              })
+            }}
+          >
+            {busy ? '处理中…' : '变清晰'}
+          </button>
+          <button
+            type="button"
+            disabled={busy || vector}
+            title={vector ? '矢量图不需要处理' : '白色底色变为透明（放在任何底色上都没有白边）；可撤销'}
+            onClick={() => {
+              setBusy(true)
+              void actions.sharpen([ref], 'none', { transparent: true }).then((r) => {
+                setBusy(false)
+                if (r.done > 0) onClose()
+                else setNote('这张图没有处理（矢量图不需要处理）。')
+              })
+            }}
+          >
+            去白底
+          </button>
+          <button
+            type="button"
+            disabled={busy || vector}
+            title={vector ? '矢量图不需要处理' : '扫描件发灰时：最深的线条拉到接近黑、纸张拉到白；可撤销'}
+            onClick={() => {
+              setBusy(true)
+              void actions.sharpen([ref], 'none', { autoLevels: true }).then((r) => {
+                setBusy(false)
+                if (r.done > 0) onClose()
+                else setNote('这张图没有处理（矢量图不需要处理）。')
+              })
+            }}
+          >
+            一键加深
+          </button>
+          <button
+            type="button"
+            disabled={vector}
+            title={vector ? '矢量图不需要处理' : '手动调整亮度、对比度、饱和度（灰度）'}
+            onClick={() => {
+              actions.openAdjust(ref)
+              onClose()
+            }}
+          >
+            手动调色…
+          </button>
+          <button
+            type="button"
+            disabled={vector}
+            title={vector ? '矢量图不需要重绘' : '交给 WorkBuddy 或 Antigravity（反重力）重绘为 SVG；收到后与原图对照，选用哪一个'}
+            onClick={() => {
+              actions.openBatch({ refs: [ref], redraw: true })
+              onClose()
+            }}
+          >
+            AI 重绘
+          </button>
+        </div>
+      )}
+      {note !== null && <p className="field-hint">{note}</p>}
+      <div className="quick-menu-actions">
+        {actions !== null && (
+          <button
+            type="button"
             title="把这张选项图片转移到其他题目、题图、答案/解析或其他选项"
             onClick={() => {
               actions.openTransfer({ kind: 'option', ref: optionRef })
@@ -263,8 +340,19 @@ export function OptionImageQuickMenu(props: {
           >
             转移到…
           </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          className="danger"
+          title="删除后可用 Ctrl+Z 撤销"
+          onClick={() => {
+            update((qq) => removeOptionImage(qq, at))
+            onClose()
+          }}
+        >
+          删除图片
+        </button>
+      </div>
     </QuickPopover>
   )
 }

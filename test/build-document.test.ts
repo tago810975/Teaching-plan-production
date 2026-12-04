@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildDocument, resolveOptionColumns } from '@core/document/build'
 import { paginate, type MeasuredParagraph, type PageSlice } from '@core/document/paginate'
-import { createEmptyProject, createKnowledge, createQuestion, DEFAULT_OPTION_STOPS, LEGACY_OPTION_STOPS, newId, para } from '@core/model/factory'
+import { createComposite, createEmptyProject, createKnowledge, createQuestion, DEFAULT_OPTION_STOPS, LEGACY_OPTION_STOPS, newId, para } from '@core/model/factory'
 import type { Project, Question } from '@core/model/types'
 import { createDemoBundle } from '@core/sample/demo-project'
 
@@ -384,5 +384,50 @@ describe('段落缩进格数（firstLineChars）', () => {
     expect(kParas.map((x) => x.firstLineIndentTwip)).toEqual([420, undefined])
     const bodyParas = ir.paragraphs.filter((x) => x.sourceBlockId === 'p1')
     expect(bodyParas.map((x) => x.firstLineIndentTwip)).toEqual([840, undefined])
+  })
+})
+
+describe('题目与综合题从 1 重新编号', () => {
+  it('单题设置 restartNumbering 后，从该题起重新编为 1. 2. 且该题首段携带 restartNumbering 标记', () => {
+    const p = projectWith(
+      createQuestion({ stem: [para('一')] }),
+      createQuestion({ stem: [para('变式')], numberStyle: 'variant' }),
+      createQuestion({ stem: [para('三重启')], restartNumbering: true }),
+      createQuestion({ stem: [para('四继续')] })
+    )
+    const ir = buildDocument(p, 'teacher')
+    const qParas = ir.paragraphs.filter((x) => x.style === 'question')
+    expect(qParas.map((x) => x.label)).toEqual(['1.', 'a.', '1.', '2.'])
+    expect(qParas.map((x) => x.restartNumbering)).toEqual([undefined, undefined, true, undefined])
+  })
+
+  it('综合题设置 restartNumbering 或内部某小题设置 restartNumbering 均正确重置题号', () => {
+    const p = createEmptyProject()
+    const compWithTitle = createComposite({
+      title: '材料一',
+      restartNumbering: true,
+      items: [
+        { id: 'c1-q1', type: 'question', question: createQuestion({ stem: [para('材料小题1')] }) },
+        { id: 'c1-q2', type: 'question', question: createQuestion({ stem: [para('材料小题2（重启）')], restartNumbering: true }) }
+      ]
+    })
+    const compNoTitle = createComposite({
+      title: '',
+      restartNumbering: true,
+      items: [
+        { id: 'c2-q1', type: 'question', question: createQuestion({ stem: [para('无标题综合题小题1')] }) }
+      ]
+    })
+    p.blocks = [
+      { id: 'q0', type: 'question', question: createQuestion({ stem: [para('前导题')] }) },
+      compWithTitle,
+      compNoTitle
+    ]
+    const ir = buildDocument(p, 'teacher')
+    const qParas = ir.paragraphs.filter((x) => x.style === 'question')
+    expect(qParas.map((x) => x.label)).toEqual(['1.', '1.', '1.', '1.'])
+    expect(ir.paragraphs.find((x) => x.sourceBlockId === compWithTitle.id && x.style === 'compositeTitle')?.restartNumbering).toBe(true)
+    expect(ir.paragraphs.find((x) => x.sourceBlockId === 'c1-q2' && x.style === 'question')?.restartNumbering).toBe(true)
+    expect(ir.paragraphs.find((x) => x.sourceBlockId === 'c2-q1' && x.style === 'question')?.restartNumbering).toBe(true)
   })
 })

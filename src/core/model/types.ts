@@ -274,6 +274,8 @@ export interface Question {
    * 不占用数字题号（墨案教案的例题与变式）。
    */
   numberStyle?: 'variant'
+  /** 从本题开始题号重新从 1 编号（与变式题互斥） */
+  restartNumbering?: boolean
   /** 来源信息，便于去重与溯源 */
   source?: {
     /** 题库导出的题目标识，样例图片替代文字中的 @@@<uuid> */
@@ -375,6 +377,8 @@ export interface CompositeBlock {
   review?: RichText
   /** 重点题：教师版题目前显示【重点题】 */
   important?: boolean
+  /** 从本综合题开始题号重新从 1 编号 */
+  restartNumbering?: boolean
   analysis: RichText
   /** 解析中的插图（仅教师版，位置同知识点插图） */
   analysisFigures?: QuestionFigure[]

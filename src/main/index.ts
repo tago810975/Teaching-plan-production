@@ -32,8 +32,10 @@ import {
 } from './user-templates'
 import { importDocxFiles } from './import-io'
 import { existingExportFiles, exportWord } from './export-io'
+import { exportPdf } from './pdf-export'
 import { defaultExportDir, dialogDir, rememberDialogDir, rememberExportDir } from './dialog-dirs'
-import type { ExportRequest, PickedFile, SavePresetLayoutRequest } from '@shared/ipc'
+import type { ExportPdfRequest, ExportRequest, PickedFile, SavePresetLayoutRequest } from '@shared/ipc'
+import type { ExportFormat } from '@shared/export-name'
 import type { Variant } from '@core/model/types'
 import {
   ensureProjectExtension,
@@ -314,8 +316,8 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.defaultExportDir, (_event, projectPath: string | null) => defaultExportDir(projectPath))
 
-  ipcMain.handle(IPC.exportCheck, (_event, dir: string, baseName: string, variants: Variant[], points?: boolean) =>
-    existingExportFiles(dir, baseName, variants, points === true)
+  ipcMain.handle(IPC.exportCheck, (_event, dir: string, baseName: string, variants: Variant[], points?: boolean, formats?: ExportFormat[]) =>
+    existingExportFiles(dir, baseName, variants, points === true, formats)
   )
   ipcMain.handle(IPC.getExportPointsDefault, () => getExportPointsDefault())
   ipcMain.handle(IPC.getMathUpright, () => getMathUpright())
@@ -337,6 +339,16 @@ function registerIpc(): void {
       return { ok: true, value }
     } catch (err) {
       return { ok: false, error: `导出失败：${describeError(err)}` }
+    }
+  })
+
+  ipcMain.handle(IPC.exportPdf, async (_event, req: ExportPdfRequest) => {
+    try {
+      const value = await exportPdf(req)
+      await rememberExportDir(req.projectPath ?? null, req.dir).catch(() => undefined)
+      return { ok: true, value }
+    } catch (err) {
+      return { ok: false, error: `导出 PDF 失败：${describeError(err)}` }
     }
   })
 

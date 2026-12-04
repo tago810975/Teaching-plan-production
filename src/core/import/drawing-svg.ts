@@ -114,13 +114,14 @@ function group(g: Element, ctx: Ctx, isRoot: boolean): string {
   const sy = chExt.cy > 0 ? ext.cy / chExt.cy : 1
   const ox = isRoot ? 0 : off.x
   const oy = isRoot ? 0 : off.y
+  const outer = shapeTransform(xfrm, { x: ox, y: oy, cx: ext.cx, cy: ext.cy })
   let inner = ''
   for (const c of children(g)) {
     if (c.localName === 'wsp') inner += shape(c, ctx)
     else if (c.localName === 'grpSp') inner += group(c, ctx, false)
     else if (c.localName === 'pic') inner += picture(c, ctx)
   }
-  return `<g transform="translate(${ox} ${oy}) scale(${sx} ${sy}) translate(${-chOff.x} ${-chOff.y})">${inner}</g>`
+  return `<g transform="${outer} scale(${sx} ${sy}) translate(${-chOff.x} ${-chOff.y})">${inner}</g>`
 }
 
 // ---------------- 形状 ----------------
@@ -672,10 +673,18 @@ function picture(pic: Element, ctx: Ctx): string {
   const b = crop('b')
   // 用嵌套 SVG 的 viewBox 实现裁剪：图片按 1×1 拉伸，viewBox 只取保留的部分
   const href = `data:${img.mime};base64,${img.base64}`
-  return (
-    `<svg x="${box.x}" y="${box.y}" width="${box.cx}" height="${box.cy}" viewBox="${l} ${t} ${Math.max(0.0001, 1 - l - r)} ${Math.max(0.0001, 1 - t - b)}" preserveAspectRatio="none">` +
-    `<image x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="${href}" xlink:href="${href}"/></svg>`
-  )
+  const hasTransform =
+    Number(xfrm.getAttribute('rot') ?? 0) !== 0 || xfrm.getAttribute('flipH') === '1' || xfrm.getAttribute('flipV') === '1'
+  const viewBox = `${l} ${t} ${Math.max(0.0001, 1 - l - r)} ${Math.max(0.0001, 1 - t - b)}`
+  const imgTag = `<image x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="${href}" xlink:href="${href}"/>`
+  if (hasTransform) {
+    return (
+      `<g transform="${shapeTransform(xfrm, box)}">` +
+      `<svg x="0" y="0" width="${box.cx}" height="${box.cy}" viewBox="${viewBox}" preserveAspectRatio="none">${imgTag}</svg>` +
+      `</g>`
+    )
+  }
+  return `<svg x="${box.x}" y="${box.y}" width="${box.cx}" height="${box.cy}" viewBox="${viewBox}" preserveAspectRatio="none">${imgTag}</svg>`
 }
 
 // ---------------- 工具 ----------------

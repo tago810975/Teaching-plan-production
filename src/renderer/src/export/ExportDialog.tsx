@@ -1,33 +1,85 @@
 /**
- * 导出 Word 对话框：选择版本（教案 / 学案）与保存位置。
+ * 导出文档对话框：选择导出格式（Word / PDF）、版本（教案 / 学案 / 汇总）与保存位置。
  */
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectBundle, Variant } from '@core/model/types'
 import { rasterizeForWord } from './rasterize'
-import { exportFileName, pointsFileName } from '@shared/export-name'
+import { exportFileName, pointsFileName, type ExportFormat } from '@shared/export-name'
 import { CollageText } from '../theme/CollageText'
 
 interface Props {
   bundle: ProjectBundle
   projectPath: string | null
+  /** 若由“导出 Word…”或“导出 PDF…”菜单指定格式，则预选该格式；未传则读取上次记忆的格式 */
+  initialFormats?: ExportFormat[]
   onDone: (files: string[]) => void
   onCancel: () => void
 }
+
+const FORMATS: ReadonlyArray<readonly [ExportFormat, string, string]> = [
+  ['docx', 'Word 文档（.docx）', '可继续在 Word / WPS 中编辑'],
+  ['pdf', 'PDF 文档（.pdf）', '与预览排版完全一致的矢量 PDF，直接打印或分发']
+]
 
 const VERSIONS: ReadonlyArray<readonly [Variant, string, string]> = [
   ['teacher', '教案', '教师版：含答案、知识点、重点难点与详解'],
   ['student', '学案', '学生版：只有题目，题后留出作答空间']
 ]
 
-export function ExportDialog({ bundle, projectPath, onDone, onCancel }: Props) {
+const FORMATS_STORAGE_KEY = 'editor.exportFormats'
+
+export function resolveInitialFormats(initial?: ExportFormat[]): ExportFormat[] {
+  if (initial !== undefined && initial.length > 0) return initial
+  try {
+    const raw = localStorage.getItem(FORMATS_STORAGE_KEY)
+    if (raw !== null) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter((x): x is ExportFormat => x === 'docx' || x === 'pdf')
+        if (valid.length > 0) return valid
+      }
+    }
+  } catch {
+    // 忽略存储读取失败
+  }
+  return ['docx']
+}
+
+function saveExportFormats(formats: ExportFormat[]): void {
+  try {
+    if (formats.length > 0) localStorage.setItem(FORMATS_STORAGE_KEY, JSON.stringify(formats))
+  } catch {
+    // 忽略存储写入失败
+  }
+}
+
+export function previewExportNames(baseName: string, variants: Variant[], points: boolean, formats: ExportFormat[]): string[] {
+  const name = baseName.trim() || '…'
+  return formats.flatMap((fmt) => [
+    ...variants.map((v) => exportFileName(name, v, fmt)),
+    ...(points ? [pointsFileName(name, fmt)] : [])
+  ])
+}
+
+export function exportDoneTitle(files: string[]): string {
+  const hasPdf = files.some((f) => /\.pdf$/i.test(f))
+  const hasDocx = files.some((f) => /\.docx$/i.test(f))
+  if (hasPdf && !hasDocx) return `已导出 ${files.length} 个 PDF 文档`
+  if (hasDocx && !hasPdf) return `已导出 ${files.length} 个 Word 文档`
+  return `已导出 ${files.length} 个文档`
+}
+
+export function ExportDialog({ bundle, projectPath, initialFormats, onDone, onCancel }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const [formats, setFormats] = useState<ExportFormat[]>(() => resolveInitialFormats(initialFormats))
   const [variants, setVariants] = useState<Variant[]>(['teacher', 'student'])
   // 知识点重点难点汇总：默认是否勾选由设置决定（默认不勾）
   const [points, setPoints] = useState(false)
   const [dir, setDir] = useState<string>('')
   const [baseName, setBaseName] = useState(bundle.project.meta.title)
-  const [busy, setBusy] = useState(false)
+  const [busyLabel, setBusyLabel] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const busy = busyLabel !== null
 
   useEffect(() => {
     dialogRef.current?.showModal()
@@ -35,24 +87,52 @@ export function ExportDialog({ bundle, projectPath, onDone, onCancel }: Props) {
     void window.api.getExportPointsDefault().then(setPoints)
   }, [projectPath])
 
+  const toggleFormat = (fmt: ExportFormat): void => {
+    setFormats((cur) => {
+      const next = cur.includes(fmt) ? cur.filter((x) => x !== fmt) : FORMATS.map(([x]) => x).filter((x) => x === fmt || cur.includes(x))
+      saveExportFormats(next)
+      return next
+    })
+  }
+
   const toggle = (v: Variant): void =>
     setVariants((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : VERSIONS.map(([x]) => x).filter((x) => x === v || cur.includes(x))))
 
+  const hasVersion = variants.length > 0 || points
+  const previewNames = formats.length === 0 || !hasVersion ? [] : previewExportNames(baseName, variants, points, formats)
+
   const submit = async (): Promise<void> => {
-    if ((variants.length === 0 && !points) || dir === '' || baseName.trim() === '' || busy) return
+    if (formats.length === 0 || !hasVersion || dir === '' || baseName.trim() === '' || busy) return
     setError(null)
-    const existing = await window.api.exportCheck(dir, baseName.trim(), variants, points)
+    const name = baseName.trim()
+    const existing = await window.api.exportCheck(dir, name, variants, points, formats)
     if (existing.length > 0 && !window.confirm(`以下文件已存在，要覆盖吗？\n\n${existing.join('\n')}`)) return
-    setBusy(true)
+    const files: string[] = []
     try {
-      const replacementAssets = await rasterizeForWord(bundle)
-      const result = await window.api.exportWord({ bundle, variants, points, dir, projectPath, baseName: baseName.trim(), replacementAssets })
-      if (result.ok) onDone(result.value.files)
-      else setError(result.error)
+      if (formats.includes('docx')) {
+        setBusyLabel('正在导出 Word…')
+        const replacementAssets = await rasterizeForWord(bundle)
+        const result = await window.api.exportWord({ bundle, variants, points, dir, projectPath, baseName: name, replacementAssets })
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        files.push(...result.value.files)
+      }
+      if (formats.includes('pdf')) {
+        setBusyLabel('正在导出 PDF…')
+        const result = await window.api.exportPdf({ bundle, variants, points, dir, projectPath, baseName: name })
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        files.push(...result.value.files)
+      }
+      onDone(files)
     } catch (err) {
       setError(`导出失败：${err instanceof Error ? err.message : String(err)}`)
     } finally {
-      setBusy(false)
+      setBusyLabel(null)
     }
   }
 
@@ -66,7 +146,20 @@ export function ExportDialog({ bundle, projectPath, onDone, onCancel }: Props) {
         if (!busy) onCancel()
       }}
     >
-      <h2 id="export-title"><CollageText text="导出 Word" /></h2>
+      <h2 id="export-title"><CollageText text="导出文档" /></h2>
+
+      <div className="field">
+        <span className="field-label">导出格式</span>
+        {FORMATS.map(([fmt, name, hint]) => (
+          <label key={fmt} className="checkbox export-version">
+            <input type="checkbox" checked={formats.includes(fmt)} onChange={() => toggleFormat(fmt)} />
+            <span>
+              {name}
+              <span className="field-hint export-version-hint">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
 
       <div className="field">
         <span className="field-label">导出版本</span>
@@ -94,9 +187,11 @@ export function ExportDialog({ bundle, projectPath, onDone, onCancel }: Props) {
         </label>
         <input id="export-name" type="text" value={baseName} onChange={(e) => setBaseName(e.target.value)} />
         <p className="field-hint">
-          {variants.length === 0 && !points
-            ? '请至少选择一个版本'
-            : [...variants.map((v) => exportFileName(baseName.trim() || '…', v)), ...(points ? [pointsFileName(baseName.trim() || '…')] : [])].join('、')}
+          {formats.length === 0
+            ? '请至少选择一种导出格式'
+            : !hasVersion
+              ? '请至少选择一个版本'
+              : previewNames.join('、')}
         </p>
       </div>
 
@@ -125,10 +220,10 @@ export function ExportDialog({ bundle, projectPath, onDone, onCancel }: Props) {
         <button
           type="button"
           className="primary"
-          disabled={busy || (variants.length === 0 && !points) || baseName.trim() === '' || dir === ''}
+          disabled={busy || formats.length === 0 || !hasVersion || baseName.trim() === '' || dir === ''}
           onClick={() => void submit()}
         >
-          {busy ? '正在导出…' : '导出'}
+          {busyLabel ?? '导出'}
         </button>
       </div>
     </dialog>
@@ -141,7 +236,7 @@ const DONE_NOTICE_MS = 8000
 const DONE_NOTICE_FADE_MS = 180
 
 /**
- * 导出完成提示（右下角的浮动卡片）：点文件名直接用 Word 打开，或打开所在文件夹。
+ * 导出完成提示（右下角的浮动卡片）：点文件名直接用默认程序打开，或打开所在文件夹。
  * 8 秒后自动淡出关闭；鼠标停在提示上或焦点在提示内时暂停计时，离开后重新计时；
  * 打开文件出错时不自动关闭，留给用户看清原因。
  */
@@ -194,21 +289,24 @@ export function ExportDoneNotice({ files, onDismiss }: { files: string[]; onDism
     >
       <div className="export-toast-head">
         <span className="export-toast-mark" aria-hidden="true" />
-        <p className="export-toast-title">已导出 {files.length} 个 Word 文档</p>
+        <p className="export-toast-title">{exportDoneTitle(files)}</p>
         <button type="button" className="export-toast-close" aria-label="关闭" title="关闭" onClick={onDismiss}>
           ×
         </button>
       </div>
       <ul className="export-toast-files">
-        {files.map((f) => (
-          <li key={f}>
-            <button type="button" className="export-toast-file" title={`用 Word 打开：${f}`} onClick={() => open(f)}>
-              <span className="file-icon file-icon--docx" aria-hidden="true" />
-              <span className="export-toast-file-name">{f.split(/[\\/]/).pop()}</span>
-              <span className="export-toast-open">打开</span>
-            </button>
-          </li>
-        ))}
+        {files.map((f) => {
+          const isPdf = /\.pdf$/i.test(f)
+          return (
+            <li key={f}>
+              <button type="button" className="export-toast-file" title={`打开：${f}`} onClick={() => open(f)}>
+                <span className={`file-icon ${isPdf ? 'file-icon--pdf' : 'file-icon--docx'}`} aria-hidden="true" />
+                <span className="export-toast-file-name">{f.split(/[\\/]/).pop()}</span>
+                <span className="export-toast-open">打开</span>
+              </button>
+            </li>
+          )
+        })}
       </ul>
       {openError !== null && <p className="field-error">{openError}</p>}
       <div className="export-toast-actions">

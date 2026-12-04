@@ -242,4 +242,25 @@ describe('允许跨页导出：选择题多行选项不强行同页', () => {
     expect(optB).not.toContain('<w:keepNext/>')
     expect(optB).toContain('<w:keepLines/>')
   })
+
+  it('单题设置从 1 重新编号时，导出 Word 从该题起使用新的 startOverride=1 编号实例', async () => {
+    const bundle = createEmptyBundle()
+    bundle.project.blocks = [
+      { id: newId(), type: 'question', question: createQuestion({ stem: [para('导出一题')] }) },
+      { id: newId(), type: 'question', question: createQuestion({ stem: [para('导出二题')] }) },
+      { id: newId(), type: 'question', question: createQuestion({ stem: [para('导出三题重启')], restartNumbering: true }) },
+      { id: newId(), type: 'question', question: createQuestion({ stem: [para('导出四题跟从')] }) }
+    ]
+    const { doc, numbering } = await exportParts(bundle, 'teacher')
+    expect(numbering).toMatch(/<w:num w:numId="9000"><w:abstractNumId w:val="\d+"\/><w:lvlOverride w:ilvl="\d"><w:startOverride w:val="1"\/>/)
+    const paras = doc.match(/<w:p>.*?<\/w:p>/gs) ?? []
+    const q1 = paras.find((p) => p.includes('导出一题'))!
+    const q2 = paras.find((p) => p.includes('导出二题'))!
+    const q3 = paras.find((p) => p.includes('导出三题重启'))!
+    const q4 = paras.find((p) => p.includes('导出四题跟从'))!
+    expect(q1).not.toContain('<w:numId w:val="9000"/>')
+    expect(q2).not.toContain('<w:numId w:val="9000"/>')
+    expect(q3).toContain('<w:numId w:val="9000"/>')
+    expect(q4).toContain('<w:numId w:val="9000"/>')
+  })
 })

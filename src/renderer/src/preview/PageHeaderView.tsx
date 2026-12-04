@@ -4,8 +4,10 @@
 import type { CSSProperties } from 'react'
 import {
   HEADER_DISTANCE_TWIP,
+  HEADER_PHONE_BOLD,
+  HEADER_PHONE_COLOR,
+  HEADER_PHONE_SIZE_HALF_PT,
   HEADER_SIZE_HALF_PT,
-  HEADER_TAB_CENTER_TWIP,
   HEADER_TAB_RIGHT_TWIP,
   WATERMARK_OFFSET_EMU
 } from '@core/document/header'
@@ -44,7 +46,6 @@ export function PageWatermark({ header, page, assetUrls }: Omit<Props, 'selected
 }
 
 export function PageHeaderView({ header, page, assetUrls, selected, onSelect }: Props) {
-  const centerPt = twipToPt(HEADER_TAB_CENTER_TWIP)
   const rightPt = twipToPt(HEADER_TAB_RIGHT_TWIP)
   return (
     <header
@@ -61,12 +62,26 @@ export function PageHeaderView({ header, page, assetUrls, selected, onSelect }: 
         <img className="page-header-logo" src={assetUrls.get(header.logo.assetId)} alt="" style={size(header.logo)} />
       )}
       <div className="page-header-line" style={{ width: `${rightPt}pt` }}>
-        <span>{header.left}</span>
+        <span className="page-header-left">{header.left}</span>
         {header.phone !== '' && (
-          // 居中制表位：内容以 centerPt 为中心
-          <span className="page-header-phone" style={{ left: `${centerPt}pt` }}>
+          <span
+            className="page-header-phone"
+            style={{
+              fontSize: `${HEADER_PHONE_SIZE_HALF_PT / 2}pt`,
+              fontWeight: HEADER_PHONE_BOLD ? 'bold' : undefined,
+              color: `#${HEADER_PHONE_COLOR}`
+            }}
+          >
             {header.phoneIcon !== undefined && (
-              <img src={assetUrls.get(header.phoneIcon.assetId)} alt="" style={size(header.phoneIcon)} />
+              <>
+                <img
+                  className="page-header-phone-icon"
+                  src={assetUrls.get(header.phoneIcon.assetId)}
+                  alt=""
+                  style={size(header.phoneIcon)}
+                />
+                {' '}
+              </>
             )}
             {header.phone}
           </span>

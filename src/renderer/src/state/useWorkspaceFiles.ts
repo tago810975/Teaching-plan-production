@@ -3,6 +3,7 @@
  * 以及响应菜单、关闭窗口、双击 .tplan 文件打开。
  */
 import { useCallback, useEffect, useRef, useState, type Dispatch } from 'react'
+import type { ExportFormat } from '@shared/export-name'
 import type { MenuCommand } from '@shared/ipc'
 import type { ProjectBundle } from '@core/model/types'
 import { getPreset } from '@core/presets'
@@ -33,7 +34,7 @@ export interface WorkspaceFiles {
 
 export interface WorkspaceFileOptions {
   onRequestNew?: () => void
-  onRequestExport?: (tabId: string) => void
+  onRequestExport?: (tabId: string, format?: ExportFormat) => void
 }
 
 export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAction>, options: WorkspaceFileOptions): WorkspaceFiles {
@@ -167,7 +168,10 @@ export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAct
           if (tab !== null) void save(tab.id, true)
           break
         case 'export-word':
-          if (tab !== null) optionsRef.current.onRequestExport?.(tab.id)
+          if (tab !== null) optionsRef.current.onRequestExport?.(tab.id, 'docx')
+          break
+        case 'export-pdf':
+          if (tab !== null) optionsRef.current.onRequestExport?.(tab.id, 'pdf')
           break
         case 'close':
           if (tab !== null) void closeTab(tab.id)
