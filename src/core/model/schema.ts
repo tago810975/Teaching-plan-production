@@ -116,6 +116,12 @@ export const lineSpacing = z.object({
 
 const variant = z.enum(['teacher', 'student'])
 
+const headerImage = z.object({
+  assetId: z.string(),
+  widthEmu: z.number().positive(),
+  heightEmu: z.number().positive()
+})
+
 const figure = z.object({
   assetId: z.string(),
   widthEmu: z.number().positive(),
@@ -197,7 +203,9 @@ const block = z.discriminatedUnion('type', [
     type: z.literal('section'),
     text: z.string(),
     restartNumbering: z.boolean().optional(),
-    pageBreakBefore: z.boolean().optional()
+    pageBreakBefore: z.boolean().optional(),
+    onlyIn: variant.optional(),
+    icon: headerImage.optional()
   }),
   z.object({ id: z.string(), type: z.literal('worksheet'), title: z.string(), fields: z.array(z.string()) }),
   z.object({
@@ -245,12 +253,6 @@ const block = z.discriminatedUnion('type', [
   })
 ])
 
-const headerImage = z.object({
-  assetId: z.string(),
-  widthEmu: z.number().positive(),
-  heightEmu: z.number().positive()
-})
-
 export const projectSchema = z.object({
   meta: z.object({
     title: z.string(),
@@ -268,6 +270,7 @@ export const projectSchema = z.object({
   layout: z.object({
     keepQuestionTogether: z.object({ teacher: z.boolean(), student: z.boolean() }),
     keepKnowledgeTogether: z.object({ teacher: z.boolean(), student: z.boolean() }),
+    keepTableTogether: z.object({ teacher: z.boolean(), student: z.boolean() }).optional(),
     optionStops,
     difficultyDisplay: z.enum(['both', 'grade', 'stars', 'none']),
     lineSpacing: lineSpacing.optional(),

@@ -14,12 +14,20 @@ import { decodeSummary } from '@core/project-file/codec'
 import { PROJECT_FILE_EXTENSION } from '@core/project-file/format'
 import { withTemplateDefaults } from '@core/template/defaults'
 import type { ProjectBundle, Asset, Block } from '@core/model/types'
-import type { LibraryListing, OpenedProject, ProjectListItem } from '@shared/ipc'
+import type { GroupFileItem, HomeOrganization, LibraryListing, OpenedProject, ProjectListItem } from '@shared/ipc'
+import {
+  removePathFromOrganization,
+  renamePathInOrganization,
+  sanitizeHomeOrganization
+} from '@shared/home-groups'
+import { describeGroupFiles } from './files'
 import { isProjectFilePath, sanitizeFileName, writeProjectFile } from './project-io'
 import { readTemplateDefaults } from './template-io'
 import { getPreset, isBuiltinPreset, layoutFromPreset, presetLayoutDefaultsSchema, type PresetLayoutDefaults } from '@core/presets'
 import { sanitizeSchemes, type OptionStopScheme } from '@core/model/option-stop-schemes'
 import { DEFAULT_THEME, isThemeId, sanitizeEffectsOff, type ThemeEffectsOff, type ThemeId } from '@shared/themes'
+import { sanitizeShortcuts, type ShortcutMap } from '@shared/shortcuts'
+import { clampPreviewZoom } from '@shared/shortcuts'
 
 const MAX_RECENT = 30
 /** 扫描库目录时的最大子目录深度（库目录本身为 0） */
@@ -43,6 +51,12 @@ interface Settings {
   themeEffectsOff?: unknown
   /** 内置格式预设的自定义版式覆盖（用户从学案“版式设置”保存到内置预设时记录） */
   builtinPresetOverrides?: unknown
+  /** 首页左侧栏：常用目录（挂载）与文档分组（虚拟分组） */
+  homeOrganization?: unknown
+  /** 自定义快捷键 */
+  shortcuts?: unknown
+  /** 默认预览缩放倍数 */
+  defaultPreviewZoom?: number
 }
 
 interface RecentEntry {
@@ -360,4 +374,63 @@ export async function getThemeEffectsOff(): Promise<ThemeEffectsOff> {
 export async function setThemeEffectsOff(value: unknown): Promise<void> {
   const settings = await readJsonFile<Settings>(settingsPath(), {})
   await writeFile(settingsPath(), JSON.stringify({ ...settings, themeEffectsOff: sanitizeEffectsOff(value) }, null, 2))
+}
+
+/** 自定义快捷键 */
+export async function getShortcuts(): Promise<ShortcutMap> {
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  return sanitizeShortcuts(settings.shortcuts)
+}
+
+export async function setShortcuts(raw: unknown): Promise<ShortcutMap> {
+  const clean = sanitizeShortcuts(raw)
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  await mkdir(app.getPath('userData'), { recursive: true })
+  await writeFile(settingsPath(), JSON.stringify({ ...settings, shortcuts: clean }, null, 2))
+  return clean
+}
+
+/** 默认预览缩放倍数（1 = 100% 自适应窗口） */
+export async function getDefaultPreviewZoom(): Promise<number> {
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  return clampPreviewZoom(typeof settings.defaultPreviewZoom === 'number' ? settings.defaultPreviewZoom : 1)
+}
+
+export async function setDefaultPreviewZoom(factor: unknown): Promise<number> {
+  const clean = clampPreviewZoom(typeof factor === 'number' ? factor : 1)
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  await mkdir(app.getPath('userData'), { recursive: true })
+  await writeFile(settingsPath(), JSON.stringify({ ...settings, defaultPreviewZoom: clean }, null, 2))
+  return clean
+}
+
+// ---------- 首页常用目录与文档分组 ----------
+
+export async function getHomeOrganization(): Promise<HomeOrganization> {
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  return sanitizeHomeOrganization(settings.homeOrganization)
+}
+
+export async function setHomeOrganization(raw: unknown): Promise<HomeOrganization> {
+  const clean = sanitizeHomeOrganization(raw)
+  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  await mkdir(app.getPath('userData'), { recursive: true })
+  await writeFile(settingsPath(), JSON.stringify({ ...settings, homeOrganization: clean }, null, 2))
+  return clean
+}
+
+export async function renameInHomeOrganization(from: string, to: string): Promise<void> {
+  const current = await getHomeOrganization()
+  const { org, changed } = renamePathInOrganization(current, from, to)
+  if (changed) await setHomeOrganization(org)
+}
+
+export async function removeFromHomeOrganization(filePath: string): Promise<void> {
+  const current = await getHomeOrganization()
+  const { org, changed } = removePathFromOrganization(current, filePath)
+  if (changed) await setHomeOrganization(org)
+}
+
+export async function listGroupFiles(filePaths: string[]): Promise<GroupFileItem[]> {
+  return describeGroupFiles(filePaths, await getLibraryDir())
 }

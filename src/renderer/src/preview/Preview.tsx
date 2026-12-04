@@ -22,6 +22,7 @@ import { DocParagraphView, type MathRun, type OptionImageHandlers, type Paragrap
 import type { FigureChangeHandler } from './FigureImage'
 import { PageHeaderView, PageWatermark } from './PageHeaderView'
 import { measureAndPaginate, PT_TO_PX } from './layout'
+import { computeAltWheelPanDelta, computeCenteredZoomScroll, normalizeWheelDelta, type ViewportZoomSnapshot } from './zoom-scroll'
 
 /** 从大纲选中内容时，内容第一行在预览窗中的位置（自上而下的比例） */
 const REVEAL_AT = 0.2
@@ -56,11 +57,23 @@ interface Props {
   revealRequest?: { id: string; nonce: number } | null
   /** 待剪切虚化展示的块 ID 集合 */
   cutBlockIds?: ReadonlySet<string>
+  /** 用户在工具栏/快捷键设置的预览放缩倍率（1 = 初始自适应比例） */
+  zoomFactor?: number
+  /** 左右平移预览滚动条的请求 */
+  panRequest?: { deltaX: number; nonce: number } | null
+  /** 重置到初始比例时同步回正水平滚动 */
+  resetScrollNonce?: number
+  /** 滚轮缩放回调（Ctrl+滚轮） */
+  onZoomStep?: (direction: 1 | -1) => void
 }
 
 export function Preview({
   revealRequest,
   cutBlockIds,
+  zoomFactor = 1,
+  panRequest,
+  resetScrollNonce = 0,
+  onZoomStep,
   ir,
   assetUrls,
   selectedBlockId,
@@ -84,7 +97,8 @@ export function Preview({
   const scrollRef = useRef<HTMLDivElement>(null)
   const [layout, setLayout] = useState<{ ir: DocIR; pages: PageSlice[][]; heights: number[] } | null>(null)
   const [fontsReady, setFontsReady] = useState(false)
-  const [zoom, setZoom] = useState(1)
+  const [fitZoom, setFitZoom] = useState(1)
+  const zoom = Math.max(0.1, fitZoom * (Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1))
 
   // 选项图片“全部一起缩放”的拖动过程：哪道题、当前比例。松开后由工程数据接手
   const [groupDraft, setGroupDraft] = useState<{ blockId: string; scale: number } | null>(null)
@@ -136,7 +150,7 @@ export function Preview({
       const pagePx = pageWidthPt * PT_TO_PX
       const next = Math.min(1.5, Math.max(0.4, (contentWidth - 64) / pagePx))
       // 只在变化明显时更新，避免亚像素抖动引起的反复重排
-      setZoom((z) => (Math.abs(z - next) < 0.002 ? z : next))
+      setFitZoom((z) => (Math.abs(z - next) < 0.002 ? z : next))
     }
     const style = getComputedStyle(el)
     fit(el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
@@ -185,6 +199,142 @@ export function Preview({
     scrollToPending()
   }, [revealRequest, scrollToPending])
 
+  // 快捷键左右平移预览视图
+  useEffect(() => {
+    if (panRequest === null || panRequest === undefined || panRequest.deltaX === 0) return
+    const container = scrollRef.current
+    if (container === null) return
+    container.scrollBy({ left: panRequest.deltaX, behavior: 'smooth' })
+  }, [panRequest])
+
+  // 还原默认比例时水平居中滚动位置
+  useEffect(() => {
+    if (resetScrollNonce === 0) return
+    const container = scrollRef.current
+    if (container !== null) {
+      const nextLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2)
+      container.scrollLeft = nextLeft
+      if (viewportSnapRef.current !== null) viewportSnapRef.current.scrollLeft = nextLeft
+    }
+  }, [resetScrollNonce])
+
+  // 中心放大：缩放比例变化后，保持视口水平中心与垂直中心对应的页面位置不动
+  const viewportSnapRef = useRef<ViewportZoomSnapshot | null>(null)
+  const latestMetricsRef = useRef({ zoom, zoomFactor })
+  latestMetricsRef.current = { zoom, zoomFactor }
+
+  const syncViewportSnapshot = useCallback((el: HTMLDivElement) => {
+    const style = getComputedStyle(el)
+    const padTop = parseFloat(style.paddingTop) || 0
+    const padBottom = parseFloat(style.paddingBottom) || 0
+    viewportSnapRef.current = {
+      zoom: latestMetricsRef.current.zoom,
+      zoomFactor: latestMetricsRef.current.zoomFactor,
+      scrollWidth: el.scrollWidth,
+      scrollHeight: el.scrollHeight,
+      scrollLeft: el.scrollLeft,
+      scrollTop: el.scrollTop,
+      clientWidth: el.clientWidth,
+      clientHeight: el.clientHeight,
+      padTop,
+      padBottom
+    }
+  }, [])
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current
+    if (el !== null) syncViewportSnapshot(el)
+  }, [syncViewportSnapshot])
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (el === null) return
+    const prev = viewportSnapRef.current
+    const style = getComputedStyle(el)
+    const padTop = parseFloat(style.paddingTop) || 0
+    const padBottom = parseFloat(style.paddingBottom) || 0
+    if (
+      prev !== null &&
+      prev.zoomFactor !== zoomFactor &&
+      prev.zoom > 0 &&
+      prev.scrollWidth > 0 &&
+      prev.scrollHeight > 0
+    ) {
+      const target = computeCenteredZoomScroll(prev, {
+        zoom,
+        scrollWidth: el.scrollWidth,
+        scrollHeight: el.scrollHeight,
+        clientWidth: el.clientWidth,
+        clientHeight: el.clientHeight,
+        padTop,
+        padBottom
+      })
+      el.scrollLeft = target.scrollLeft
+      el.scrollTop = target.scrollTop
+    }
+    viewportSnapRef.current = {
+      zoom,
+      zoomFactor,
+      scrollWidth: el.scrollWidth,
+      scrollHeight: el.scrollHeight,
+      scrollLeft: el.scrollLeft,
+      scrollTop: el.scrollTop,
+      clientWidth: el.clientWidth,
+      clientHeight: el.clientHeight,
+      padTop,
+      padBottom
+    }
+  }, [zoom, zoomFactor, layout])
+
+  // Ctrl + 滚轮：快捷放缩预览；Alt + 滚轮：左右平移预览
+  const onZoomStepRef = useRef(onZoomStep)
+  onZoomStepRef.current = onZoomStep
+  const wheelAccumRef = useRef<{ sum: number; timer: ReturnType<typeof setTimeout> | null }>({ sum: 0, timer: null })
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el === null) return
+    const WHEEL_ZOOM_THRESHOLD = 40
+    const onWheel = (e: WheelEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        e.preventDefault()
+        e.stopPropagation()
+        const stepFn = onZoomStepRef.current
+        if (stepFn === undefined) return
+        const dy = normalizeWheelDelta(e.deltaY, e.deltaMode, el.clientHeight)
+        if (dy === 0) return
+        const state = wheelAccumRef.current
+        state.sum += dy
+        if (state.timer !== null) clearTimeout(state.timer)
+        state.timer = setTimeout(() => {
+          state.sum = 0
+          state.timer = null
+        }, 150)
+        if (Math.abs(state.sum) >= WHEEL_ZOOM_THRESHOLD) {
+          stepFn(state.sum < 0 ? 1 : -1)
+          state.sum = 0
+        }
+        return
+      }
+      if (e.altKey && !(e.ctrlKey || e.metaKey)) {
+        e.preventDefault()
+        e.stopPropagation()
+        const dx = computeAltWheelPanDelta(e, el.clientWidth)
+        if (dx !== 0) {
+          el.scrollLeft += dx
+          syncViewportSnapshot(el)
+        }
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      if (wheelAccumRef.current.timer !== null) {
+        clearTimeout(wheelAccumRef.current.timer)
+        wheelAccumRef.current.timer = null
+      }
+    }
+  }, [syncViewportSnapshot])
+
   const bodyStyle: CSSProperties = {
     position: 'absolute',
     top: `${twipToPt(ir.bodyTopTwip)}pt`,
@@ -200,7 +350,7 @@ export function Preview({
     <StylesContext.Provider value={ir.styles ?? STYLE_SPECS}>
     <TableResizeContext.Provider value={onTableWidths ?? null}>
     <ImageMenuContext.Provider value={onImageMenu ?? null}>
-    <div className="preview" ref={scrollRef}>
+    <div className="preview" ref={scrollRef} onScroll={handleScroll}>
       <div className="preview-measure" aria-hidden="true">
         <div ref={measureRef} style={{ width: bodyStyle.width }}>
           {ir.paragraphs.map((p) => (
@@ -212,7 +362,7 @@ export function Preview({
       {/* 缩放：页面始终按原尺寸排版（与测量区一致，断行、分页不随缩放变化），再整体缩小或放大显示；
           外框按缩放后的尺寸占位。不用 CSS zoom——它会按缩放后的字号重新排版，断行与测量不一致，
           文字也按小字号绘制，Windows 上加粗的小字带彩色边（发绿） */}
-      <div className="preview-pages" data-zoom={zoom}>
+      <div className="preview-pages" data-zoom={zoom} data-zoom-factor={zoomFactor}>
         {current.map((indices, pageIndex) => (
           <div key={pageIndex} className="page-frame" style={{ width: `${pageWidthPt * zoom}pt`, height: `${pageHeightPt * zoom}pt` }}>
           <section
@@ -235,9 +385,10 @@ export function Preview({
                 // 段距合并、页顶省去段前：段落上移被省去的间距（与分页计算一致）
                 const pull = slice.pullUp ?? 0
                 const whole = slice.from === 0 && slice.to === undefined
+                const isTableSlice = slice.tableRowRange !== undefined
                 const view = (
                   <DocParagraphView
-                    key={p.key}
+                    key={isTableSlice ? `${p.key}@r${slice.tableRowRange!.start}` : p.key}
                     paragraph={p}
                     assetUrls={assetUrls}
                     selected={p.sourceBlockId === selectedBlockId}
@@ -249,10 +400,11 @@ export function Preview({
                     {...(p.style === 'option' && optionHandlers !== undefined
                       ? { optionImages: groupHandlers !== undefined && groupDraft?.blockId === p.sourceBlockId ? groupHandlers : optionHandlers }
                       : {})}
-                    {...(whole && pull > 0 ? { pullUpPx: pull } : {})}
+                    {...(isTableSlice ? { tableRowRange: slice.tableRowRange } : {})}
+                    {...((whole || (isTableSlice && slice.tableRowRange!.start === 0)) && pull > 0 ? { pullUpPx: pull } : {})}
                   />
                 )
-                if (whole) return view
+                if (whole || isTableSlice) return view
                 // 跨页的段落：本页只显示 from 到 to 这一段
                 const end = slice.to ?? heights[slice.index] ?? 0
                 return (

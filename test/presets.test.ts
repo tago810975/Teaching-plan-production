@@ -267,6 +267,7 @@ describe('从学案版式设置保存到预设与内置预设覆盖', () => {
     expect(extracted).toEqual({
       keepQuestionTogether: { teacher: true, student: false },
       keepKnowledgeTogether: { teacher: true, student: true },
+      keepTableTogether: { teacher: true, student: true },
       lineSpacing: { heading: 1.4, question: 1, knowledge: 1, body: 1.25, table: 1.5 },
       questionFields: { review: true, important: false, origin: true },
       difficultyDisplay: 'grade',
@@ -288,6 +289,7 @@ describe('从学案版式设置保存到预设与内置预设覆盖', () => {
     expect(freshLayout).toEqual({
       keepQuestionTogether: { teacher: true, student: false },
       keepKnowledgeTogether: { teacher: true, student: true },
+      keepTableTogether: { teacher: true, student: true },
       optionStops: { two: [4800], four: [2400, 4800, 7200] },
       difficultyDisplay: 'grade',
       mathUpright: false

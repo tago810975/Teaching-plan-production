@@ -1,16 +1,37 @@
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../src/renderer/src/formula/context', () => ({
+  useOpenFormulaEditor: () => undefined
+}))
+vi.mock('../../src/renderer/src/state/mathUpright', () => ({
+  useMathUpright: () => true
+}))
+vi.mock('../../src/renderer/src/state/optionStopSchemes', () => ({
+  useOptionStopSchemes: () => [[], async () => {}]
+}))
+vi.mock('../../src/renderer/src/state/presetsStore', () => ({
+  usePresetsVersion: () => 0,
+  applyTemplateCatalog: () => {}
+}))
 import { buildDocument } from '@core/document/build'
+import type { DocTable } from '@core/document/ir'
 import { STYLE_SPECS } from '@core/document/styles'
 import { A4_PAGE } from '@core/document/units'
 import { createEmptyProject, createQuestion, newId, para } from '@core/model/factory'
+import { getPreset, layoutFromPreset } from '@core/presets'
+import { Inspector } from '../../src/renderer/src/panels/Inspector'
 import { DocParagraphView } from '../../src/renderer/src/preview/DocParagraphView'
+import { validTableSplitRowIndices } from '../../src/renderer/src/preview/layout'
 import { PageHeaderView } from '../../src/renderer/src/preview/PageHeaderView'
 import { StylesContext } from '../../src/renderer/src/preview/styles-context'
 
-function renderPara(p: ReturnType<typeof buildDocument>['paragraphs'][number]): string {
+function renderPara(
+  p: ReturnType<typeof buildDocument>['paragraphs'][number],
+  extra?: { tableRowRange?: { start: number; end: number } }
+): string {
   return renderToStaticMarkup(
     createElement(
       StylesContext.Provider,
@@ -18,7 +39,8 @@ function renderPara(p: ReturnType<typeof buildDocument>['paragraphs'][number]): 
       createElement(DocParagraphView, {
         paragraph: p,
         assetUrls: new Map<string, string>(),
-        selected: false
+        selected: false,
+        ...extra
       })
     )
   )
@@ -112,5 +134,115 @@ describe('预览段落排版细节与导出一致', () => {
     expect(lineRule).toContain('align-items: baseline')
     expect(phoneRule).toContain('SimSun')
     expect(phoneRule).not.toContain("'TP Latin'")
+  })
+
+  it('大纲栏二级栏目标题相对一级标题明显缩进，三级题型进一步缩进', () => {
+    const css = readFileSync('src/renderer/src/styles/app.css', 'utf8')
+    const px = (pattern: RegExp): number => {
+      const m = pattern.exec(css)
+      expect(m).not.toBeNull()
+      return Number(m![1])
+    }
+    const foldable = px(/\.outline-item--foldable\s*\{[^}]*padding-left:\s*(\d+)px/)
+    const sectionFoldable = px(/\.outline-item--section\.outline-item--foldable\s*\{[^}]*padding-left:\s*(\d+)px/)
+    const topicFoldable = px(/\.outline-item--topic\.outline-item--foldable[^{]*\{[^}]*padding-left:\s*(\d+)px/)
+    expect(sectionFoldable).toBeGreaterThanOrEqual(foldable + 10)
+    expect(topicFoldable).toBeGreaterThan(sectionFoldable)
+  })
+
+  it('表格按行跨页：validTableSplitRowIndices 自动避开纵向合并单元格，DocParagraphView 按 tableRowRange 切片渲染', () => {
+    const cell = (text: string, rowSpan?: number) => ({
+      paragraphs: [{ runs: [{ kind: 'text' as const, text }] }],
+      ...(rowSpan !== undefined ? { rowSpan } : {})
+    })
+    const plainRows: DocTable['rows'] = [
+      { cells: [cell('R1A'), cell('R1B')] },
+      { cells: [cell('R2A'), cell('R2B')] },
+      { cells: [cell('R3A'), cell('R3B')] },
+      { cells: [cell('R4A'), cell('R4B')] }
+    ]
+    expect(validTableSplitRowIndices(plainRows)).toEqual([1, 2, 3])
+
+    const mergedRows: DocTable['rows'] = [
+      { cells: [cell('表头左'), cell('表头右')] },
+      { cells: [cell('跨两行', 2), cell('行2右')] },
+      { cells: [cell('行3右')] },
+      { cells: [cell('行4左'), cell('行4右')] }
+    ]
+    // 第 2 行被第 1 行 rowSpan=2 覆盖，不能在第 2 行前断开
+    expect(validTableSplitRowIndices(mergedRows)).toEqual([1, 3])
+
+    const project = createEmptyProject()
+    project.layout = { ...project.layout, keepTableTogether: { teacher: false, student: false } }
+    project.blocks = [
+      {
+        id: newId(),
+        type: 'paragraph',
+        content: [
+          {
+            inlines: [
+              {
+                type: 'table',
+                colWidthsTwip: [3000, 3000],
+                rows: [0, 1, 2, 3].map((r) => ({
+                  cells: [
+                    { content: [{ inlines: [{ type: 'text', text: `行${r + 1}列1` }] }] },
+                    { content: [{ inlines: [{ type: 'text', text: `行${r + 1}列2` }] }] }
+                  ]
+                }))
+              }
+            ]
+          }
+        ]
+      }
+    ]
+    const tablePara = buildDocument(project, 'student').paragraphs[0]!
+    const headHtml = renderPara(tablePara, { tableRowRange: { start: 0, end: 2 } })
+    const tailHtml = renderPara(tablePara, { tableRowRange: { start: 2, end: 4 } })
+    expect(headHtml.match(/<tr>/g)).toHaveLength(2)
+    expect(headHtml).toContain('行1列1')
+    expect(headHtml).toContain('行2列1')
+    expect(headHtml).not.toContain('行3列1')
+    expect(headHtml).toContain('padding-bottom:0pt')
+
+    expect(tailHtml.match(/<tr>/g)).toHaveLength(2)
+    expect(tailHtml).toContain('行3列1')
+    expect(tailHtml).toContain('行4列1')
+    expect(tailHtml).not.toContain('行1列1')
+    expect(tailHtml).toContain('padding-top:0pt')
+  })
+
+  it('版式设置面板渲染“表格”跨页分组并按预设回显默认值', () => {
+    const project = createEmptyProject()
+    const defaultPreset = getPreset(project.presetId)
+    const html = renderToStaticMarkup(
+      createElement(Inspector, {
+        block: null,
+        header: null,
+        layout: project.layout,
+        assetUrls: new Map<string, string>(),
+        dispatch: () => {},
+        revision: 0,
+        preset: defaultPreset
+      })
+    )
+    const tableGroup = /<fieldset class="group"><legend>表格<\/legend>[\s\S]*?<\/fieldset>/.exec(html)?.[0] ?? ''
+    expect(tableGroup).toContain('<legend>表格</legend>')
+    expect(tableGroup.match(/aria-checked="true"[^>]*>整表同页<\/button>/g)).toHaveLength(2)
+
+    const splitPreset = { ...defaultPreset, keepTableTogether: { teacher: false, student: false } }
+    const splitHtml = renderToStaticMarkup(
+      createElement(Inspector, {
+        block: null,
+        header: null,
+        layout: layoutFromPreset(splitPreset),
+        assetUrls: new Map<string, string>(),
+        dispatch: () => {},
+        revision: 0,
+        preset: splitPreset
+      })
+    )
+    const splitTableGroup = /<fieldset class="group"><legend>表格<\/legend>[\s\S]*?<\/fieldset>/.exec(splitHtml)?.[0] ?? ''
+    expect(splitTableGroup.match(/aria-checked="true"[^>]*>允许跨页（节省纸张）<\/button>/g)).toHaveLength(2)
   })
 })

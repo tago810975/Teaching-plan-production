@@ -50,6 +50,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  width: max-content;
+  min-width: 100%;
   gap: 20px;
 }
 
@@ -273,6 +275,12 @@
 
 .run-image {
   vertical-align: middle;
+}
+
+.para-leading-icon {
+  display: inline-block;
+  vertical-align: -0.2em;
+  margin-right: 4pt;
 }
 
 .run-blank {

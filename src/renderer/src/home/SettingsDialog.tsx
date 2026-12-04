@@ -10,7 +10,29 @@ import { themeInfo } from '@shared/themes'
 import { effectOn, setEffect, useEffectsVersion, useTheme } from '../theme/theme'
 import { useDefaultPreset } from './PresetSelect'
 import { setMathUpright, useMathUpright } from '../state/mathUpright'
+import { setDefaultPreviewZoom, useDefaultPreviewZoom } from '../state/previewZoom'
+import { resetShortcuts, updateShortcut, useShortcuts } from '../state/shortcuts'
+import {
+  PREVIEW_ZOOM_MAX,
+  PREVIEW_ZOOM_MIN,
+  PREVIEW_ZOOM_STEP,
+  SHORTCUT_ITEMS,
+  eventToShortcutCombo,
+  findShortcutConflict,
+  formatShortcutLabel,
+  isDefaultShortcuts,
+  type ShortcutActionId
+} from '@shared/shortcuts'
 import { CollageText } from '../theme/CollageText'
+
+const PREVIEW_ZOOM_OPTIONS: readonly number[] = (() => {
+  const minPct = Math.round(PREVIEW_ZOOM_MIN * 100)
+  const maxPct = Math.round(PREVIEW_ZOOM_MAX * 100)
+  const stepPct = Math.round(PREVIEW_ZOOM_STEP * 100)
+  const list: number[] = []
+  for (let p = minPct; p <= maxPct; p += stepPct) list.push(p)
+  return list
+})()
 
 interface Props {
   libraryDir: string | null
@@ -21,16 +43,50 @@ interface Props {
 
 export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props) {
   const mathUpright = useMathUpright()
+  const defaultPreviewZoom = useDefaultPreviewZoom()
+  const shortcuts = useShortcuts()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [points, setPoints] = useState<boolean | null>(null)
   const [presetId, setPresetId] = useDefaultPreset()
   const [libraryError, setLibraryError] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
+  const [recordingId, setRecordingId] = useState<ShortcutActionId | null>(null)
+  const [shortcutNotice, setShortcutNotice] = useState<string | null>(null)
 
   useEffect(() => {
     dialogRef.current?.showModal()
     void window.api.getExportPointsDefault().then(setPoints)
   }, [])
+
+  useEffect(() => {
+    if (recordingId === null) return
+    const onKeyDown = (e: KeyboardEvent): void => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') {
+        setRecordingId(null)
+        setShortcutNotice(null)
+        return
+      }
+      if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') return
+      const combo = eventToShortcutCombo(e)
+      if (combo === null) {
+        setShortcutNotice('请配合 Ctrl 或 Alt 组合按键，或使用 F1–F12 功能键')
+        return
+      }
+      const conflict = findShortcutConflict(shortcuts, recordingId, combo)
+      if (conflict !== null) {
+        const label = SHORTCUT_ITEMS.find((item) => item.id === conflict)?.label ?? conflict
+        setShortcutNotice(`快捷键 ${formatShortcutLabel(combo)} 已被「${label}」占用`)
+        return
+      }
+      updateShortcut(recordingId, combo)
+      setRecordingId(null)
+      setShortcutNotice(null)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [recordingId, shortcuts])
 
   const changeLibrary = async (): Promise<void> => {
     setChoosing(true)
@@ -51,89 +107,158 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
       aria-labelledby="settings-title"
       onCancel={(e) => {
         e.preventDefault()
+        if (recordingId !== null) {
+          setRecordingId(null)
+          setShortcutNotice(null)
+          return
+        }
         onClose()
       }}
     >
       <h2 id="settings-title"><CollageText text="设置" /></h2>
 
-      <fieldset className="group">
-        <legend>配色</legend>
-        <ThemePicker label="配色" />
-        <ThemeEffects />
-      </fieldset>
+      <div className="settings-grid">
+        <fieldset className="group settings-card--tall">
+          <legend>配色</legend>
+          <ThemePicker label="配色" />
+          <ThemeEffects />
+        </fieldset>
 
-      <fieldset className="group">
-        <legend>教学案库</legend>
-        <div className="dialog-location">
-          <span className="dialog-path" title={libraryDir ?? undefined}>
-            {libraryDir ?? '正在读取…'}
-          </span>
-          {libraryDir !== null && (
-            <button type="button" onClick={() => window.api.revealInFolder(libraryDir)}>
-              打开文件夹
+        <WorkBuddySetting className="settings-card--tall" />
+
+        <fieldset className="group">
+          <legend>教学案库</legend>
+          <div className="dialog-location">
+            <span className="dialog-path" title={libraryDir ?? undefined}>
+              {libraryDir ?? '正在读取…'}
+            </span>
+            {libraryDir !== null && (
+              <button type="button" onClick={() => window.api.revealInFolder(libraryDir)}>
+                打开文件夹
+              </button>
+            )}
+            <button type="button" disabled={choosing} onClick={() => void changeLibrary()}>
+              更改…
             </button>
-          )}
-          <button type="button" disabled={choosing} onClick={() => void changeLibrary()}>
-            更改…
-          </button>
-        </div>
-        {libraryError !== null && <p className="field-error">{libraryError}</p>}
-        <p className="field-hint">新建的教学案保存在这里，首页会列出其中的全部教学案。</p>
-      </fieldset>
+          </div>
+          {libraryError !== null && <p className="field-error">{libraryError}</p>}
+          <p className="field-hint">新建的教学案保存在这里，首页会列出其中的全部教学案。</p>
+        </fieldset>
 
-      <fieldset className="group">
-        <legend>导入</legend>
-        <label className="settings-row" htmlFor="default-preset">
-          <span>默认格式预设</span>
-          <select
-            id="default-preset"
-            value={presetId}
-            onChange={(e) => {
-              setPresetId(e.target.value)
-              void window.api.setDefaultPreset(e.target.value)
-            }}
-          >
-            {allPresets().map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="field-hint">从 Word 文档新建、新建教学案时默认选中它，每次仍可以改。</p>
-      </fieldset>
+        <fieldset className="group">
+          <legend>预览</legend>
+          <label className="settings-row" htmlFor="default-preview-zoom">
+            <span>默认缩放倍数</span>
+            <select
+              id="default-preview-zoom"
+              value={String(Math.round(defaultPreviewZoom * 100))}
+              onChange={(e) => setDefaultPreviewZoom(Number(e.target.value) / 100)}
+            >
+              {PREVIEW_ZOOM_OPTIONS.map((pct) => (
+                <option key={pct} value={String(pct)}>
+                  {pct === 100 ? '100%（自适应窗口）' : `${pct}%`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="field-hint">
+            打开教学案或点击预览区“还原”时默认使用该倍数，仍可在编辑页随时放缩调整。
+          </p>
+        </fieldset>
 
-      <fieldset className="group">
-        <legend>公式</legend>
-        <label className="checkbox">
-          <input type="checkbox" checked={mathUpright} onChange={(e) => setMathUpright(e.target.checked)} />
-          公式中的字母默认用正体（不倾斜）
-        </label>
-        <p className="field-hint">
-          这是默认设置：每份教学案可以在“版式设置 → 公式字母”中单独切换正体或斜体，以教学案中的设置为准。关闭时默认为 Word 的数学斜体。
-        </p>
-      </fieldset>
-      <WorkBuddySetting />
+        <fieldset className="group">
+          <legend>导入</legend>
+          <label className="settings-row" htmlFor="default-preset">
+            <span>默认格式预设</span>
+            <select
+              id="default-preset"
+              value={presetId}
+              onChange={(e) => {
+                setPresetId(e.target.value)
+                void window.api.setDefaultPreset(e.target.value)
+              }}
+            >
+              {allPresets().map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="field-hint">从 Word 文档新建、新建教学案时默认选中它，每次仍可以改。</p>
+        </fieldset>
 
-      <fieldset className="group">
-        <legend>导出 Word</legend>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            disabled={points === null}
-            checked={points === true}
-            onChange={(e) => {
-              setPoints(e.target.checked)
-              void window.api.setExportPointsDefault(e.target.checked)
-            }}
-          />
-          默认同时导出“知识点重点难点汇总”
-        </label>
-        <p className="field-hint">
-          汇总按栏目列出每道题的知识点、重点、难点与审题，文件名为“(T)名称(知识点重点难点).docx”。
-          这里只决定导出对话框中是否默认勾选，每次导出时仍可以改。
-        </p>
-      </fieldset>
+        <fieldset className="group">
+          <legend>公式</legend>
+          <label className="checkbox">
+            <input type="checkbox" checked={mathUpright} onChange={(e) => setMathUpright(e.target.checked)} />
+            公式中的字母默认用正体（不倾斜）
+          </label>
+          <p className="field-hint">
+            这是默认设置：每份教学案可以在“版式设置 → 公式字母”中单独切换正体或斜体，以教学案中的设置为准。关闭时默认为 Word 的数学斜体。
+          </p>
+        </fieldset>
+
+        <fieldset className="group">
+          <legend>导出 Word</legend>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              disabled={points === null}
+              checked={points === true}
+              onChange={(e) => {
+                setPoints(e.target.checked)
+                void window.api.setExportPointsDefault(e.target.checked)
+              }}
+            />
+            默认同时导出“知识点重点难点汇总”
+          </label>
+          <p className="field-hint">
+            汇总按栏目列出每道题的知识点、重点、难点与审题，文件名为“(T)名称(知识点重点难点).docx”。
+            这里只决定导出对话框中是否默认勾选，每次导出时仍可以改。
+          </p>
+        </fieldset>
+
+        <fieldset className="group settings-shortcuts-group">
+          <legend>快捷键</legend>
+          <div className="settings-shortcuts-head">
+            <span className="field-hint">点击右侧按键框后直接按下新的组合键（按 Esc 取消录入）。</span>
+            <button
+              type="button"
+              disabled={isDefaultShortcuts(shortcuts)}
+              onClick={() => {
+                resetShortcuts()
+                setRecordingId(null)
+                setShortcutNotice(null)
+              }}
+            >
+              恢复默认
+            </button>
+          </div>
+          {shortcutNotice !== null && <p className="settings-shortcut-notice">{shortcutNotice}</p>}
+          <div className="settings-shortcuts-list">
+            {SHORTCUT_ITEMS.map((item) => {
+              const isRecording = recordingId === item.id
+              return (
+                <div key={item.id} className="settings-shortcut-row">
+                  <span className="settings-shortcut-label">{item.label}</span>
+                  <button
+                    type="button"
+                    className={isRecording ? 'shortcut-key-btn is-recording' : 'shortcut-key-btn'}
+                    aria-pressed={isRecording}
+                    onClick={() => {
+                      setShortcutNotice(null)
+                      setRecordingId(isRecording ? null : item.id)
+                    }}
+                  >
+                    {isRecording ? '请按下快捷键…' : formatShortcutLabel(shortcuts[item.id])}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </fieldset>
+      </div>
 
       <div className="dialog-actions">
         {/* 打开时焦点放在“完成”上，而不是第一个色块，免得一打开就显示色块的焦点框 */}
@@ -146,7 +271,7 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
 }
 
 /** AI 自动识别（MCP 连接）：支持 WorkBuddy、Antigravity（反重力）、Claude 桌面版与 DeepSeek Harness，连接后在“从图片导入”中可直接交给 AI 识别并自动回传 */
-function WorkBuddySetting() {
+function WorkBuddySetting({ className }: { className?: string }) {
   const [status, setStatus] = useState<WorkBuddyStatus | null>(null)
   const [note, setNote] = useState<string | null>(null)
   useEffect(() => {
@@ -175,7 +300,7 @@ function WorkBuddySetting() {
     })
   }
   return (
-    <fieldset className="group">
+    <fieldset className={className !== undefined ? `group ${className}` : 'group'}>
       <legend>AI 自动识别（MCP 连接）</legend>
       <p className="field-hint">
         连接后，在“导入题目 → 图片”中点“交给 AI 识别”，再到已连接的客户端里说“导入题目”，识别结果会自动回到软件。

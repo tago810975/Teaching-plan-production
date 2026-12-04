@@ -27,6 +27,7 @@ export interface ListFormat {
   numFmt: string
   lvlText: string
   ilvl: number
+  picBullet?: DocxImage
 }
 
 export interface ReadComment {
@@ -41,6 +42,8 @@ export interface ReadParagraph {
   numbered: boolean
   /** Word 自动编号格式（从 word/numbering.xml 读取） */
   listFormat?: ListFormat
+  /** 段落文字的最大字号（半磅），用于识别未套用样式的大标题 */
+  fontSizeHalfPt?: number
   inlines: Inline[]
   /** 四周环绕或浮于文字上方的图片 */
   floating: DocxImage[]
@@ -88,7 +91,7 @@ class Reader {
   private styles = new Map<string, string>()
   /** 样式的段落格式与所继承的样式，用于计算段落实际的首行缩进与对齐 */
   private styleFormats = new Map<string, { format: ParagraphFormat; numPr?: { numId?: string; ilvl?: number }; basedOn?: string }>()
-  private numFormats = new Map<string, Map<number, { numFmt: string; lvlText: string }>>()
+  private numFormats = new Map<string, Map<number, { numFmt: string; lvlText: string; picBullet?: DocxImage }>>()
   private assetByTarget = new Map<string, Asset>()
   private counts = {
     vectorImages: 0,
@@ -136,19 +139,45 @@ class Reader {
         }
       }
     }
+    const numberingRels = new Map<string, string>()
+    const numberingRelsXml = await this.zip.file('word/_rels/numbering.xml.rels')?.async('string')
+    if (numberingRelsXml !== undefined) {
+      for (const rel of descendants(parseXml(numberingRelsXml).documentElement as Element, NS.rel, 'Relationship')) {
+        const id = rel.getAttribute('Id')
+        const target = rel.getAttribute('Target')
+        if (id !== null && target !== null) numberingRels.set(id, target)
+      }
+    }
     const numXml = await this.zip.file('word/numbering.xml')?.async('string')
     if (numXml !== undefined) {
       const numDoc = parseXml(numXml).documentElement as Element
-      const abstracts = new Map<string, Map<number, { numFmt: string; lvlText: string }>>()
+      const picBullets = new Map<string, DocxImage>()
+      for (const pb of children(numDoc, W, 'numPicBullet')) {
+        const pbId = attr(pb, W, 'numPicBulletId')
+        if (pbId === undefined) continue
+        const imageData = descendants(pb, V, 'imagedata')[0]
+        const blip = descendants(pb, A, 'blip')[0]
+        const rid = imageData?.getAttributeNS(R, 'id') ?? blip?.getAttributeNS(R, 'embed') ?? blip?.getAttributeNS(R, 'link')
+        const target = rid !== undefined && rid !== null ? numberingRels.get(rid) : undefined
+        if (target === undefined) continue
+        const bullet = await this.loadBulletImage(target)
+        if (bullet !== undefined) picBullets.set(pbId, bullet)
+      }
+      const readLvl = (lvl: Element): { numFmt: string; lvlText: string; picBullet?: DocxImage } => {
+        const numFmt = attr(child(lvl, W, 'numFmt'), W, 'val') ?? ''
+        const lvlText = attr(child(lvl, W, 'lvlText'), W, 'val') ?? ''
+        const pbId = attr(child(lvl, W, 'lvlPicBulletId'), W, 'val')
+        const picBullet = pbId !== undefined ? picBullets.get(pbId) : undefined
+        return { numFmt, lvlText, ...(picBullet !== undefined ? { picBullet } : {}) }
+      }
+      const abstracts = new Map<string, Map<number, { numFmt: string; lvlText: string; picBullet?: DocxImage }>>()
       for (const abs of children(numDoc, W, 'abstractNum')) {
         const absId = attr(abs, W, 'abstractNumId')
         if (absId === undefined) continue
-        const levels = new Map<number, { numFmt: string; lvlText: string }>()
+        const levels = new Map<number, { numFmt: string; lvlText: string; picBullet?: DocxImage }>()
         for (const lvl of children(abs, W, 'lvl')) {
           const ilvl = Number(attr(lvl, W, 'ilvl') ?? 0)
-          const numFmt = attr(child(lvl, W, 'numFmt'), W, 'val') ?? ''
-          const lvlText = attr(child(lvl, W, 'lvlText'), W, 'val') ?? ''
-          levels.set(ilvl, { numFmt, lvlText })
+          levels.set(ilvl, readLvl(lvl))
         }
         abstracts.set(absId, levels)
       }
@@ -157,14 +186,12 @@ class Reader {
         if (numId === undefined) continue
         const absId = attr(child(num, W, 'abstractNumId'), W, 'val')
         const base = absId !== undefined ? abstracts.get(absId) : undefined
-        const levels = new Map<number, { numFmt: string; lvlText: string }>(base)
+        const levels = new Map<number, { numFmt: string; lvlText: string; picBullet?: DocxImage }>(base)
         for (const ov of children(num, W, 'lvlOverride')) {
           const lvl = child(ov, W, 'lvl')
           if (lvl === undefined) continue
           const ilvl = Number(attr(ov, W, 'ilvl') ?? attr(lvl, W, 'ilvl') ?? 0)
-          const numFmt = attr(child(lvl, W, 'numFmt'), W, 'val') ?? ''
-          const lvlText = attr(child(lvl, W, 'lvlText'), W, 'val') ?? ''
-          levels.set(ilvl, { numFmt, lvlText })
+          levels.set(ilvl, readLvl(lvl))
         }
         this.numFormats.set(numId, levels)
       }
@@ -401,7 +428,22 @@ class Reader {
   }
 
   private async readRun(r: Element, para: ReadParagraph, textBoxes: Element[]): Promise<void> {
-    await this.readRunContent(r, para, runMarks(child(r, W, 'rPr')), textBoxes)
+    const rPr = child(r, W, 'rPr')
+    const szRaw = rPr !== undefined ? attr(child(rPr, W, 'sz'), W, 'val') : undefined
+    const sz = szRaw !== undefined ? Number(szRaw) : NaN
+    const beforeLen = para.inlines.length
+    const prevLast = para.inlines[beforeLen - 1]
+    const beforeLastTextLen = prevLast?.type === 'text' ? prevLast.text.length : 0
+    await this.readRunContent(r, para, runMarks(rPr), textBoxes)
+    if (Number.isFinite(sz) && sz > 0) {
+      const curLast = para.inlines[beforeLen - 1]
+      const addedText =
+        para.inlines.length > beforeLen ||
+        (curLast?.type === 'text' && curLast.text.length > beforeLastTextLen)
+      if (addedText && (para.fontSizeHalfPt === undefined || sz > para.fontSizeHalfPt)) {
+        para.fontSizeHalfPt = sz
+      }
+    }
   }
 
   /** 运行（w:r）的内容；也用于运行内 mc:AlternateContent 选中的分支 */
@@ -587,6 +629,24 @@ class Reader {
     return data === undefined ? null : mathTypeToLatex(data)
   }
 
+  private async loadBulletImage(target: string): Promise<DocxImage | undefined> {
+    const path = resolveTarget(target)
+    let asset = this.assetByTarget.get(path)
+    if (asset === undefined) {
+      const data = await this.zip.file(path)?.async('uint8array')
+      if (data === undefined) return undefined
+      const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+      if (ext === 'emf' || ext === 'wmf') this.counts.vectorImages += 1
+      asset = await createAsset(data, mimeForExt(ext === 'jpeg' ? 'jpg' : ext))
+      this.assetByTarget.set(path, asset)
+      this.assets[asset.id] = asset
+    }
+    const { width, height } = imagePixelSize(asset.data) ?? { width: 1, height: 1 }
+    const heightEmu = 228600 // 18 pt
+    const widthEmu = Math.max(114300, Math.round((heightEmu * width) / Math.max(1, height)))
+    return { assetId: asset.id, widthEmu, heightEmu }
+  }
+
   private async image(rid: string, widthEmu: number, heightEmu: number, description?: string): Promise<DocxImage | undefined> {
     const target = this.rels.get(rid)
     if (target === undefined) {
@@ -766,6 +826,35 @@ function pickAlternate(node: Element): Element | undefined {
     if (gd !== undefined && isShapeDrawing(gd) && !isPlainTextBox(gd)) return choice
   }
   return fallback ?? choice
+}
+
+/** 读取 PNG / JPEG 的像素宽高，用于推算图片项目符号的宽高比 */
+function imagePixelSize(data: Uint8Array): { width: number; height: number } | undefined {
+  // PNG: 8-byte signature + IHDR chunk (width at 16..19, height at 20..23)
+  if (data.length >= 24 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47) {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+    const width = view.getUint32(16, false)
+    const height = view.getUint32(20, false)
+    if (width > 0 && height > 0) return { width, height }
+  }
+  // JPEG: scan SOF0..SOF3 markers
+  if (data.length >= 4 && data[0] === 0xff && data[1] === 0xd8) {
+    let i = 2
+    while (i + 8 < data.length) {
+      if (data[i] !== 0xff) break
+      const marker = data[i + 1]!
+      if (marker === 0xd9 || marker === 0xda) break
+      const len = (data[i + 2]! << 8) | data[i + 3]!
+      if (marker >= 0xc0 && marker <= 0xc3 && i + 9 <= data.length) {
+        const height = (data[i + 5]! << 8) | data[i + 6]!
+        const width = (data[i + 7]! << 8) | data[i + 8]!
+        if (width > 0 && height > 0) return { width, height }
+      }
+      if (len < 2) break
+      i += 2 + len
+    }
+  }
+  return undefined
 }
 
 /** Uint8Array → Base64（主进程与界面通用，不依赖 Buffer） */

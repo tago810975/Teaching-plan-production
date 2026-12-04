@@ -40,6 +40,8 @@ export interface PageSlice {
   to?: number
   /** 段落开头被省去的间距（段距合并或页顶省去段前），显示时把段落上移这么多 */
   pullUp?: number
+  /** 独立表格跨页拆分时，本页应渲染的行范围 [start, end) */
+  tableRowRange?: { start: number; end: number }
 }
 
 export interface PaginateOptions {

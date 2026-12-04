@@ -15,7 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { CaptureRecorder, MOAN_START_URL, captureFileName, type PageRequest } from '@core/import/moan/capture-log'
 import { createMoanSession, isMoanSessionReady, observeMoanFrame, teachingPlanIdFromUrl, type MoanSession } from '@core/import/moan/session'
-import { MOAN_CAPTURE_CHANNEL } from '@shared/ipc'
+import { MOAN_ACTION_CHANNEL, MOAN_CAPTURE_CHANNEL, MOAN_STATE_CHANNEL } from '@shared/ipc'
 import { getLibraryDir } from './library'
 import { fetchMoanFolderPlans, importMoanPlan, MOAN_IMPORT_DIR, type MoanImportResult } from './moan-import'
 
@@ -23,10 +23,12 @@ export const MOAN_PARTITION = 'persist:moan'
 
 interface WindowState {
   win: BrowserWindow
+  hooks: MoanWindowHooks
   recorder: CaptureRecorder
   session: MoanSession
   busy: boolean
   setStatus: (text: string) => void
+  pushState: () => void
 }
 
 let current: WindowState | null = null
@@ -44,13 +46,24 @@ function registerIpc(): void {
       const r = p.request
       // 原始帧（含令牌）只用于更新内存中的会话信息；交给记录器的会被隐去凭证
       if (r.kind === 'ws') {
+        const prevFolderId = st.session.folderId
+        const prevFoldersCount = st.session.folderNames.size
         if (r.method === 'WS-SEND' && typeof r.requestBody === 'string') observeMoanFrame(st.session, 'send', String(r.url), r.requestBody)
         if (r.method === 'WS-RECV' && typeof r.responseBody === 'string') observeMoanFrame(st.session, 'receive', String(r.url), r.responseBody)
+        if (st.session.folderId !== prevFolderId || st.session.folderNames.size !== prevFoldersCount) {
+          st.pushState()
+        }
       }
       st.recorder.addPageRequest(r)
     } else if (typeof p.note === 'string') {
       st.recorder.note(p.note)
     }
+  })
+  ipcMain.on(MOAN_ACTION_CHANNEL, (event, action: unknown) => {
+    const st = states.get(event.sender.id)
+    if (st === undefined) return
+    if (action === 'import-current') void importCurrent(st, st.hooks)
+    else if (action === 'import-folder') void importFolder(st)
   })
 }
 
@@ -98,12 +111,24 @@ export function openMoanWindow(parent: BrowserWindow | null, hooks: MoanWindowHo
   }
   const st: WindowState = {
     win,
+    hooks,
     recorder: new CaptureRecorder(url),
     session: createMoanSession(),
     busy: false,
     setStatus: (text) => {
       status = text
       updateTitle()
+      st.pushState()
+    },
+    pushState: () => {
+      if (win.isDestroyed()) return
+      const folderName = st.session.folderId !== undefined ? (st.session.folderNames.get(st.session.folderId) ?? '') : ''
+      wc.send(MOAN_STATE_CHANNEL, {
+        busy: st.busy,
+        status,
+        hasPlan: teachingPlanIdFromUrl(wc.getURL()) !== null,
+        folderName
+      })
     }
   }
   current = st
@@ -207,10 +232,17 @@ export function openMoanWindow(parent: BrowserWindow | null, hooks: MoanWindowHo
         })
     }, 2000)
   }
-  wc.on('did-navigate', (_e, u) => onPage(u))
-  wc.on('did-navigate-in-page', (_e, u) => onPage(u))
+  wc.on('did-navigate', (_e, u) => {
+    onPage(u)
+    st.pushState()
+  })
+  wc.on('did-navigate-in-page', (_e, u) => {
+    onPage(u)
+    st.pushState()
+  })
   wc.on('did-finish-load', () => {
     if (!st.busy) st.setStatus('')
+    st.pushState()
   })
   wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return
@@ -290,6 +322,7 @@ async function importCurrent(st: WindowState, hooks: MoanWindowHooks): Promise<v
   }
   if (!(await waitForSession(st))) return notReady(st)
   st.busy = true
+  st.pushState()
   let result: MoanImportResult
   try {
     result = await importMoanPlan(st.win.webContents, st.session, planId, { onStatus: st.setStatus })
@@ -335,11 +368,13 @@ async function importFolder(st: WindowState): Promise<void> {
   const wc = st.win.webContents
   const folderName = st.session.folderNames.get(folderId) ?? `文件夹 ${folderId}`
   st.busy = true
+  st.pushState()
   try {
     st.setStatus('正在读取文件夹中的教案…')
     const plans = await fetchMoanFolderPlans(wc, st.session, folderId)
     st.setStatus('')
     st.busy = false
+    st.pushState()
     if (plans.length === 0) {
       await dialog.showMessageBox(st.win, { type: 'info', buttons: ['好'], message: `“${folderName}”中没有教案` })
       return
@@ -355,6 +390,7 @@ async function importFolder(st: WindowState): Promise<void> {
     })
     if (response !== 0) return
     st.busy = true
+    st.pushState()
     const done: MoanImportResult[] = []
     const failed: string[] = []
     for (let i = 0; i < plans.length; i++) {

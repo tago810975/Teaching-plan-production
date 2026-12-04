@@ -29,7 +29,7 @@ import type { DocIR, DocParagraph, DocRun, DocTable, FigureListName, FloatingIma
 import { columnWidths } from '../model/table'
 import { BODY_LINE_HEIGHT_TWIP, FLOAT_GAP_EMU, STYLE_SPECS, UNNUMBERED_STEM_INDENT_TWIP, type StyleKey } from './styles'
 import { DEFAULT_OPTION_STOPS } from '../model/factory'
-import { difficultyOf, getPreset, presetStyles, resolveLineSpacing, resolveQuestionFields, starText, type FormatPreset } from '../presets'
+import { difficultyOf, getPreset, presetStyles, resolveKeepTableTogether, resolveLineSpacing, resolveQuestionFields, starText, type FormatPreset } from '../presets'
 import { A4_PAGE, contentWidthTwip, emuToTwip } from './units'
 
 const VARIANT_SUFFIX: Record<Variant, string> = { teacher: '(教案)', student: '(学案)' }
@@ -56,6 +56,7 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
   const preset = getPreset(project.presetId)
   const spacing = resolveLineSpacing(project.layout, preset)
   const fields = resolveQuestionFields(project.layout, preset)
+  const allowTableSplit = !resolveKeepTableTogether(project.layout, preset)[variant]
   /** 各类块用哪一项行距 */
   const spacingOf = (type: Block['type']): number =>
     type === 'title' || type === 'section' || type === 'topic' || type === 'worksheet'
@@ -77,11 +78,21 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
     }
   }
 
+  if (allowTableSplit) {
+    for (const p of out) {
+      if (p.keepLines === true) continue
+      for (const r of p.runs) {
+        if (r.kind === 'table') r.table.allowSplit = true
+      }
+    }
+  }
+
   function buildBlock(block: Block): void {
     switch (block.type) {
       case 'title':
       case 'section':
       case 'topic':
+        if (block.type === 'section' && block.onlyIn !== undefined && block.onlyIn !== variant) break
         // 大标题、栏目标题、题型分组：可从新的一页开始（文档开头的不另起一页，免得出现空白页）、题号重新开始
         if (block.restartNumbering === true) {
           questionNo = 0
@@ -89,6 +100,7 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
         }
         out.push({
           ...textPara(block.id, block.type, block.text),
+          ...(block.type === 'section' && block.icon !== undefined ? { leadingIcon: block.icon } : {}),
           ...(block.restartNumbering === true ? { restartNumbering: true } : {}),
           ...(block.pageBreakBefore === true && out.length > 0 ? { pageBreakBefore: true } : {})
         })
@@ -130,14 +142,14 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
             variant,
             preset,
             fields,
-            (item) => buildQuestion(item.id, item.question, nextLabel(item.question), variant, kt, project.layout.optionStops, preset, project.layout.difficultyDisplay, fields, spacing.table),
+            (item) => buildQuestion(item.id, item.question, nextLabel(item.question), variant, kt, project.layout.optionStops, preset, project.layout.difficultyDisplay, fields, spacing.table, allowTableSplit),
             spacing.table
           )
         )
         break
       }
       case 'question':
-        out.push(...buildQuestion(block.id, block.question, nextLabel(block.question), variant, project.layout.keepQuestionTogether[variant], project.layout.optionStops, preset, project.layout.difficultyDisplay, fields, spacing.table))
+        out.push(...buildQuestion(block.id, block.question, nextLabel(block.question), variant, project.layout.keepQuestionTogether[variant], project.layout.optionStops, preset, project.layout.difficultyDisplay, fields, spacing.table, allowTableSplit))
         break
     }
   }
@@ -311,7 +323,8 @@ function buildQuestion(
   difficultyDisplay: DifficultyDisplay = 'both',
   /** 题目可选项（审题、重点题、来源）是否使用 */
   fields: QuestionFields = { review: false, important: false, origin: false },
-  tableSpacing = 1
+  tableSpacing = 1,
+  allowTableSplit = false
 ): DocParagraph[] {
   const paras: DocParagraph[] = []
   const key = (suffix: string): string => `${blockId}:${suffix}`
@@ -606,9 +619,11 @@ function buildQuestion(
   const keptCount = keepAll ? paras.length : bodyCount
   paras.forEach((p, i) => {
     const nextIsSpacer = paras[i + 1]?.spacerTwip !== undefined
+    const isSplittableTable =
+      allowTableSplit && !keepAll && p.runs.length === 1 && p.runs[0]!.kind === 'table' && p.label === undefined
     if (i < keptCount) {
-      p.keepLines = true
-      if (i < keptCount - 1 && (keepAll || p.style !== 'option')) p.keepNext = true
+      if (!isSplittableTable) p.keepLines = true
+      if (i < keptCount - 1 && (keepAll || (p.style !== 'option' && !isSplittableTable))) p.keepNext = true
     }
     if (nextIsSpacer) p.keepNext = true
   })

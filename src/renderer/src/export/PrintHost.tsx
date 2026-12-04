@@ -178,16 +178,18 @@ export function PrintHost() {
                   if (p === undefined) return null
                   const pull = slice.pullUp ?? 0
                   const whole = slice.from === 0 && slice.to === undefined
+                  const isTableSlice = slice.tableRowRange !== undefined
                   const view = (
                     <DocParagraphView
-                      key={p.key}
+                      key={isTableSlice ? `${p.key}@r${slice.tableRowRange!.start}` : p.key}
                       paragraph={p}
                       assetUrls={assetUrls}
                       selected={false}
-                      {...(whole && pull > 0 ? { pullUpPx: pull } : {})}
+                      {...(isTableSlice ? { tableRowRange: slice.tableRowRange } : {})}
+                      {...((whole || (isTableSlice && slice.tableRowRange!.start === 0)) && pull > 0 ? { pullUpPx: pull } : {})}
                     />
                   )
-                  if (whole) return view
+                  if (whole || isTableSlice) return view
                   const end = slice.to ?? heights[slice.index] ?? 0
                   return (
                     <div key={`${p.key}@${slice.from}`} className="para-slice" style={{ height: `${end - slice.from - pull}px` }}>

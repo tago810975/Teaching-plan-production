@@ -1,10 +1,11 @@
 /**
  * 预览与 PDF 打印共用的测量和分页逻辑。
  */
-import type { DocIR } from '@core/document/ir'
+import type { DocIR, DocTable } from '@core/document/ir'
 import { paginate, type PageSlice } from '@core/document/paginate'
 import { STYLE_SPECS } from '@core/document/styles'
 import { twipToPt } from '@core/document/units'
+import { layoutTable } from '@core/model/table'
 
 export const PT_TO_PX = 96 / 72
 
@@ -13,6 +14,48 @@ export const PT_TO_PX = 96 / 72
  * 相邻两段的段后、段前取较大者，自动换页后页顶第一段不计段前。
  */
 export const WPS_SPACING = { collapseSpacing: true, suppressSpaceBeforeAtPageTop: true } as const
+
+/**
+ * 表格允许在哪些行之前跨页断开（返回行序号 r，1 <= r < rows.length）：
+ * 避开被上方纵向合并单元格（rowSpan > 1）覆盖的行，防止把合并单元格拦腰截断。
+ */
+export function validTableSplitRowIndices(rows: DocTable['rows']): number[] {
+  if (rows.length <= 1) return []
+  const grid = layoutTable(rows)
+  const valid: number[] = []
+  for (let r = 1; r < grid.rows; r++) {
+    let blocked = false
+    for (let c = 0; c < grid.cols; c++) {
+      const owner = grid.owner[r]![c]
+      if (owner !== undefined && owner.row !== r) {
+        blocked = true
+        break
+      }
+    }
+    if (!blocked) valid.push(r)
+  }
+  return valid
+}
+
+/** 测量独立表格段落各合法跨页行边界相对段落顶端的像素位置 */
+export function measureTableRowBreaks(el: HTMLElement, rows: DocTable['rows']): Array<{ row: number; y: number }> {
+  const validRows = validTableSplitRowIndices(rows)
+  if (validRows.length === 0) return []
+  const tbody = el.querySelector('table.doc-table > tbody')
+  if (tbody === null) return []
+  const trs = Array.from(tbody.children).filter((n): n is HTMLTableRowElement => n.tagName === 'TR')
+  const elTop = el.getBoundingClientRect().top
+  const entries: Array<{ row: number; y: number }> = []
+  for (const row of validRows) {
+    const tr = trs[row]
+    if (tr === undefined) continue
+    const y = tr.getBoundingClientRect().top - elTop
+    if (y > 0 && (entries.length === 0 || y > entries[entries.length - 1]!.y + 0.5)) {
+      entries.push({ row, y })
+    }
+  }
+  return entries
+}
 
 /**
  * 测量隐藏测量区内各段高度并按正文区高度分页。
@@ -26,6 +69,7 @@ export function measureAndPaginate(
   const els = Array.from(root.children) as HTMLElement[]
   const bottom = root.scrollHeight
   const styles = ir.styles ?? STYLE_SPECS
+  const tableBreakMap = new Map<number, { totalRows: number; breaks: Array<{ row: number; y: number }> }>()
   const items = ir.paragraphs.map((p, i) => {
     const el = els[i]
     const top = el?.offsetTop ?? 0
@@ -33,15 +77,29 @@ export function measureAndPaginate(
     const cs = el === undefined ? null : getComputedStyle(el)
     const spaceAfter = cs === null ? 0 : parseFloat(cs.paddingBottom) || 0
     const spaceBefore = cs === null ? 0 : parseFloat(cs.paddingTop) || 0
-    // 作答留白与带浮动图片的段落不拆分；其余未设“段中不分页”的段落可按行拆分
-    // 含表格的段落整块排在一页（不按文字行拆开）
-    const splittable =
+    const baseSplittable =
       el !== undefined &&
       p.keepLines !== true &&
       p.spacerTwip === undefined &&
       (p.floatingImages ?? []).length === 0 &&
-      (p.floatingTables ?? []).length === 0 &&
-      !p.runs.some((r) => r.kind === 'table')
+      (p.floatingTables ?? []).length === 0
+    const hasTable = p.runs.some((r) => r.kind === 'table')
+    const standaloneTable =
+      p.runs.length === 1 && p.runs[0]!.kind === 'table' && p.label === undefined ? p.runs[0]!.table : null
+
+    let lineBreaks: number[] | undefined
+    let minLines: number | undefined
+    if (baseSplittable && !hasTable) {
+      lineBreaks = measureLineBreaks(el)
+      minLines = styles[p.style].widowControl === true ? 2 : 1
+    } else if (baseSplittable && standaloneTable !== null && standaloneTable.allowSplit === true) {
+      const entries = measureTableRowBreaks(el, standaloneTable.rows)
+      if (entries.length > 0) {
+        tableBreakMap.set(i, { totalRows: standaloneTable.rows.length, breaks: entries })
+        lineBreaks = entries.map((e) => e.y)
+        minLines = 1
+      }
+    }
     return {
       height: next - top,
       spaceAfter,
@@ -49,11 +107,30 @@ export function measureAndPaginate(
       keepNext: p.keepNext,
       keepLines: p.keepLines,
       pageBreakBefore: p.pageBreakBefore,
-      ...(splittable ? { lineBreaks: measureLineBreaks(el), minLines: styles[p.style].widowControl === true ? 2 : 1 } : {})
+      ...(lineBreaks !== undefined ? { lineBreaks, minLines } : {})
     }
   })
   const bodyHeightPx = twipToPt(bodyHeightTwip) * PT_TO_PX
-  return { pages: paginate(items, bodyHeightPx, WPS_SPACING), heights: items.map((it) => it.height) }
+  const pages = paginate(items, bodyHeightPx, WPS_SPACING)
+  if (tableBreakMap.size > 0) {
+    for (const page of pages) {
+      for (const slice of page) {
+        if (slice.from === 0 && slice.to === undefined) continue
+        const info = tableBreakMap.get(slice.index)
+        if (info === undefined) continue
+        const start =
+          slice.from === 0
+            ? 0
+            : (info.breaks.find((b) => Math.abs(b.y - slice.from) < 0.5)?.row ?? 0)
+        const end =
+          slice.to === undefined
+            ? info.totalRows
+            : (info.breaks.find((b) => Math.abs(b.y - slice.to!) < 0.5)?.row ?? info.totalRows)
+        if (end > start) slice.tableRowRange = { start, end }
+      }
+    }
+  }
+  return { pages, heights: items.map((it) => it.height) }
 }
 
 /**

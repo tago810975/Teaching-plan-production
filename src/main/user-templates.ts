@@ -190,11 +190,12 @@ export async function duplicateTemplate(presetId: string): Promise<string> {
 }
 
 function applyLayoutToJson(raw: Record<string, unknown>, layout: PresetLayoutDefaults): Record<string, unknown> {
-  const { mathUpright: _oldMath, ...rest } = raw
+  const { mathUpright: _oldMath, keepTableTogether: _oldTable, ...rest } = raw
   return {
     ...rest,
     keepQuestionTogether: { ...layout.keepQuestionTogether },
     keepKnowledgeTogether: { ...layout.keepKnowledgeTogether },
+    ...(layout.keepTableTogether !== undefined ? { keepTableTogether: { ...layout.keepTableTogether } } : {}),
     lineSpacing: { ...layout.lineSpacing },
     questionFields: { ...layout.questionFields },
     difficultyDisplay: layout.difficultyDisplay,

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { MOAN_CAPTURE_CHANNEL } from '@shared/ipc'
+import { MOAN_ACTION_CHANNEL, MOAN_CAPTURE_CHANNEL, MOAN_STATE_CHANNEL } from '@shared/ipc'
 import {
   CaptureRecorder,
   REDACTED,
@@ -158,9 +158,14 @@ describe('墨案采集：其他', () => {
 })
 
 describe('墨案采集：预加载脚本', () => {
-  it('通道名与 shared/ipc.ts 一致，且不 import 其他模块（沙箱预加载只能 require electron）', () => {
+  it('通道名与 shared/ipc.ts 一致，包含悬浮导入栏按钮，且不 import 其他模块（沙箱预加载只能 require electron）', () => {
     const src = readFileSync('src/preload/moan.ts', 'utf8')
     expect(src).toContain(`const MOAN_CAPTURE_CHANNEL = '${MOAN_CAPTURE_CHANNEL}'`)
+    expect(src).toContain(`const MOAN_ACTION_CHANNEL = '${MOAN_ACTION_CHANNEL}'`)
+    expect(src).toContain(`const MOAN_STATE_CHANNEL = '${MOAN_STATE_CHANNEL}'`)
+    expect(src).toContain('tp-moan-import-bar')
+    expect(src).toContain('导入当前教案')
+    expect(src).toContain('导入当前文件夹全部教案')
     const imports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])
     expect(imports).toEqual(['electron'])
   })

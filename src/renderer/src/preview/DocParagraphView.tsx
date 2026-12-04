@@ -31,6 +31,8 @@ interface Props {
    * 会触发“页末清除浮动”的样式，右侧图旁的下一段（如选项）被挤到图片下方
    */
   pullUpPx?: number
+  /** 独立表格跨页拆分时仅渲染 [start, end) 行 */
+  tableRowRange?: { start: number; end: number }
 }
 
 /** 选择题选项图片在预览中的缩放 */
@@ -98,10 +100,14 @@ export const DocParagraphView = memo(function DocParagraphView({
   onEditMath,
   onFigureChange,
   optionImages,
-  pullUpPx = 0
+  pullUpPx = 0,
+  tableRowRange
 }: Props) {
   const spec = useContext(StylesContext)[p.style]
   const css = previewCss(spec)
+  const standaloneTable = p.runs.length === 1 && p.runs[0]!.kind === 'table' ? p.runs[0]!.table : null
+  const isSplitMidOrTail = tableRowRange !== undefined && tableRowRange.start > 0
+  const isSplitHeadOrMid = tableRowRange !== undefined && standaloneTable !== null && tableRowRange.end < standaloneTable.rows.length
   // 段前、段后用 padding（不让 CSS 自行合并外边距）：测量时得到完整的段距，
   // 相邻段距如何合并、页顶是否省去段前，由分页（paginate 的 WPS 规则）决定，并在页面上把段落上移相应距离
   const style: CSSProperties = {
@@ -111,8 +117,8 @@ export const DocParagraphView = memo(function DocParagraphView({
     textAlign: p.align ?? css.textAlign,
     // 版式设置中的行距（与 previewCss 的换算相同：单倍约为字号的 1.3 倍，对齐网格的样式按网格行距）
     lineHeight: p.lineAuto !== undefined ? lineHeightFor(spec, p.lineAuto) : css.lineHeight,
-    paddingTop: p.spaceBeforeTwip !== undefined ? `${twipToPt(p.spaceBeforeTwip)}pt` : css.marginTop,
-    paddingBottom: p.spaceAfterTwip !== undefined ? `${twipToPt(p.spaceAfterTwip)}pt` : css.marginBottom,
+    paddingTop: isSplitMidOrTail ? '0pt' : p.spaceBeforeTwip !== undefined ? `${twipToPt(p.spaceBeforeTwip)}pt` : css.marginTop,
+    paddingBottom: isSplitHeadOrMid ? '0pt' : p.spaceAfterTwip !== undefined ? `${twipToPt(p.spaceAfterTwip)}pt` : css.marginBottom,
     paddingLeft: p.indentLeftTwip !== undefined ? `${twipToPt(p.indentLeftTwip)}pt` : css.paddingLeft,
     textIndent: p.firstLineIndentTwip !== undefined ? `${twipToPt(p.firstLineIndentTwip)}pt` : p.indentLeftTwip !== undefined ? '0pt' : css.textIndent,
     ...(p.noWrap === true ? { whiteSpace: 'nowrap' } : {}),
@@ -179,6 +185,30 @@ export const DocParagraphView = memo(function DocParagraphView({
     .filter(Boolean)
     .join(' ')
 
+  const leadingIcon =
+    p.leadingIcon === undefined ? null : (
+      <img
+        className="para-leading-icon"
+        src={assetUrls.get(p.leadingIcon.assetId)}
+        alt=""
+        style={{ width: `${emuToPt(p.leadingIcon.widthEmu)}pt`, height: `${emuToPt(p.leadingIcon.heightEmu)}pt` }}
+      />
+    )
+  const content =
+    p.tabStopsTwip === undefined ? (
+      renderRuns(p.runs, assetUrls, onEditMath, figures, tableRowRange)
+    ) : (
+      <TabbedRuns
+        runs={p.runs}
+        stops={p.tabStopsTwip}
+        indentTwip={spec.indentLeftTwip}
+        assetUrls={assetUrls}
+        onEditMath={onEditMath}
+        figures={figures}
+        {...(p.noWrap === true ? { noWrap: true } : {})}
+      />
+    )
+
   return (
     <div
       className={className}
@@ -208,19 +238,8 @@ export const DocParagraphView = memo(function DocParagraphView({
       {floating}
       {floatingTables}
       {label}
-      {p.tabStopsTwip === undefined ? (
-        renderRuns(p.runs, assetUrls, onEditMath, figures)
-      ) : (
-        <TabbedRuns
-          runs={p.runs}
-          stops={p.tabStopsTwip}
-          indentTwip={spec.indentLeftTwip}
-          assetUrls={assetUrls}
-          onEditMath={onEditMath}
-          figures={figures}
-          {...(p.noWrap === true ? { noWrap: true } : {})}
-        />
-      )}
+      {leadingIcon}
+      {css.textDecoration !== undefined ? <span style={{ textDecoration: css.textDecoration }}>{content}</span> : content}
     </div>
   )
 })
@@ -267,7 +286,8 @@ function renderRuns(
   runs: DocRun[],
   assetUrls: ReadonlyMap<string, string>,
   onEditMath?: (run: MathRun) => void,
-  figures?: FigureOptions
+  figures?: FigureOptions,
+  tableRowRange?: { start: number; end: number }
 ): ReactNode[] {
   return runs.map((run, i) => {
     switch (run.kind) {
@@ -362,7 +382,16 @@ function renderRuns(
       case 'tab':
         return <span key={i} className="run-tab" />
       case 'table':
-        return <TableView key={i} table={run.table} tableRef={run.ref} assetUrls={assetUrls} onEditMath={onEditMath} />
+        return (
+          <TableView
+            key={i}
+            table={run.table}
+            tableRef={run.ref}
+            assetUrls={assetUrls}
+            onEditMath={onEditMath}
+            {...(tableRowRange !== undefined ? { rowRange: tableRowRange } : {})}
+          />
+        )
     }
   })
 }
@@ -382,12 +411,14 @@ function TableView({
   table,
   tableRef,
   assetUrls,
-  onEditMath
+  onEditMath,
+  rowRange
 }: {
   table: DocTable
   tableRef: InlineRef | undefined
   assetUrls: ReadonlyMap<string, string>
   onEditMath: ((run: MathRun) => void) | undefined
+  rowRange?: { start: number; end: number }
 }) {
   const onResize = useContext(TableResizeContext)
   // 拖动列边框时的列宽（松开后才写回工程数据）
@@ -468,7 +499,9 @@ function TableView({
           ))}
         </colgroup>
         <tbody>
-          {table.rows.map((row, r) => (
+          {(rowRange !== undefined ? table.rows.slice(rowRange.start, rowRange.end) : table.rows).map((row, idx) => {
+            const r = (rowRange?.start ?? 0) + idx
+            return (
             <tr key={r}>
               {row.cells.map((c, j) => (
                 <td
@@ -496,7 +529,8 @@ function TableView({
                 </td>
               ))}
             </tr>
-          ))}
+            )
+          })}
         </tbody>
       </table>
       </span>

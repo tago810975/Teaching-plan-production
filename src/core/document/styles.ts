@@ -41,6 +41,7 @@ export interface ParagraphStyleSpec {
   /** 字号，单位半磅（21 = 五号 10.5pt） */
   sizeHalfPt: number
   bold?: boolean
+  underline?: boolean
   /** 文字颜色，十六进制，不含 # */
   color?: string
   align: 'left' | 'center' | 'both'
@@ -225,6 +226,7 @@ export function lineHeightFor(spec: ParagraphStyleSpec, lineAuto: number = spec.
 export interface PreviewCss {
   fontSize: CSSLength
   fontWeight: number
+  textDecoration?: 'underline'
   color?: string
   textAlign: 'left' | 'center' | 'justify'
   marginTop: CSSLength
@@ -238,6 +240,7 @@ export function previewCss(spec: ParagraphStyleSpec): PreviewCss {
   return {
     fontSize: `${halfPtToPt(spec.sizeHalfPt)}pt`,
     fontWeight: spec.bold === true ? 700 : 400,
+    ...(spec.underline === true ? { textDecoration: 'underline' } : {}),
     ...(spec.color !== undefined ? { color: `#${spec.color}` } : {}),
     textAlign: spec.align === 'both' ? 'justify' : spec.align,
     marginTop: `${twipToPt(spec.spaceBeforeTwip)}pt`,

@@ -4,6 +4,10 @@
  * 渲染进程不直接接触文件系统，所有磁盘操作经由这里定义的接口交给主进程。
  */
 import type { ExportFormat } from './export-name'
+import type { DocGroup, HomeOrganization, PinnedFolder } from './home-groups'
+export type { DocGroup, HomeOrganization, PinnedFolder }
+import type { ShortcutActionId, ShortcutMap } from './shortcuts'
+export type { ShortcutActionId, ShortcutMap }
 import type { ThemeEffectsOff, ThemeId } from './themes'
 import type { Asset, Block, ProjectBundle, RichText, Variant } from '@core/model/types'
 import type { SearchMatchStatus } from '@core/import/zujuan-search'
@@ -15,6 +19,10 @@ import type { FormatPreset, PresetLayoutDefaults } from '@core/presets'
 
 /** 墨案采集窗口的预加载脚本向主进程报告页面内记录到的请求（{ request } 或 { note }） */
 export const MOAN_CAPTURE_CHANNEL = 'moan-capture:report'
+/** 墨案窗口内悬浮导入工具栏向主进程发送操作（'import-current' | 'import-folder'） */
+export const MOAN_ACTION_CHANNEL = 'moan-capture:action'
+/** 主进程向墨案窗口悬浮导入工具栏同步状态（{ busy, status, hasPlan, folderName }） */
+export const MOAN_STATE_CHANNEL = 'moan-capture:state'
 
 export const IPC = {
   openProject: 'project:open',
@@ -28,6 +36,9 @@ export const IPC = {
   listProjects: 'library:list',
   chooseLibraryDir: 'library:choose-dir',
   chooseFolder: 'dialog:choose-folder',
+  getHomeOrganization: 'home:get-organization',
+  setHomeOrganization: 'home:set-organization',
+  listGroupFiles: 'home:list-group-files',
   pickImages: 'dialog:pick-images',
   createProject: 'project:create',
   removeRecent: 'library:remove-recent',
@@ -70,6 +81,10 @@ export const IPC = {
   setTheme: 'settings:set-theme',
   getThemeEffectsOff: 'settings:get-theme-effects-off',
   setThemeEffectsOff: 'settings:set-theme-effects-off',
+  getShortcuts: 'settings:get-shortcuts',
+  setShortcuts: 'settings:set-shortcuts',
+  getDefaultPreviewZoom: 'settings:get-default-preview-zoom',
+  setDefaultPreviewZoom: 'settings:set-default-preview-zoom',
   exportWord: 'export:word',
   exportPdf: 'export:pdf',
   defaultExportDir: 'export:default-dir',
@@ -286,6 +301,17 @@ export interface LibraryListing {
   items: ProjectListItem[]
 }
 
+export interface GroupFileItem {
+  filePath: string
+  kind: 'project' | 'docx'
+  inLibrary: boolean
+  status: 'ok' | 'missing' | 'error'
+  summary?: ProjectSummary
+  modifiedAt?: string
+  sizeBytes?: number
+  error?: string
+}
+
 /** 用户模板文件夹中有问题、没能载入的模板 */
 export interface TemplateProblem {
   /** 模板文件夹名 */
@@ -332,7 +358,7 @@ export interface RendererApi {
   /** 打开墨案窗口，登录后导入老教学案系统中的教案 */
   openMoanImport(): void
   /** 读取模板的默认页眉（Logo、电话、水印等） */
-  getTemplateDefaults(templateId: string): Promise<Result<TemplateDefaults>>
+  getTemplateDefaults(templateId: string, presetId?: string): Promise<Result<TemplateDefaults>>
   /** 弹出“打开”对话框；用户取消时返回 null */
   openProject(): Promise<Result<OpenedProject | null>>
   openProjectAt(filePath: string): Promise<Result<OpenedProject>>
@@ -340,8 +366,13 @@ export interface RendererApi {
   listProjects(): Promise<Result<LibraryListing>>
   /** 更换教学案库目录；用户取消时返回 null */
   chooseLibraryDir(): Promise<Result<string | null>>
-  /** 选择一个文件夹（新建教学案时更改保存位置）；用户取消时返回 null */
-  chooseFolder(defaultPath: string): Promise<string | null>
+  /** 选择一个文件夹（新建教学案或固定常用目录时用）；用户取消时返回 null */
+  chooseFolder(defaultPath: string, title?: string): Promise<string | null>
+  /** 读取与保存首页左侧栏的“常用目录”与“文档分组” */
+  getHomeOrganization(): Promise<HomeOrganization>
+  setHomeOrganization(org: HomeOrganization): Promise<HomeOrganization>
+  /** 读取自定义分组中各个文档的摘要与存在状态 */
+  listGroupFiles(filePaths: string[]): Promise<Result<GroupFileItem[]>>
   /** 选图片：系统文件对话框，从上次选图片的文件夹开始；取消时为空数组 */
   pickImages(multiple: boolean, title: string): Promise<PickedFile[]>
   /** 新建教学案并立即保存为文件；dir 为 null 时保存到教学案库 */
@@ -407,6 +438,12 @@ export interface RendererApi {
   /** 设置：风格主题中关掉的动效 */
   getThemeEffectsOff(): Promise<ThemeEffectsOff>
   setThemeEffectsOff(value: ThemeEffectsOff): Promise<void>
+  /** 设置：自定义快捷键映射 */
+  getShortcuts(): Promise<ShortcutMap>
+  setShortcuts(shortcuts: ShortcutMap): Promise<ShortcutMap>
+  /** 设置：默认预览窗格缩放倍数（1 = 100% 自适应窗口） */
+  getDefaultPreviewZoom(): Promise<number>
+  setDefaultPreviewZoom(factor: number): Promise<number>
   exportWord(request: ExportRequest): Promise<Result<ExportResult>>
   exportPdf(request: ExportPdfRequest): Promise<Result<ExportResult>>
   /** 隐藏 PDF 打印窗口专用通道 */

@@ -10,7 +10,7 @@
 import { z } from 'zod'
 import { copyStops, DEFAULT_PRESET_ID, DEFAULT_PROJECT_LAYOUT } from '../model/factory'
 import { lineSpacing, optionStops, questionFields } from '../model/schema'
-import type { LineSpacing, ProjectLayout, QuestionFields } from '../model/types'
+import type { LineSpacing, ProjectLayout, QuestionFields, Variant } from '../model/types'
 import { STYLE_SPECS, type ParagraphStyleSpec, type StyleKey } from '../document/styles'
 import lessonV1 from './lesson-v1.json'
 import typeSummaryV1 from './typesummary-v1.json'
@@ -19,6 +19,7 @@ const heading = z.object({
   font: z.enum(['song', 'hei', 'kai', 'fang']),
   sizeHalfPt: z.number().int().min(10).max(144),
   bold: z.boolean(),
+  underline: z.boolean().optional(),
   color: z.string().regex(/^[0-9A-Fa-f]{6}$/).optional(),
   align: z.enum(['left', 'center']),
   spaceBeforeTwip: z.number().min(0),
@@ -47,6 +48,7 @@ const presetSchema = z.object({
   /** 新建教学案时的默认版式设置（不设时沿用软件内置默认值） */
   keepQuestionTogether: z.object({ teacher: z.boolean(), student: z.boolean() }).optional(),
   keepKnowledgeTogether: z.object({ teacher: z.boolean(), student: z.boolean() }).optional(),
+  keepTableTogether: z.object({ teacher: z.boolean(), student: z.boolean() }).optional(),
   difficultyDisplay: z.enum(['both', 'grade', 'stars', 'none']).optional(),
   optionStops: optionStops.optional(),
   mathUpright: z.boolean().optional(),
@@ -58,6 +60,8 @@ const presetSchema = z.object({
   }),
   headings: z.object({ title: heading, section: heading, topic: heading }),
   sectionNames: z.array(z.string()),
+  /** 教学案预设在“添加”菜单中额外提供的预制模块 */
+  lessonModules: z.array(z.enum(['lessonSkeleton', 'trialGuide'])).optional(),
   worksheet: z.object({
     titlePrefix: z.string(),
     fields: z.array(z.string()).min(1),
@@ -106,6 +110,7 @@ export type HeadingKey = keyof FormatPreset['headings']
 export const presetLayoutDefaultsSchema = z.object({
   keepQuestionTogether: z.object({ teacher: z.boolean(), student: z.boolean() }),
   keepKnowledgeTogether: z.object({ teacher: z.boolean(), student: z.boolean() }),
+  keepTableTogether: z.object({ teacher: z.boolean(), student: z.boolean() }).optional(),
   lineSpacing: z.object({
     heading: z.number().min(1).max(3),
     question: z.number().min(1).max(3),
@@ -158,11 +163,12 @@ export function hasBuiltinPresetOverride(id: string): boolean {
 }
 
 export function mergePresetLayout(preset: FormatPreset, patch: PresetLayoutDefaults): FormatPreset {
-  const { mathUpright: _oldMath, ...base } = preset
+  const { mathUpright: _oldMath, keepTableTogether: _oldTable, ...base } = preset
   return {
     ...base,
     keepQuestionTogether: { ...patch.keepQuestionTogether },
     keepKnowledgeTogether: { ...patch.keepKnowledgeTogether },
+    ...(patch.keepTableTogether !== undefined ? { keepTableTogether: { ...patch.keepTableTogether } } : {}),
     lineSpacing: { ...patch.lineSpacing },
     questionFields: { ...patch.questionFields },
     difficultyDisplay: patch.difficultyDisplay,
@@ -206,6 +212,7 @@ export function layoutFromPreset(preset: FormatPreset): ProjectLayout {
   return {
     keepQuestionTogether: { ...(preset.keepQuestionTogether ?? DEFAULT_PROJECT_LAYOUT.keepQuestionTogether) },
     keepKnowledgeTogether: { ...(preset.keepKnowledgeTogether ?? DEFAULT_PROJECT_LAYOUT.keepKnowledgeTogether) },
+    ...(preset.keepTableTogether !== undefined ? { keepTableTogether: { ...preset.keepTableTogether } } : {}),
     optionStops: copyStops(preset.optionStops ?? DEFAULT_PROJECT_LAYOUT.optionStops),
     difficultyDisplay: preset.difficultyDisplay ?? DEFAULT_PROJECT_LAYOUT.difficultyDisplay,
     ...(preset.mathUpright !== undefined ? { mathUpright: preset.mathUpright } : {})
@@ -216,10 +223,12 @@ export function layoutFromPreset(preset: FormatPreset): ProjectLayout {
 export function extractPresetLayout(layout: ProjectLayout, preset: FormatPreset): PresetLayoutDefaults {
   const ls = resolveLineSpacing(layout, preset)
   const qf = resolveQuestionFields(layout, preset)
+  const kt = resolveKeepTableTogether(layout, preset)
   const mathUpright = layout.mathUpright ?? preset.mathUpright
   return {
     keepQuestionTogether: { ...layout.keepQuestionTogether },
     keepKnowledgeTogether: { ...layout.keepKnowledgeTogether },
+    keepTableTogether: { teacher: kt.teacher, student: kt.student },
     lineSpacing: { heading: ls.heading, question: ls.question, knowledge: ls.knowledge, body: ls.body, table: ls.table },
     questionFields: { review: qf.review, important: qf.important, origin: qf.origin },
     difficultyDisplay: layout.difficultyDisplay,
@@ -280,12 +289,13 @@ export function presetStyles(preset: FormatPreset): Readonly<Record<StyleKey, Pa
   const out = { ...STYLE_SPECS }
   for (const key of ['title', 'section', 'topic'] as const) {
     const h = preset.headings[key]
-    const { color: _c, ...base } = STYLE_SPECS[key]
+    const { color: _c, underline: _u, ...base } = STYLE_SPECS[key]
     out[key] = {
       ...base,
       fontRole: h.font,
       sizeHalfPt: h.sizeHalfPt,
       bold: h.bold,
+      ...(h.underline === true ? { underline: true } : {}),
       ...(h.color !== undefined ? { color: h.color.toUpperCase() } : {}),
       align: h.align,
       spaceBeforeTwip: h.spaceBeforeTwip,
@@ -305,6 +315,17 @@ export function resolveLineSpacing(layout: Pick<ProjectLayout, 'lineSpacing'>, p
 export function resolveQuestionFields(layout: Pick<ProjectLayout, 'questionFields'>, preset: FormatPreset): QuestionFields {
   const pick = (k: keyof QuestionFields): boolean => layout.questionFields?.[k] ?? preset.questionFields?.[k] ?? false
   return { review: pick('review'), important: pick('important'), origin: pick('origin') }
+}
+
+/** 表格默认整表同页（不跨页）；工程版式设置优先，其次格式预设，未设时为整表同页 */
+export function resolveKeepTableTogether(
+  layout: Pick<ProjectLayout, 'keepTableTogether'>,
+  preset: FormatPreset
+): Record<Variant, boolean> {
+  return {
+    teacher: layout.keepTableTogether?.teacher ?? preset.keepTableTogether?.teacher ?? true,
+    student: layout.keepTableTogether?.student ?? preset.keepTableTogether?.student ?? true
+  }
 }
 
 /** zod 校验问题的中文说明（老师照着改 preset.json） */

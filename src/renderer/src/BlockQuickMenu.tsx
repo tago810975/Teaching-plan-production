@@ -15,6 +15,8 @@ import { collectBlocksByIds } from '@core/model/block-clipboard'
 import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, QuestionBlock, QuestionLayout } from '@core/model/types'
 import type { EditorAction } from './state/store'
 import { useBlockClipboard } from './state/blockClipboard'
+import { useShortcuts } from './state/shortcuts'
+import { formatShortcutLabel } from '@shared/shortcuts'
 import { AnswerPlacementControl } from './panels/AnswerPlacementControl'
 
 interface Props {
@@ -42,6 +44,7 @@ type Layout = Omit<QuestionLayout, 'optionColumns' | 'optionStops'> & Partial<Pi
 
 export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, y, preset, dispatch, onClose, onCopy, onCut, onPaste, stage = false }: Props) {
   const clipboard = useBlockClipboard()
+  const shortcuts = useShortcuts()
   const update = (fn: (b: Block) => Block): void => dispatch({ type: 'update-block', blockId: block.id, update: fn })
   const setLayout = (patch: Partial<QuestionLayout>): void =>
     update((b) =>
@@ -229,7 +232,7 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
           {onCopy !== undefined && (
             <button
               type="button"
-              title="复制（Ctrl+C），可跨学案粘贴"
+              title={`复制（${formatShortcutLabel(shortcuts.blockCopy)}），可跨学案粘贴`}
               onClick={() => {
                 onCopy()
                 onClose()
@@ -241,7 +244,7 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
           {onCut !== undefined && (
             <button
               type="button"
-              title="剪切（Ctrl+X），粘贴后从原处移除"
+              title={`剪切（${formatShortcutLabel(shortcuts.blockCut)}），粘贴后从原处移除`}
               onClick={() => {
                 onCut()
                 onClose()
@@ -253,7 +256,7 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
           {clipboard !== null && onPaste !== undefined && (
             <button
               type="button"
-              title="粘贴到当前内容下方（Ctrl+V）"
+              title={`粘贴到当前内容下方（${formatShortcutLabel(shortcuts.blockPaste)}）`}
               onClick={() => {
                 onPaste()
                 onClose()
@@ -546,13 +549,14 @@ function BatchClipActions({
   onCut?: () => void
   onPaste?: () => void
 }) {
+  const shortcuts = useShortcuts()
   if (onCopy === undefined && onCut === undefined && (!clipboardHas || onPaste === undefined)) return null
   return (
     <div className="quick-menu-actions quick-menu-actions--clip">
       {onCopy !== undefined && (
         <button
           type="button"
-          title="复制选中内容（Ctrl+C），可跨学案粘贴"
+          title={`复制选中内容（${formatShortcutLabel(shortcuts.blockCopy)}），可跨学案粘贴`}
           onClick={() => {
             onCopy()
             onClose()
@@ -564,7 +568,7 @@ function BatchClipActions({
       {onCut !== undefined && (
         <button
           type="button"
-          title="剪切选中内容（Ctrl+X），粘贴后从原处移除"
+          title={`剪切选中内容（${formatShortcutLabel(shortcuts.blockCut)}），粘贴后从原处移除`}
           onClick={() => {
             onCut()
             onClose()
@@ -576,7 +580,7 @@ function BatchClipActions({
       {clipboardHas && onPaste !== undefined && (
         <button
           type="button"
-          title="粘贴到所选内容最后一项下方（Ctrl+V）"
+          title={`粘贴到所选内容最后一项下方（${formatShortcutLabel(shortcuts.blockPaste)}）`}
           onClick={() => {
             onPaste()
             onClose()

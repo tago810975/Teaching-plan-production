@@ -49,6 +49,7 @@ import {
   createProject,
   getDefaultPresetId,
   getExportPointsDefault,
+  getHomeOrganization,
   getMathUpright,
   setMathUpright,
   setExportPointsDefault,
@@ -56,12 +57,20 @@ import {
   setTheme,
   getThemeEffectsOff,
   setThemeEffectsOff,
+  getShortcuts,
+  setShortcuts,
+  getDefaultPreviewZoom,
+  setDefaultPreviewZoom,
   getOptionStopSchemes,
   getLibraryDir,
+  listGroupFiles,
   listProjects,
+  removeFromHomeOrganization,
   removeRecent,
+  renameInHomeOrganization,
   renameRecent,
   setDefaultPresetId,
+  setHomeOrganization,
   setOptionStopSchemes,
   setLibraryDir
 } from './library'
@@ -226,9 +235,9 @@ function registerIpc(): void {
     if (win !== null) openMoan(win)
   })
 
-  ipcMain.handle(IPC.getTemplateDefaults, async (_event, templateId: string) => {
+  ipcMain.handle(IPC.getTemplateDefaults, async (_event, templateId: string, presetId?: string) => {
     try {
-      return { ok: true, value: await readTemplateDefaults(templateId) }
+      return { ok: true, value: await readTemplateDefaults(templateId, presetId) }
     } catch (err) {
       return { ok: false, error: `读取模板“${templateId}”失败：${describeError(err)}` }
     }
@@ -280,9 +289,20 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.pickImages, (event, multiple: boolean, title: string) => pickImages(event.sender, multiple === true, title))
 
-  ipcMain.handle(IPC.chooseFolder, (event, defaultPath: string) =>
-    pickFolder(event.sender, '选择保存位置', defaultPath)
-  )
+  ipcMain.handle(IPC.chooseFolder, async (event, defaultPath: string, title?: string) => {
+    const label = title !== undefined && title.trim() !== '' ? title.trim() : '选择保存位置'
+    const baseDir = defaultPath !== undefined && defaultPath !== '' ? defaultPath : await getLibraryDir()
+    return pickFolder(event.sender, label, baseDir)
+  })
+  ipcMain.handle(IPC.getHomeOrganization, () => getHomeOrganization())
+  ipcMain.handle(IPC.setHomeOrganization, (_event, org: unknown) => setHomeOrganization(org))
+  ipcMain.handle(IPC.listGroupFiles, async (_event, filePaths: string[]) => {
+    try {
+      return { ok: true, value: await listGroupFiles(Array.isArray(filePaths) ? filePaths : []) }
+    } catch (err) {
+      return { ok: false, error: `读取分组文档失败：${describeError(err)}` }
+    }
+  })
 
   ipcMain.handle(
     IPC.createProject,
@@ -331,6 +351,10 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.getThemeEffectsOff, () => getThemeEffectsOff())
   ipcMain.handle(IPC.setThemeEffectsOff, (_event, value: unknown) => setThemeEffectsOff(value))
+  ipcMain.handle(IPC.getShortcuts, () => getShortcuts())
+  ipcMain.handle(IPC.setShortcuts, (_event, shortcuts: unknown) => setShortcuts(shortcuts))
+  ipcMain.handle(IPC.getDefaultPreviewZoom, () => getDefaultPreviewZoom())
+  ipcMain.handle(IPC.setDefaultPreviewZoom, (_event, factor: unknown) => setDefaultPreviewZoom(factor))
 
   ipcMain.handle(IPC.exportWord, async (_event, req: ExportRequest) => {
     try {
@@ -477,6 +501,7 @@ function registerIpc(): void {
     try {
       const target = await renameEntry(filePath, newStem, app.getVersion())
       await renameRecent(filePath, target)
+      await renameInHomeOrganization(filePath, target)
       return { ok: true, value: target }
     } catch (err) {
       return { ok: false, error: `重命名失败：${describeError(err)}` }
@@ -486,6 +511,7 @@ function registerIpc(): void {
     try {
       await shell.trashItem(filePath)
       await removeRecent(filePath)
+      await removeFromHomeOrganization(filePath)
       return { ok: true, value: null }
     } catch (err) {
       return { ok: false, error: `删除失败：${describeError(err)}` }

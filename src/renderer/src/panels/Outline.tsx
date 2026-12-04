@@ -246,6 +246,11 @@ export function Outline({
                       onClick={mainClick}
                     >
                       <span className="outline-text">{label}</span>
+                      {(block.type === 'section' || block.type === 'paragraph') && block.onlyIn !== undefined && (
+                        <span className="outline-fold-count" title={block.onlyIn === 'teacher' ? '仅在教案中显示' : '仅在学案中显示'}>
+                          {block.onlyIn === 'teacher' ? '仅教案' : '仅学案'}
+                        </span>
+                      )}
                       {isCollapsed && count > 0 && (
                         <span className="outline-fold-count" title={`已收起 ${count} 项`}>
                           {count}
@@ -267,6 +272,11 @@ export function Outline({
                   >
                     {isQ && <span className="outline-no">{questionNumbers.get(block.id) ?? ''}</span>}
                     <span className="outline-text">{label}</span>
+                    {block.type === 'paragraph' && block.onlyIn !== undefined && (
+                      <span className="outline-fold-count" title={block.onlyIn === 'teacher' ? '仅在教案中显示' : '仅在学案中显示'}>
+                        {block.onlyIn === 'teacher' ? '仅教案' : '仅学案'}
+                      </span>
+                    )}
                     {isQ && <Difficulty {...difficultyOf(block.question, preset)} />}
                   </button>
                 )}

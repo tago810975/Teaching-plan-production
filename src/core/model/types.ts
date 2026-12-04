@@ -310,6 +310,10 @@ export interface SectionBlock {
   restartNumbering?: boolean
   /** 是否从新的一页开始 */
   pageBreakBefore?: boolean
+  /** 仅在某一版本中出现；不填则两版都有 */
+  onlyIn?: Variant
+  /** 标题文字前的小图标（如地理栏目图标） */
+  icon?: HeaderImage
 }
 
 /** 题目类型分组，如“放缩圆”“旋转圆” */
@@ -450,6 +454,8 @@ export interface ProjectLayout {
   keepQuestionTogether: Record<Variant, boolean>
   /** 每个知识点默认是否整块排在同一页 */
   keepKnowledgeTogether: Record<Variant, boolean>
+  /** 每个表格默认是否整表排在同一页（不设时用格式预设，预设也未设时为整表同页） */
+  keepTableTogether?: Record<Variant, boolean>
   /** 选项分列的列位置（单道题可另行设置） */
   optionStops: OptionStops
   /** 题干开头的难度显示：等级和星级（【B】★★）、只显示等级、只显示星级、不显示 */

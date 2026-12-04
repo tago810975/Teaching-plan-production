@@ -8,6 +8,8 @@ import { useOpenFormulaEditor } from '../formula/context'
 import { FieldFocusContext, useFieldFocus } from './fieldFocus'
 import { fromEditable, paragraphFromEditable, paragraphToEditable, toEditable } from '@core/model/markup'
 import { createKnowledge, createQuestion, newId, plainText } from '@core/model/factory'
+import { SECTION_ICON_HEIGHT_EMU } from '@core/model/lesson-modules'
+import { createAsset } from '@core/project-file/codec'
 import { FigureList } from './FigureList'
 import { TableList } from './TableList'
 import { OptionImageControls } from './OptionImageControls'
@@ -26,6 +28,7 @@ import {
   getPreset,
   hasBuiltinPresetOverride,
   isBuiltinPreset,
+  resolveKeepTableTogether,
   resolveLineSpacing,
   resolveQuestionFields,
   type FormatPreset
@@ -41,6 +44,7 @@ import type {
   Asset,
   Block,
   FontFamily,
+  HeaderImage,
   Inline,
   TableInline,
   BlockLayout,
@@ -78,11 +82,13 @@ interface Props {
   projectLayout?: ProjectLayout
   /** 工程的格式预设（难度等级、知识梳理的强调格式等） */
   preset?: FormatPreset
+  /** 模板提供的默认栏目标题图标 */
+  sectionIcon?: { icon: HeaderImage; asset: Asset } | null
   /** 各题在全卷中的题号（综合题答案集中到最后时使用） */
   questionNumbers?: ReadonlyMap<string, string>
 }
 
-export function Inspector({ block, header, layout, assetUrls, dispatch, revision, linkOptionImages = false, projectLayout, preset = getPreset(undefined), questionNumbers = new Map() }: Props) {
+export function Inspector({ block, header, layout, assetUrls, dispatch, revision, linkOptionImages = false, projectLayout, preset = getPreset(undefined), sectionIcon = null, questionNumbers = new Map() }: Props) {
   const format = useFormatTargets()
   if (layout !== null) {
     return (
@@ -189,6 +195,23 @@ export function Inspector({ block, header, layout, assetUrls, dispatch, revision
                 灰色底纹（注释框）
               </label>
             </Field>
+            <Field label="显示版本" hint="如“新试听学生操作指南”只在教案中显示，学案不导出">
+              <Segmented<'both' | 'teacher' | 'student'>
+                value={block.onlyIn ?? 'both'}
+                options={[
+                  ['both', '两版都有'],
+                  ['teacher', '仅教案'],
+                  ['student', '仅学案']
+                ]}
+                onChange={(v) =>
+                  update((b) => {
+                    if (b.type !== 'paragraph') return b
+                    const { onlyIn: _o, ...rest } = b
+                    return (v === 'both' ? rest : { ...rest, onlyIn: v }) as Block
+                  })
+                }
+              />
+            </Field>
             <ParagraphSettings
               content={block.content}
               onUpdateContent={(fn) => update((b) => (b.type === 'paragraph' ? { ...b, content: fn(b.content) } : b))}
@@ -275,6 +298,40 @@ export function Inspector({ block, header, layout, assetUrls, dispatch, revision
                 </p>
               </fieldset>
             )}
+            {block.type === 'section' && (
+              <>
+                <Field label="显示版本" hint="如“新试听学生操作指南”只在教案中显示，学案不导出">
+                  <Segmented<'both' | 'teacher' | 'student'>
+                    value={block.onlyIn ?? 'both'}
+                    options={[
+                      ['both', '两版都有'],
+                      ['teacher', '仅教案'],
+                      ['student', '仅学案']
+                    ]}
+                    onChange={(v) =>
+                      update((b) => {
+                        if (b.type !== 'section') return b
+                        const { onlyIn: _o, ...rest } = b
+                        return v === 'both' ? rest : { ...rest, onlyIn: v }
+                      })
+                    }
+                  />
+                </Field>
+                <SectionIconField
+                  icon={block.icon}
+                  templateIcon={sectionIcon}
+                  assetUrls={assetUrls}
+                  onSet={(icon, asset) => {
+                    if (asset !== undefined) dispatch({ type: 'add-asset', asset })
+                    update((b) => {
+                      if (b.type !== 'section') return b
+                      const { icon: _i, ...rest } = b
+                      return icon === undefined ? rest : { ...rest, icon }
+                    })
+                  }}
+                />
+              </>
+            )}
           </>
         )}
       </div>
@@ -300,9 +357,12 @@ const BLOCK_NAMES: Record<Block['type'], string> = {
 function LayoutForm({ layout, dispatch, preset }: { layout: ProjectLayout; dispatch: Dispatch<EditorAction>; preset: FormatPreset }) {
   // 公式字母：这份教学案没有设置时用本机设置
   const machineUpright = useMathUpright()
+  const keepTable = resolveKeepTableTogether(layout, preset)
   type Key = 'keepQuestionTogether' | 'keepKnowledgeTogether'
   const set = (key: Key, variant: Variant, value: boolean): void =>
     dispatch({ type: 'update-layout', layout: { ...layout, [key]: { ...layout[key], [variant]: value } } })
+  const setTable = (variant: Variant, value: boolean): void =>
+    dispatch({ type: 'update-layout', layout: { ...layout, keepTableTogether: { ...keepTable, [variant]: value } } })
   const row = (key: Key, variant: Variant, name: string, keepLabel: string) => (
     <Field label={name}>
       <Segmented<'keep' | 'split'>
@@ -312,6 +372,18 @@ function LayoutForm({ layout, dispatch, preset }: { layout: ProjectLayout; dispa
           ['keep', keepLabel]
         ]}
         onChange={(v) => set(key, variant, v === 'keep')}
+      />
+    </Field>
+  )
+  const tableRow = (variant: Variant, name: string) => (
+    <Field label={name}>
+      <Segmented<'keep' | 'split'>
+        value={keepTable[variant] ? 'keep' : 'split'}
+        options={[
+          ['split', '允许跨页（节省纸张）'],
+          ['keep', '整表同页']
+        ]}
+        onChange={(v) => setTable(variant, v === 'keep')}
       />
     </Field>
   )
@@ -331,6 +403,12 @@ function LayoutForm({ layout, dispatch, preset }: { layout: ProjectLayout; dispa
         <p className="field-hint">整块同页时，排不下的知识点会整块移到下一页；允许跨页时，知识点的文字可以接到下一页。</p>
         {row('keepKnowledgeTogether', 'teacher', '教案', '整块同页')}
         {row('keepKnowledgeTogether', 'student', '学案', '整块同页')}
+      </fieldset>
+      <fieldset className="group">
+        <legend>表格</legend>
+        <p className="field-hint">整表同页时，排不下的表格会整体移到下一页；允许跨页时，表格会按行拆分到下一页（自动避开纵向合并单元格）。</p>
+        {tableRow('teacher', '教案')}
+        {tableRow('student', '学案')}
       </fieldset>
       <LineSpacingFields layout={layout} dispatch={dispatch} preset={preset} />
       <QuestionFieldsSettings layout={layout} dispatch={dispatch} preset={preset} />
@@ -1762,6 +1840,62 @@ function Segmented<T extends string | number>({
         </button>
       ))}
     </div>
+  )
+}
+
+/** 栏目标题前置小图标（来自模板默认图标或自选图片） */
+function SectionIconField({
+  icon,
+  templateIcon,
+  assetUrls,
+  onSet
+}: {
+  icon: HeaderImage | undefined
+  templateIcon: { icon: HeaderImage; asset: Asset } | null
+  assetUrls: ReadonlyMap<string, string>
+  onSet: (icon: HeaderImage | undefined, asset?: Asset) => void
+}) {
+  const pickCustom = (): void => {
+    void window.api.pickImages(false, '选择栏目标题图标').then(async (picked) => {
+      const f = picked[0]
+      if (f === undefined) return
+      const data = f.data
+      let ratio = 1
+      try {
+        const bitmap = await createImageBitmap(new Blob([data as Uint8Array<ArrayBuffer>], { type: f.mime }))
+        ratio = bitmap.width / Math.max(1, bitmap.height)
+        bitmap.close()
+      } catch {
+        // 无法读取尺寸时按正方形估算
+      }
+      const asset = await createAsset(data, f.mime)
+      onSet({ assetId: asset.id, widthEmu: Math.round(SECTION_ICON_HEIGHT_EMU * ratio), heightEmu: SECTION_ICON_HEIGHT_EMU }, asset)
+    })
+  }
+  return (
+    <fieldset className="group">
+      <legend>标题图标</legend>
+      <div className="image-field image-field--compact">
+        <div className="image-field-preview">
+          {icon === undefined ? <span className="image-field-empty">无</span> : <img src={assetUrls.get(icon.assetId)} alt="栏目图标" />}
+        </div>
+        <div className="image-field-actions">
+          {templateIcon !== null && icon?.assetId !== templateIcon.icon.assetId && (
+            <button type="button" onClick={() => onSet(templateIcon.icon, templateIcon.asset)}>
+              使用模板图标
+            </button>
+          )}
+          <button type="button" onClick={pickCustom}>
+            {icon === undefined ? '选择图标…' : '更换图标…'}
+          </button>
+          {icon !== undefined && (
+            <button type="button" className="danger" onClick={() => onSet(undefined)}>
+              移除图标
+            </button>
+          )}
+        </div>
+      </div>
+    </fieldset>
   )
 }
 

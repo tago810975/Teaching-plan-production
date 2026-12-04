@@ -1,7 +1,7 @@
 /**
  * 应用菜单。快捷键统一用 CmdOrCtrl，在 Windows 上是 Ctrl，在 macOS 上是 Command。
  */
-import { app, Menu, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
 import type { MenuCommand } from '@shared/ipc'
 
 /** 由主进程自己处理、不经过界面的菜单动作 */
@@ -51,9 +51,9 @@ export function buildAppMenu(send: (command: MenuCommand) => void, actions: Main
   const viewMenu: MenuItemConstructorOptions = {
     label: '视图',
     submenu: [
-      { label: '放大界面', role: 'zoomIn' },
-      { label: '缩小界面', role: 'zoomOut' },
-      { label: '界面实际大小', role: 'resetZoom' },
+      { label: '放大界面', click: (_item, win) => { if (win instanceof BrowserWindow) win.webContents.setZoomLevel(Math.min(3, win.webContents.getZoomLevel() + 0.5)) } },
+      { label: '缩小界面', click: (_item, win) => { if (win instanceof BrowserWindow) win.webContents.setZoomLevel(Math.max(-3, win.webContents.getZoomLevel() - 0.5)) } },
+      { label: '界面实际大小', click: (_item, win) => { if (win instanceof BrowserWindow) win.webContents.setZoomLevel(0) } },
       { type: 'separator' },
       { label: '全屏', role: 'togglefullscreen' },
       ...(isDev

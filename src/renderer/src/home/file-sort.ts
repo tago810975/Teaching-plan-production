@@ -1,0 +1,112 @@
+/**
+ * 首页文档列表的排序（按名称 / 按最后修改时间）与修改时间分布分组纯函数。
+ */
+import type { FileItem } from './FileTable'
+
+export type SortField = 'name' | 'modifiedAt'
+export type SortDir = 'asc' | 'desc'
+
+export interface FileSort {
+  field: SortField
+  dir: SortDir
+}
+
+export interface FileSection {
+  key: string
+  label: string
+  items: FileItem[]
+}
+
+const COLLATOR = new Intl.Collator('zh-CN', { numeric: true })
+const DAY_MS = 86_400_000
+
+export function toggleSort(current: FileSort, field: SortField): FileSort {
+  if (current.field === field) {
+    return { field, dir: current.dir === 'asc' ? 'desc' : 'asc' }
+  }
+  return { field, dir: field === 'name' ? 'asc' : 'desc' }
+}
+
+function compareByName(a: FileItem, b: FileItem): number {
+  return COLLATOR.compare(a.name, b.name) || COLLATOR.compare(a.fileName, b.fileName)
+}
+
+function validTimestamp(iso: string | undefined): number | null {
+  if (iso === undefined) return null
+  const t = Date.parse(iso)
+  return Number.isNaN(t) ? null : t
+}
+
+export function filterFileItems(
+  items: readonly FileItem[],
+  options: { query: string; showWordFiles: boolean }
+): FileItem[] {
+  const q = options.query.trim().toLowerCase()
+  return items.filter((i) => {
+    if (!options.showWordFiles && i.kind === 'docx') return false
+    if (q === '') return true
+    return i.name.toLowerCase().includes(q) || i.fileName.toLowerCase().includes(q)
+  })
+}
+
+export function sortFileItems(items: FileItem[], sort: FileSort): FileItem[] {
+  const folderDir = sort.field === 'name' && sort.dir === 'desc' ? -1 : 1
+  return items.slice().sort((a, b) => {
+    const aFolder = a.kind === 'folder'
+    const bFolder = b.kind === 'folder'
+    if (aFolder !== bFolder) return aFolder ? -1 : 1
+    if (aFolder && bFolder) return compareByName(a, b) * folderDir
+
+    if (sort.field === 'name') {
+      return compareByName(a, b) * (sort.dir === 'desc' ? -1 : 1)
+    }
+
+    const ta = validTimestamp(a.modifiedAt)
+    const tb = validTimestamp(b.modifiedAt)
+    if (ta === null && tb === null) return compareByName(a, b)
+    if (ta === null) return 1
+    if (tb === null) return -1
+    if (ta !== tb) return sort.dir === 'desc' ? tb - ta : ta - tb
+    return compareByName(a, b)
+  })
+}
+
+function bucketForTime(iso: string | undefined, startOfToday: number): { key: string; label: string } {
+  const ts = validTimestamp(iso)
+  if (ts === null) return { key: 'unknown', label: '其他 / 失效' }
+  if (ts >= startOfToday) return { key: 'today', label: '今天' }
+  if (ts >= startOfToday - DAY_MS) return { key: 'yesterday', label: '昨天' }
+  if (ts >= startOfToday - 6 * DAY_MS) return { key: 'week', label: '近 7 天' }
+  if (ts >= startOfToday - 29 * DAY_MS) return { key: 'month', label: '近 30 天' }
+  return { key: 'older', label: '更早' }
+}
+
+/** 按最后修改时间把文档分成“今天 / 昨天 / 近 7 天 / 近 30 天 / 更早”，保持原排序顺序 */
+export function groupByTimeDistribution(sortedItems: FileItem[], now: Date = new Date()): FileSection[] {
+  const folders: FileItem[] = []
+  const files: FileItem[] = []
+  for (const item of sortedItems) {
+    if (item.kind === 'folder') folders.push(item)
+    else files.push(item)
+  }
+
+  const sections: FileSection[] = []
+  if (folders.length > 0) {
+    sections.push({ key: 'folders', label: '文件夹', items: folders })
+  }
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const byKey = new Map<string, FileSection>()
+  for (const item of files) {
+    const { key, label } = bucketForTime(item.modifiedAt, startOfToday)
+    let sec = byKey.get(key)
+    if (sec === undefined) {
+      sec = { key, label, items: [] }
+      byKey.set(key, sec)
+      sections.push(sec)
+    }
+    sec.items.push(item)
+  }
+
+  return sections
+}

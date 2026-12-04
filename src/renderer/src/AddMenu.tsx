@@ -3,8 +3,9 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { createComposite, createKnowledge, createQuestion, newId } from '@core/model/factory'
+import { createCourseSignificance, createLessonSkeleton, createTrialStudentGuide } from '@core/model/lesson-modules'
 import { circledItems, createNoteBox, createThinkWriteTable, createTypeSummarySkeleton } from '@core/model/type-summary'
-import type { Block } from '@core/model/types'
+import type { Asset, Block, HeaderImage } from '@core/model/types'
 import type { FormatPreset } from '@core/presets'
 
 type Kind = 'choice' | 'multi' | 'fill' | 'solve' | 'composite' | 'knowledge' | 'topic' | 'section' | 'paragraph' | 'title'
@@ -92,9 +93,23 @@ const TYPE_SUMMARY_MODULES: ReadonlyArray<readonly [string, (preset: FormatPrese
   ['对照表续表（无表头）', () => [createThinkWriteTable([{ think: circledItems(['……', '……']), write: [{ inlines: [] }], lines: 6 }], false)]]
 ]
 
-export function AddMenu({ onAdd, preset, projectTitle }: { onAdd: (blocks: Block | Block[]) => void; preset: FormatPreset; projectTitle: string }) {
+export function AddMenu({
+  onAdd,
+  preset,
+  projectTitle,
+  sectionIcon = null
+}: {
+  onAdd: (blocks: Block | Block[], assets?: Record<string, Asset>) => void
+  preset: FormatPreset
+  projectTitle: string
+  sectionIcon?: { icon: HeaderImage; asset: Asset } | null
+}) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const addWithIcon = (blocks: Block | Block[]): void => {
+    const iconAsset = sectionIcon !== null ? { [sectionIcon.asset.id]: sectionIcon.asset } : undefined
+    onAdd(blocks, iconAsset)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -176,6 +191,40 @@ export function AddMenu({ onAdd, preset, projectTitle }: { onAdd: (blocks: Block
           <div className="menu-heading" role="presentation">
             {preset.name} 预制模块
           </div>
+          {preset.lessonModules?.includes('lessonSkeleton') === true && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                addWithIcon(createLessonSkeleton(preset.sectionNames, projectTitle, sectionIcon?.icon))
+              }}
+            >
+              整份教学案骨架（试听指引、课程意义、知识必备、例题、练习、总结）
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              addWithIcon(createCourseSignificance(sectionIcon?.icon))
+            }}
+          >
+            课程意义（主要内容、要求、重难点、考频难度）
+          </button>
+          {preset.lessonModules?.includes('trialGuide') === true && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                addWithIcon(createTrialStudentGuide(sectionIcon?.icon))
+              }}
+            >
+              新试听学生操作指南（仅教案显示）
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -193,7 +242,7 @@ export function AddMenu({ onAdd, preset, projectTitle }: { onAdd: (blocks: Block
               role="menuitem"
               onClick={() => {
                 setOpen(false)
-                onAdd({ id: newId(), type: 'section', text: name })
+                addWithIcon({ id: newId(), type: 'section', text: name, ...(sectionIcon !== null ? { icon: sectionIcon.icon } : {}) })
               }}
             >
               栏目标题：{name}

@@ -3,9 +3,9 @@
  * 不依赖 Electron，便于测试；删除（移到回收站）在 index.ts 中用 shell.trashItem 完成。
  */
 import { access, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
-import { basename, dirname, extname, join, parse, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, parse, relative, resolve } from 'node:path'
 import { decodeSummary } from '@core/project-file/codec'
-import type { FolderEntry, FolderListing } from '@shared/ipc'
+import type { FolderEntry, FolderListing, GroupFileItem } from '@shared/ipc'
 import { readProjectFile, writeProjectFile } from './project-io'
 
 /** 不显示的系统文件夹 */
@@ -136,4 +136,62 @@ async function exists(p: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+function normalizeFsPath(p: string): string {
+  const r = resolve(p)
+  return process.platform === 'win32' ? r.toLowerCase() : r
+}
+
+function isInsideDir(filePath: string, dir: string): boolean {
+  const rel = relative(normalizeFsPath(dir), normalizeFsPath(filePath))
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+/** 批量读取虚拟分组中文档的摘要、修改时间与存在状态（不依赖 Electron，便于测试） */
+export async function describeGroupFiles(filePaths: string[], libraryDir: string): Promise<GroupFileItem[]> {
+  return Promise.all(
+    filePaths.map(async (filePath): Promise<GroupFileItem> => {
+      const kind: GroupFileItem['kind'] = kindOf(basename(filePath)) === 'docx' ? 'docx' : 'project'
+      const inLibrary = isInsideDir(filePath, libraryDir)
+      let info
+      try {
+        info = await stat(filePath)
+      } catch {
+        return { filePath, kind, inLibrary, status: 'missing' }
+      }
+      if (kind === 'docx') {
+        return {
+          filePath,
+          kind,
+          inLibrary,
+          status: 'ok',
+          modifiedAt: info.mtime.toISOString(),
+          sizeBytes: info.size
+        }
+      }
+      try {
+        const bytes = await readFile(filePath)
+        const summary = await decodeSummary(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+        return {
+          filePath,
+          kind,
+          inLibrary,
+          status: 'ok',
+          summary,
+          modifiedAt: info.mtime.toISOString(),
+          sizeBytes: info.size
+        }
+      } catch (err) {
+        return {
+          filePath,
+          kind,
+          inLibrary,
+          status: 'error',
+          error: err instanceof Error ? err.message : String(err),
+          modifiedAt: info.mtime.toISOString()
+        }
+      }
+    })
+  )
 }

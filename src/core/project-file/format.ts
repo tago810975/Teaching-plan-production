@@ -18,7 +18,7 @@ export const PROJECT_FILE_MIMETYPE = 'application/x-teaching-plan+zip'
  * 当前格式版本。修改 project.json 结构时递增，
  * 并在 codec.ts 的 migrate() 中补充旧版本的迁移逻辑。
  */
-export const CURRENT_FORMAT_VERSION = 24
+export const CURRENT_FORMAT_VERSION = 25
 
 /*
  * 版本记录：
@@ -58,6 +58,7 @@ export const CURRENT_FORMAT_VERSION = 24
  * 22 —— 表格行距：project.layout.lineSpacing.table（全局表格行距）与 table.lineSpacing（单个表格单独设置）。只增加可选字段，无需迁移
  * 23 —— 题目与综合题的来源（question.origin / composite.origin）与题目可选项 project.layout.questionFields.origin。只增加可选字段，无需迁移
  * 24 —— 题目与综合题可设置从 1 重新编号（question.restartNumbering / composite.restartNumbering）。只增加可选字段，无需迁移
+ * 25 —— 栏目标题可设为仅教案/仅学案显示（section.onlyIn）、可带前置小图标（section.icon）。只增加可选字段，无需迁移
  */
 
 export interface Manifest {

@@ -56,13 +56,20 @@ const STYLE_ROLES: Array<[RegExp, Role]> = [
 
 /** 常见的栏目标题，在没有样式的文档中按文字识别 */
 const SECTION_TITLES =
-  /^(知识梳理|知识点梳理|知识清单|课时聚焦|例题精讲|典型例题|典例精析|典例分析|课堂练习|随堂练习|课堂检测|同步精练|同步练习|课后练习|课后作业|巩固练习|课后巩固|课堂总结|课堂小结|作业单|拓展提升|能力提升|课程标准)$/
+  /^(知识梳理|知识点梳理|知识清单|知识必备|课时聚焦|课程意义|例题精讲|典型例题|典例精析|典例分析|课堂练习|随堂练习|课堂检测|同步精练|同步练习|课后练习|课后作业|回家作业|巩固练习|课后巩固|课堂总结|课堂小结|作业单|拓展提升|能力提升|课程标准)$/
+
+/** 仅教案显示的试听指引栏目标题 */
+const TRIAL_GUIDE_SECTION = /^\s*若本节课有新试听学生/
+
+/** 目录页段落样式，导入时自动跳过 */
+const TOC_STYLE = /^toc(?:\s*\d+|\s+heading)?$/i
 
 /** 知识类栏目：其中按文字规则不识别题号（“1.适用条件”之类是知识要点而非题目） */
-const KNOWLEDGE_SECTION = /知识|梳理|清单|总结|要点|归纳|概念|方法|聚焦|课标|课程标准|实验报告|小结/
+const KNOWLEDGE_SECTION = /知识|梳理|清单|总结|要点|归纳|概念|方法|聚焦|课标|课程标准|实验报告|小结|课程意义|试听|导学|学习目标/
 
-/** 未使用样式的知识标题：“一、”“二、”开头的短段落 */
+/** 未使用样式的知识标题：“一、”“二、”或“【知识点一】……”开头的短段落 */
 export const KNOWLEDGE_HEADING = /^\s*[一二三四五六七八九十]{1,3}\s*[、．.]/
+const BRACKET_KNOWLEDGE_HEADING = /^\s*【\s*知识点[一二三四五六七八九十百\d]+\s*】/
 const KNOWLEDGE_HEADING_MAX_CHARS = 40
 
 const ANSWER_LABEL = /^\s*【\s*答案\s*】\s*/
@@ -96,7 +103,7 @@ export interface RecognizeOptions {
 export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions = {}): RecognizeResult {
   const usesStyles = paragraphs.some((p) => p.styleName !== undefined && /物理排版\s*题目$/.test(p.styleName))
   const blocks: Block[] = []
-  let current: { q: Question; stage: 'stem' | 'options' | 'teacher'; comments: ReadComment[] } | null = null
+  let current: { q: Question; stage: 'stem' | 'options' | 'answer' | 'teacher'; comments: ReadComment[] } | null = null
   let firstTitle: string | undefined
   /** 正在收集内容的知识点 */
   let knowledge: KnowledgeBlock | null = null
@@ -105,6 +112,8 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
   /** 可以继续合并普通段落的正文块（中间出现其他内容时清空） */
   let openParagraph: ParagraphBlock | null = null
   let inKnowledgeSection = false
+  /** “若本节课有新试听学生……”栏目下的段落自动标记为仅教案显示 */
+  let inTeacherOnlySection = false
   /** 正在收集小题的综合题；sharedAnswer 为 true 时答案与详解归综合题共用 */
   let composite: CompositeBlock | null = null
   let sharedAnswer = false
@@ -149,7 +158,10 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     if (usesStyles) return undefined
     const wr = wordHeadingRole(p.styleName)
     if (wr !== undefined) return wr
-    return SECTION_TITLES.test(textOf(p).trim()) ? 'section' : undefined
+    const t = textOf(p).trim()
+    if (SECTION_TITLES.test(t) || TRIAL_GUIDE_SECTION.test(t)) return 'section'
+    if (isCenteredBoldTitle(p, t)) return 'title'
+    return undefined
   }
   const isHeading = (p: ReadParagraph): boolean => effectiveHeadingRole(p) !== undefined
 
@@ -164,9 +176,35 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     current = null
   }
 
+  /** 当前小问后面的连续选项行（如 C/D）是否包含图片 */
+  function hasFollowingOptionImage(fromIndex: number): boolean {
+    for (let j = fromIndex + 1; j < paragraphs.length; j++) {
+      const p = paragraphs[j]!
+      if (isBlank(p)) continue
+      const t = textOf(p)
+      if (!OPTION_CONT.test(t)) return false
+      if (p.inlines.some((i) => i.type === 'image') || p.floating.length > 0) return true
+    }
+    return false
+  }
+
+  /** 从 index 之后到下一道题/标题之前，是否还有【来源】或【分析】/【详解】等标签 */
+  function hasLaterAnswerStop(fromIndex: number): boolean {
+    for (let j = fromIndex + 1; j < paragraphs.length; j++) {
+      const p = paragraphs[j]!
+      if (isBlank(p)) continue
+      if (isHeading(p) || startsQuestion(p)) return false
+      const t = textOf(p)
+      if (ORIGIN_LABEL.test(t) || ANALYSIS_LABEL.test(t) || KNOWLEDGE_LABEL.test(t) || KEY_LABEL.test(t) || DIFFICULT_LABEL.test(t)) return true
+    }
+    return false
+  }
+
   for (let index = 0; index < paragraphs.length; index++) {
     const para = paragraphs[index]!
+    if (para.styleName !== undefined && TOC_STYLE.test(para.styleName.trim())) continue
     const text = textOf(para)
+    if (text.trim() === '目录' && para.format?.align === 'center') continue
     // 组卷网题组的开始（见 zujuan.ts）：新建综合题，文字为短标题（可为空）
     if (para.styleName === GROUP_START_STYLE) {
       finishQuestion()
@@ -202,6 +240,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       closeOpen()
       if (headingKind === 'title') {
         inKnowledgeSection = false
+        inTeacherOnlySection = false
         if (firstTitle === undefined) firstTitle = text.trim()
         blocks.push({
           id: newId(),
@@ -211,6 +250,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
         })
         if ((para.comments?.length ?? 0) > 0) pendingNoteComments.push(...para.comments!)
       } else if (headingKind === 'topic') {
+        inTeacherOnlySection = false
         // 标题后面跟的是题目：题型分组；跟的是正文：知识点
         const next = nextContent(index)
         if (next !== undefined && !startsQuestion(next) && !isHeading(next)) {
@@ -225,8 +265,17 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
           }
         }
       } else {
-        inKnowledgeSection = KNOWLEDGE_SECTION.test(text)
-        blocks.push({ id: newId(), type: 'section', text: text.trim() })
+        const trimmed = text.trim()
+        inTeacherOnlySection = TRIAL_GUIDE_SECTION.test(trimmed)
+        inKnowledgeSection = KNOWLEDGE_SECTION.test(trimmed)
+        const icon = para.listFormat?.picBullet
+        blocks.push({
+          id: newId(),
+          type: 'section',
+          text: trimmed,
+          ...(inTeacherOnlySection ? { onlyIn: 'teacher' as const } : {}),
+          ...(icon !== undefined ? { icon } : {})
+        })
         if ((para.comments?.length ?? 0) > 0) {
           const cb = knowledgeCommentsBlock(para.comments!)
           if (cb !== null) blocks.push(cb)
@@ -290,8 +339,13 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       }
     }
 
-    // ---------- 不在题目中：未使用样式的知识标题（“一、……”） ----------
-    if (current === null && role === undefined && KNOWLEDGE_HEADING.test(text) && [...text.trim()].length <= KNOWLEDGE_HEADING_MAX_CHARS) {
+    // ---------- 不在题目中：未使用样式的知识标题（“一、……”或“【知识点一】……”） ----------
+    if (
+      current === null &&
+      role === undefined &&
+      (KNOWLEDGE_HEADING.test(text) || BRACKET_KNOWLEDGE_HEADING.test(text)) &&
+      [...text.trim()].length <= KNOWLEDGE_HEADING_MAX_CHARS
+    ) {
       const next = nextContent(index)
       if (next !== undefined && !startsQuestion(next) && !isHeading(next)) {
         closeOpen()
@@ -338,7 +392,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       let target: ParagraphBlock | null = openParagraph
       if (target === null) {
         flushNoteComments()
-        target = { id: newId(), type: 'paragraph', content: [] }
+        target = { id: newId(), type: 'paragraph', content: [], ...(inTeacherOnlySection ? { onlyIn: 'teacher' as const } : {}) }
         blocks.push(target)
         openParagraph = target
       }
@@ -349,7 +403,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     }
 
     // ---------- 题目内部 ----------
-    const cur: { q: Question; stage: 'stem' | 'options' | 'teacher'; comments: ReadComment[] } = current
+    const cur: { q: Question; stage: 'stem' | 'options' | 'answer' | 'teacher'; comments: ReadComment[] } = current
     if ((para.comments?.length ?? 0) > 0) cur.comments.push(...para.comments!)
     const { q } = cur
 
@@ -385,7 +439,8 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     }
 
     if (teacherRole !== null) {
-      if (teacherRole !== 'origin') cur.stage = 'teacher'
+      if (teacherRole === 'answer') cur.stage = 'answer'
+      else if (teacherRole !== 'origin' || cur.stage === 'answer') cur.stage = 'teacher'
       switch (teacherRole) {
         case 'answer':
           q.answer.push(clean(stripPrefix(para.inlines, ANSWER_LABEL)))
@@ -409,6 +464,29 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       continue
     }
 
+    if (cur.stage === 'answer') {
+      const hasLaterTag = hasLaterAnswerStop(index)
+      if (hasLaterTag || SUB_QUESTION.test(text) || isImageOnly(para)) {
+        if (isImageOnly(para)) {
+          for (const i of para.inlines) {
+            if (i.type !== 'image') continue
+            ;(q.answerFigures ??= []).push({
+              assetId: i.assetId,
+              widthEmu: i.widthEmu,
+              heightEmu: i.heightEmu,
+              placement: 'below',
+              anchorParagraph: Math.max(0, q.answer.length - 1)
+            })
+          }
+        } else {
+          const rp = withFormat(clean(para.inlines), para)
+          if (rp.inlines.length > 0) q.answer.push(rp)
+        }
+        continue
+      }
+      cur.stage = 'teacher'
+    }
+
     if (cur.stage === 'teacher') {
       // 答案之后的其他内容都归入详解
       pushAnalysis(q, para)
@@ -416,8 +494,16 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     }
 
     // 小问之后的选项属于这个小问（如“（2）……的（　　）”后面的 A～D）：作为小问的内容，保持原来的顺序；
-    // 否则会被挪到所有小问之后显示
-    if (options.optionsFollowSubQuestion === true && q.subQuestions.length > 0 && (OPTION_START.test(text) || OPTION_CONT.test(text))) {
+    // 若选项含图片，Word 导入时仍归到整道题的 options（保留图片选项的统一大小、分列等功能）。
+    const optionHasImage =
+      para.inlines.some((i) => i.type === 'image') ||
+      para.floating.length > 0 ||
+      hasFollowingOptionImage(index)
+    if (
+      q.subQuestions.length > 0 &&
+      (OPTION_START.test(text) || OPTION_CONT.test(text)) &&
+      (options.optionsFollowSubQuestion === true || (q.options.length === 0 && !optionHasImage))
+    ) {
       q.subQuestions[q.subQuestions.length - 1]!.content.push(clean(para.inlines))
       addFloating(q, para.floating)
       continue
@@ -607,6 +693,14 @@ function isSharedAnswer(text: string): boolean {
 /** 带上原段落的格式（首行缩进、对齐） */
 export function withFormat(rp: RichParagraph, para: ReadParagraph): RichParagraph {
   return para.format !== undefined && Object.keys(para.format).length > 0 ? { ...rp, format: { ...para.format } } : rp
+}
+
+function isCenteredBoldTitle(p: ReadParagraph, trimmedText: string): boolean {
+  if (p.format?.align !== 'center' || (p.fontSizeHalfPt ?? 0) < 28) return false
+  if (trimmedText === '' || [...trimmedText].length > 40) return false
+  if (QUESTION_NUMBER.test(trimmedText) || SUB_QUESTION.test(trimmedText) || /^(?:材料|表|图|注|【)/.test(trimmedText)) return false
+  const textRuns = p.inlines.filter((i): i is Extract<Inline, { type: 'text' }> => i.type === 'text' && i.text.trim() !== '')
+  return textRuns.length > 0 && textRuns.every((r) => r.marks?.bold === true)
 }
 
 export function styleRole(styleName: string | undefined): Role | undefined {

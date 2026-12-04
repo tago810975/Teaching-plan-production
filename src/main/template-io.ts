@@ -60,10 +60,11 @@ export async function readTemplateDefaults(templateId: string, presetId?: string
     return { assetId: asset.id, widthEmu: img.widthEmu, heightEmu: img.heightEmu }
   }
 
-  const [logo, phoneIcon, watermark] = await Promise.all([
+  const [logo, phoneIcon, watermark, sectionIcon] = await Promise.all([
     load(file.logo),
     load(file.phoneIcon),
-    load(file.watermark)
+    load(file.watermark),
+    load(file.sectionIcon)
   ])
   return {
     header: {
@@ -74,6 +75,7 @@ export async function readTemplateDefaults(templateId: string, presetId?: string
       right: file.right,
       ...(watermark !== undefined ? { watermark } : {})
     },
+    ...(sectionIcon !== undefined ? { sectionIcon } : {}),
     assets
   }
 }

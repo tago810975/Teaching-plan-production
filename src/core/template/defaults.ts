@@ -2,10 +2,11 @@
  * 模板提供的默认内容（目前只有页眉）。新建工程时带入，之后随工程保存，
  * 工程文件因此保持独立：换电脑、换模板都不影响已有工程的页眉。
  */
-import type { Asset, PageHeader, ProjectBundle } from '../model/types'
+import type { Asset, HeaderImage, PageHeader, ProjectBundle } from '../model/types'
 
 export interface TemplateDefaults {
   header: PageHeader
+  sectionIcon?: HeaderImage
   assets: Record<string, Asset>
 }
 
@@ -17,6 +18,7 @@ export interface HeaderDefaultsFile {
   logo?: HeaderImageFile
   phoneIcon?: HeaderImageFile
   watermark?: HeaderImageFile
+  sectionIcon?: HeaderImageFile
 }
 
 export interface HeaderImageFile {

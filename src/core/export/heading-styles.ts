@@ -45,7 +45,7 @@ function patchStyle(el: string, spec: ParagraphStyleSpec): string {
   // ---- 文字属性 ----
   el = ensure(el, 'rPr', [])
   el = el.replace(/<w:rPr>([\s\S]*?)<\/w:rPr>(?![\s\S]*<w:rPr>)/, (_m, inner: string) => {
-    const kids = children(inner).filter((k) => !['b', 'bCs', 'color', 'sz', 'szCs'].includes(k.name))
+    const kids = children(inner).filter((k) => !['b', 'bCs', 'color', 'sz', 'szCs', 'u'].includes(k.name))
     const font = WORD_FONT_NAMES[spec.fontRole]
     const rf = kids.find((k) => k.name === 'rFonts')
     const rFonts =
@@ -56,6 +56,7 @@ function patchStyle(el: string, spec: ParagraphStyleSpec): string {
     if (spec.bold === true) next.push({ name: 'b', xml: '<w:b/>' }, { name: 'bCs', xml: '<w:bCs/>' })
     if (spec.color !== undefined) next.push({ name: 'color', xml: `<w:color w:val="${spec.color}"/>` })
     next.push({ name: 'sz', xml: `<w:sz w:val="${spec.sizeHalfPt}"/>` }, { name: 'szCs', xml: `<w:szCs w:val="${spec.sizeHalfPt}"/>` })
+    if (spec.underline === true) next.push({ name: 'u', xml: '<w:u w:val="single"/>' })
     return `<w:rPr>${sorted(next, RPR_ORDER)}</w:rPr>`
   })
   return el

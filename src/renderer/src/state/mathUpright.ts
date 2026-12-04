@@ -30,6 +30,7 @@ export function useMathUpright(): boolean {
       listeners.add(l)
       return () => listeners.delete(l)
     },
+    () => value,
     () => value
   )
 }

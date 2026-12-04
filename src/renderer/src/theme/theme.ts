@@ -64,6 +64,7 @@ export function useEffectsVersion(): number {
       listeners.add(l)
       return () => listeners.delete(l)
     },
+    () => version,
     () => version
   )
 }
@@ -89,6 +90,7 @@ export function useTheme(): ThemeId {
       listeners.add(l)
       return () => listeners.delete(l)
     },
-    read
+    read,
+    () => DEFAULT_THEME
   )
 }

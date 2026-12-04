@@ -672,7 +672,7 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       const { project } = state.bundle
       let layout = project.layout
       if (action.clearOverrides === true) {
-        const { lineSpacing: _ls, questionFields: _qf, ...rest } = layout
+        const { lineSpacing: _ls, questionFields: _qf, keepTableTogether: _kt, ...rest } = layout
         layout = rest
       }
       const next = touch(state, {

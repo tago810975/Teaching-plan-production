@@ -186,6 +186,9 @@ class ExportContext {
     for (const f of p.floatingImages ?? []) runs += this.drawing(f, 'anchor', f)
     if (p.label !== undefined && p.manualLabel === true) runs += textRun(p.label, undefined) + '<w:r><w:tab/></w:r>'
     else if (p.label !== undefined && spec.autoNumbered !== true) runs += textRun(p.label, undefined)
+    if (p.leadingIcon !== undefined) {
+      runs += this.drawing(p.leadingIcon, 'inline') + '<w:r><w:rPr><w:u w:val="none"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r>'
+    }
     for (const run of p.runs) runs += this.run(run, p.font)
     return `<w:p><w:pPr>${pPr}</w:pPr>${runs}</w:p>`
   }
@@ -215,15 +218,16 @@ class ExportContext {
     const total = widths.reduce((a, b) => a + b, 0)
     const span = (c: number, n: number): number => widths.slice(c, c + n).reduce((a, b) => a + b, 0)
     const colored = t.borderColor !== undefined
+    const keepWhole = t.allowSplit !== true && !floating
     const border = (name: string): string => `<w:${name} w:val="single" w:sz="${colored ? 6 : 4}" w:space="0" w:color="${t.borderColor ?? 'auto'}"/>`
     const bodyStyle = this.styleIds.get(STYLE_SPECS.body.wordStyleName)
     // 书写横线：固定行高的空段落，下方虚线（相邻的几行边框相同，Word 会合成一组，所以同时写 between）
     const ruleBorder = (name: string): string => `<w:${name} w:val="dotted" w:sz="6" w:space="1" w:color="${RULE_LINE_COLOR}"/>`
     const cellSpacing = t.lineAuto !== undefined ? `<w:spacing w:before="0" w:after="0" w:line="${t.lineAuto}" w:lineRule="auto"/>` : '<w:spacing w:before="0" w:after="0"/>'
-    const cellPara = (cp: DocCellParagraph | undefined): string =>
+    const cellPara = (cp: DocCellParagraph | undefined, keepNext = false): string =>
       cp?.ruleLine === true
-        ? `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}<w:pBdr>${ruleBorder('bottom')}${ruleBorder('between')}</w:pBdr><w:spacing w:before="0" w:after="0" w:line="${RULE_LINE_TWIP}" w:lineRule="exact"/><w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/></w:pPr></w:p>`
-        : `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}${cellSpacing}<w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/>${cp?.align !== undefined ? `<w:jc w:val="${cp.align}"/>` : ''}</w:pPr>${(cp?.runs ?? []).map((r) => this.run(r, cp?.font)).join('')}</w:p>`
+        ? `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}${keepNext ? '<w:keepNext/>' : ''}<w:pBdr>${ruleBorder('bottom')}${ruleBorder('between')}</w:pBdr><w:spacing w:before="0" w:after="0" w:line="${RULE_LINE_TWIP}" w:lineRule="exact"/><w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/></w:pPr></w:p>`
+        : `<w:p><w:pPr>${bodyStyle !== undefined ? `<w:pStyle w:val="${bodyStyle}"/>` : ''}${keepNext ? '<w:keepNext/>' : ''}${cellSpacing}<w:ind w:left="0" w:firstLine="0" w:firstLineChars="0"/>${cp?.align !== undefined ? `<w:jc w:val="${cp.align}"/>` : ''}</w:pPr>${(cp?.runs ?? []).map((r) => this.run(r, cp?.font)).join('')}</w:p>`
     const alignXml = floating ? '' : indentLeft > 0 ? `<w:jc w:val="left"/><w:tblInd w:w="${indentLeft}" w:type="dxa"/>` : '<w:jc w:val="center"/>'
     // 浮动表格：贴栏右边，与其后段落的顶端对齐，左侧与文字留 9 磅（与右侧图相同）
     const floatXml = floating
@@ -239,13 +243,17 @@ class ExportContext {
         : `<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>`) +
       `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
     for (let r = 0; r < grid.rows; r++) {
-      // 彩色边框的表格（题型整理对照表）：行不跨页、表头在续页重复，与样张一致
-      xml += colored ? `<w:tr><w:trPr><w:cantSplit/>${r === 0 && t.headerRow === true ? '<w:tblHeader/>' : ''}</w:trPr>` : '<w:tr>'
+      // 行不跨页（防止单行被从中间截断），表头行在续页重复；整表同页时除末行外附加 keepNext，确保整表不拆页
+      const cantSplit = colored || keepWhole || t.allowSplit === true
+      const tblHeader = r === 0 && t.headerRow === true
+      const trPr = (cantSplit ? '<w:cantSplit/>' : '') + (tblHeader ? '<w:tblHeader/>' : '')
+      xml += trPr !== '' ? `<w:tr><w:trPr>${trPr}</w:trPr>` : '<w:tr>'
+      const rowKeepNext = keepWhole && r < grid.rows - 1
       for (let c = 0; c < grid.cols; ) {
         const owner = grid.owner[r]![c]
         if (owner === undefined) {
           // 行中缺的格子补空单元格
-          xml += `<w:tc><w:tcPr><w:tcW w:w="${widths[c]}" w:type="dxa"/></w:tcPr>${cellPara(undefined)}</w:tc>`
+          xml += `<w:tc><w:tcPr><w:tcW w:w="${widths[c]}" w:type="dxa"/></w:tcPr>${cellPara(undefined, rowKeepNext)}</w:tc>`
           c += 1
           continue
         }
@@ -253,12 +261,15 @@ class ExportContext {
         const w = `<w:tcW w:w="${span(c, owner.colSpan)}" w:type="dxa"/>`
         if (owner.row !== r) {
           // 被上方单元格覆盖：续行单元格
-          xml += `<w:tc><w:tcPr>${w}${gridSpan}<w:vMerge/></w:tcPr>${cellPara(undefined)}</w:tc>`
+          xml += `<w:tc><w:tcPr>${w}${gridSpan}<w:vMerge/></w:tcPr>${cellPara(undefined, rowKeepNext)}</w:tc>`
         } else {
           const cell = owner.cell
           const vMerge = owner.rowSpan > 1 ? '<w:vMerge w:val="restart"/>' : ''
           const shd = cell.shading !== undefined ? `<w:shd w:val="clear" w:color="auto" w:fill="${cell.shading}"/>` : ''
-          const paras = cell.paragraphs.length > 0 ? cell.paragraphs.map(cellPara).join('') : cellPara(undefined)
+          const paras =
+            cell.paragraphs.length > 0
+              ? cell.paragraphs.map((cp) => cellPara(cp, rowKeepNext)).join('')
+              : cellPara(undefined, rowKeepNext)
           xml += `<w:tc><w:tcPr>${w}${gridSpan}${vMerge}${shd}<w:vAlign w:val="${t.valign ?? 'center'}"/></w:tcPr>${paras}</w:tc>`
         }
         c += owner.colSpan

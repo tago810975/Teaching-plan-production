@@ -6,7 +6,7 @@ import { buildDocument } from '@core/document/build'
 import type { FigureListName, OptionImageRef } from '@core/document/ir'
 import { getPreset } from '@core/presets'
 import { resizeOptionImage, scaleOptionImages } from '@core/model/option-images'
-import type { Variant, Asset } from '@core/model/types'
+import type { Variant, Asset, HeaderImage } from '@core/model/types'
 import { AddMenu } from './AddMenu'
 import { Splitter } from './layout/Splitter'
 import { usePanelWidths } from './layout/usePanelWidths'
@@ -48,6 +48,17 @@ import { clearBlockClipboard, getBlockClipboard, setBlockClipboard, takeBlocksFo
 import { collectBlocksByIds } from '@core/model/block-clipboard'
 import { useMathUpright } from './state/mathUpright'
 import { usePresetsVersion } from './state/presetsStore'
+import { useShortcuts } from './state/shortcuts'
+import { useDefaultPreviewZoom } from './state/previewZoom'
+import {
+  DEFAULT_SHORTCUTS,
+  PREVIEW_PAN_STEP,
+  PREVIEW_ZOOM_MAX,
+  PREVIEW_ZOOM_MIN,
+  formatShortcutLabel,
+  matchesShortcut,
+  stepPreviewZoom
+} from '@shared/shortcuts'
 
 function isEditableTarget(el: EventTarget | null): boolean {
   if (!(el instanceof Element)) return false
@@ -187,6 +198,20 @@ function EditorBody({
   const { project, assets } = state.bundle
   const presetsVersion = usePresetsVersion()
   const preset = getPreset(project.presetId)
+  const [templateSectionIcon, setTemplateSectionIcon] = useState<{ icon: HeaderImage; asset: Asset } | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    setTemplateSectionIcon(null)
+    void window.api.getTemplateDefaults(project.templateId, project.presetId).then((res) => {
+      if (cancelled || !res.ok) return
+      const icon = res.value.sectionIcon
+      const asset = icon !== undefined ? res.value.assets[icon.assetId] : undefined
+      if (icon !== undefined && asset !== undefined) setTemplateSectionIcon({ icon, asset })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [project.templateId, project.presetId, presetsVersion])
 
   // 预览使用延迟值：快速输入时优先保证输入框流畅，预览稍后跟上
   const deferredProject = useDeferredValue(project)
@@ -253,6 +278,31 @@ function EditorBody({
   const fallbackEditorId = useId()
   const editorKey = tabId ?? fallbackEditorId
   const clipboard = useBlockClipboard()
+  const shortcuts = useShortcuts()
+  const defaultPreviewZoom = useDefaultPreviewZoom()
+  const [customZoomFactor, setCustomZoomFactor] = useState<number | null>(null)
+  const previewZoomFactor = customZoomFactor ?? defaultPreviewZoom
+  const [panRequest, setPanRequest] = useState<{ deltaX: number; nonce: number } | null>(null)
+  const [resetScrollNonce, setResetScrollNonce] = useState(0)
+  const zoomPreviewIn = useCallback(() => {
+    setCustomZoomFactor((z) => stepPreviewZoom(z ?? defaultPreviewZoom, 1))
+  }, [defaultPreviewZoom])
+  const zoomPreviewOut = useCallback(() => {
+    setCustomZoomFactor((z) => stepPreviewZoom(z ?? defaultPreviewZoom, -1))
+  }, [defaultPreviewZoom])
+  const stepPreviewZoomBy = useCallback(
+    (direction: 1 | -1) => {
+      setCustomZoomFactor((z) => stepPreviewZoom(z ?? defaultPreviewZoom, direction))
+    },
+    [defaultPreviewZoom]
+  )
+  const resetPreviewZoom = useCallback(() => {
+    setCustomZoomFactor(null)
+    setResetScrollNonce((n) => n + 1)
+  }, [])
+  const panPreview = useCallback((deltaX: number) => {
+    setPanRequest((r) => ({ deltaX, nonce: (r?.nonce ?? 0) + 1 }))
+  }, [])
   const cutBlockIds = useMemo<ReadonlySet<string>>(() => {
     const set = new Set<string>()
     if (clipboard?.mode !== 'cut' || clipboard.cutSource?.editorKey !== editorKey) return set
@@ -300,13 +350,21 @@ function EditorBody({
   useEffect(() => {
     // 后台标签页不响应撤销快捷键与菜单命令
     if (inactive) return
+    const secondaryRedoAllowed =
+      shortcuts.redo === DEFAULT_SHORTCUTS.redo &&
+      Object.values(shortcuts).every((combo) => combo !== 'Ctrl+Shift+Z')
     const onKey = (e: KeyboardEvent): void => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
       // 有对话框开着时（表格编辑器、公式编辑……）由对话框自己处理撤销；
       // 焦点可能不在对话框里（如点过的按钮变为不可用后），所以按“是否有对话框”判断
       if (document.querySelector('dialog[open]') !== null) return
-      const k = e.key.toLowerCase()
-      const kind = k === 'z' ? (e.shiftKey ? 'redo' : 'undo') : k === 'y' && !e.shiftKey ? 'redo' : null
+      let kind: 'undo' | 'redo' | null = null
+      if (matchesShortcut(e, shortcuts.undo)) {
+        kind = 'undo'
+      } else if (matchesShortcut(e, shortcuts.redo)) {
+        kind = 'redo'
+      } else if (secondaryRedoAllowed && matchesShortcut(e, 'Ctrl+Shift+Z')) {
+        kind = 'redo'
+      }
       if (kind === null) return
       e.preventDefault()
       travel(kind)
@@ -320,7 +378,38 @@ function EditorBody({
       window.removeEventListener('keydown', onKey, true)
       off()
     }
-  }, [travel, inactive])
+  }, [travel, inactive, shortcuts])
+
+  // 预览放缩与左右平移快捷键
+  useEffect(() => {
+    if (inactive) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (document.querySelector('dialog[open]') !== null) return
+      if (matchesShortcut(e, shortcuts.previewZoomIn)) {
+        e.preventDefault()
+        e.stopPropagation()
+        zoomPreviewIn()
+      } else if (matchesShortcut(e, shortcuts.previewZoomOut)) {
+        e.preventDefault()
+        e.stopPropagation()
+        zoomPreviewOut()
+      } else if (matchesShortcut(e, shortcuts.previewZoomReset)) {
+        e.preventDefault()
+        e.stopPropagation()
+        resetPreviewZoom()
+      } else if (matchesShortcut(e, shortcuts.previewPanLeft)) {
+        e.preventDefault()
+        e.stopPropagation()
+        panPreview(-PREVIEW_PAN_STEP)
+      } else if (matchesShortcut(e, shortcuts.previewPanRight)) {
+        e.preventDefault()
+        e.stopPropagation()
+        panPreview(PREVIEW_PAN_STEP)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [inactive, panPreview, resetPreviewZoom, shortcuts, zoomPreviewIn, zoomPreviewOut])
   // 快捷窗口：右键内容（预览或大纲）弹出版式窗口，右键图片弹出图片窗口
   const [quickMenu, setQuickMenu] = useState<
     | { kind: 'block'; blockId: string; x: number; y: number; stage?: boolean }
@@ -370,7 +459,13 @@ function EditorBody({
 
   /** 插入位置：选中内容之后；未选中或选中页眉时放在末尾 */
   const insertAfter = selectedBlock?.id ?? null
-  const addBlock = (block: Block | Block[]): void => dispatch({ type: 'insert-blocks', blocks: Array.isArray(block) ? block : [block], afterBlockId: insertAfter })
+  const addBlock = (block: Block | Block[], extraAssets?: Record<string, Asset>): void =>
+    dispatch({
+      type: 'insert-blocks',
+      blocks: Array.isArray(block) ? block : [block],
+      ...(extraAssets !== undefined ? { assets: extraAssets } : {}),
+      afterBlockId: insertAfter
+    })
   const importWord = async (asKnowledge = false): Promise<void> => {
     // 按本工程的格式预设整理导入的内容；asKnowledge：按知识点导入
     const result = await window.api.importDocx(project.presetId, asKnowledge)
@@ -501,7 +596,7 @@ function EditorBody({
     [activeSelectedBlocks, clearMultiSelect, dispatch, editorKey, selectedBlock]
   )
 
-  // Ctrl+C / Ctrl+X / Ctrl+V 与“编辑”菜单复制、剪切、粘贴题目（输入区内或选中正文文字时放行）
+  // 自定义题目复制、剪切、粘贴快捷键与“编辑”菜单（输入区内或选中正文文字时放行）
   useEffect(() => {
     if (inactive) return
     const canHandleShortcut = (target: EventTarget | null): boolean => {
@@ -510,16 +605,20 @@ function EditorBody({
       return true
     }
     const onKey = (e: KeyboardEvent): void => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
       if (!canHandleShortcut(e.target)) return
-      const k = e.key.toLowerCase()
-      if (k === 'c' || k === 'x') {
+      if (matchesShortcut(e, shortcuts.blockCopy)) {
         if (hasSelectedText()) return
-        if (copySelectedBlocks(k === 'x')) {
+        if (copySelectedBlocks(false)) {
           e.preventDefault()
           e.stopPropagation()
         }
-      } else if (k === 'v') {
+      } else if (matchesShortcut(e, shortcuts.blockCut)) {
+        if (hasSelectedText()) return
+        if (copySelectedBlocks(true)) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+      } else if (matchesShortcut(e, shortcuts.blockPaste)) {
         if (getBlockClipboard() !== null && pasteBlocks()) {
           e.preventDefault()
           e.stopPropagation()
@@ -528,12 +627,17 @@ function EditorBody({
     }
     const onClipboard = (e: ClipboardEvent): void => {
       if (e.defaultPrevented || !canHandleShortcut(e.target)) return
-      if (e.type === 'copy' || e.type === 'cut') {
+      if (e.type === 'copy' && shortcuts.blockCopy === DEFAULT_SHORTCUTS.blockCopy) {
         if (hasSelectedText()) return
-        if (copySelectedBlocks(e.type === 'cut')) {
+        if (copySelectedBlocks(false)) {
           e.preventDefault()
         }
-      } else if (e.type === 'paste') {
+      } else if (e.type === 'cut' && shortcuts.blockCut === DEFAULT_SHORTCUTS.blockCut) {
+        if (hasSelectedText()) return
+        if (copySelectedBlocks(true)) {
+          e.preventDefault()
+        }
+      } else if (e.type === 'paste' && shortcuts.blockPaste === DEFAULT_SHORTCUTS.blockPaste) {
         if (getBlockClipboard() !== null && pasteBlocks()) {
           e.preventDefault()
         }
@@ -549,7 +653,7 @@ function EditorBody({
       document.removeEventListener('cut', onClipboard, true)
       document.removeEventListener('paste', onClipboard, true)
     }
-  }, [copySelectedBlocks, inactive, pasteBlocks])
+  }, [copySelectedBlocks, inactive, pasteBlocks, shortcuts])
   const stateRef = useRef(state)
   stateRef.current = state
   const figureActions = useMemo<FigureActions>(
@@ -630,31 +734,69 @@ function EditorBody({
           <span className={state.dirty ? 'doc-status is-dirty' : 'doc-status'}>{status}</span>
         </div>
 
-        <div className="segmented segmented--variant" role="radiogroup" aria-label="预览版本">
-          {VARIANTS.map(([v, label]) => (
+        <div className="toolbar-center">
+          <div className="segmented segmented--variant" role="radiogroup" aria-label="预览版本">
+            {VARIANTS.map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={state.variant === v}
+                className={state.variant === v ? 'is-active' : ''}
+                onClick={() => dispatch({ type: 'set-variant', variant: v })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="toolbar-zoom" role="group" aria-label="预览缩放">
             <button
-              key={v}
               type="button"
-              role="radio"
-              aria-checked={state.variant === v}
-              className={state.variant === v ? 'is-active' : ''}
-              onClick={() => dispatch({ type: 'set-variant', variant: v })}
+              className="toolbar-zoom-btn"
+              onClick={zoomPreviewOut}
+              disabled={previewZoomFactor <= PREVIEW_ZOOM_MIN}
+              aria-label="缩小预览"
+              title={`缩小预览（${formatShortcutLabel(shortcuts.previewZoomOut)} 或 Ctrl + 滚轮），${formatShortcutLabel(shortcuts.previewPanLeft)} / Alt + 滚轮左移`}
             >
-              {label}
+              −
             </button>
-          ))}
+            <span className="toolbar-zoom-value" title={`当前缩放比例；Ctrl + 滚轮缩放，${formatShortcutLabel(shortcuts.previewPanLeft)} / ${formatShortcutLabel(shortcuts.previewPanRight)} 或 Alt + 滚轮左右平移`}>
+              {Math.round(previewZoomFactor * 100)}%
+            </span>
+            <button
+              type="button"
+              className="toolbar-zoom-btn"
+              onClick={zoomPreviewIn}
+              disabled={previewZoomFactor >= PREVIEW_ZOOM_MAX}
+              aria-label="放大预览"
+              title={`放大预览（${formatShortcutLabel(shortcuts.previewZoomIn)} 或 Ctrl + 滚轮），${formatShortcutLabel(shortcuts.previewPanRight)} / Alt + 滚轮右移`}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="toolbar-zoom-reset"
+              onClick={resetPreviewZoom}
+              disabled={previewZoomFactor === defaultPreviewZoom}
+              aria-label="还原默认比例"
+              title={`还原默认比例（${Math.round(defaultPreviewZoom * 100)}%，${formatShortcutLabel(shortcuts.previewZoomReset)}）`}
+            >
+              还原
+            </button>
+          </div>
         </div>
 
         <div className="toolbar-actions">
           <div className="undo-redo" role="group" aria-label="撤销与重做">
-            <button type="button" className="icon-button" onClick={() => travel('undo')} disabled={!canUndo} title="撤销（Ctrl+Z）" aria-label="撤销">
+            <button type="button" className="icon-button" onClick={() => travel('undo')} disabled={!canUndo} title={`撤销（${formatShortcutLabel(shortcuts.undo)}）`} aria-label="撤销">
               ↶
             </button>
-            <button type="button" className="icon-button" onClick={() => travel('redo')} disabled={!canRedo} title="重做（Ctrl+Y 或 Ctrl+Shift+Z）" aria-label="重做">
+            <button type="button" className="icon-button" onClick={() => travel('redo')} disabled={!canRedo} title={`重做（${formatShortcutLabel(shortcuts.redo)}）`} aria-label="重做">
               ↷
             </button>
           </div>
-          <AddMenu onAdd={addBlock} preset={preset} projectTitle={project.meta.title} />
+          <AddMenu onAdd={addBlock} preset={preset} projectTitle={project.meta.title} sectionIcon={templateSectionIcon} />
           <button
             type="button"
             title="导入题目，插入到当前选中内容之后"
@@ -797,6 +939,10 @@ function EditorBody({
           selectedBlockId={state.selectedBlockId}
           cutBlockIds={cutBlockIds}
           revealRequest={reveal}
+          zoomFactor={previewZoomFactor}
+          panRequest={panRequest}
+          resetScrollNonce={resetScrollNonce}
+          onZoomStep={stepPreviewZoomBy}
           onSelect={select}
           onSelectHeader={selectHeader}
           headerSelected={headerSelected}
@@ -819,6 +965,7 @@ function EditorBody({
           linkOptionImages={state.linkOptionImages}
           projectLayout={project.layout}
           preset={preset}
+          sectionIcon={templateSectionIcon}
           questionNumbers={questionNumbers}
           header={headerSelected ? project.header : null}
           layout={state.selectedBlockId === LAYOUT_SELECTION ? project.layout : null}
