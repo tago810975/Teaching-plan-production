@@ -125,4 +125,73 @@ describe('多客户端 MCP 配置管理（WorkBuddy / Antigravity）', () => {
     await disconnectMcpClient('claude', opts)
     expect(JSON.parse(readFileSync(cfgPath, 'utf8')).mcpServers[SERVER_NAME]).toBeUndefined()
   })
+
+  describe('DeepSeek Harness：~/.dsh/cordis.patch.yml', () => {
+    const dshOpts = (homeDir: string) => ({
+      homeDir,
+      appExecPath: 'C:\\Program Files\\教学案制作\\教学案制作.exe',
+      scriptPath: 'C:\\Users\\测试\\AppData\\Roaming\\TeachingPlan\\mcp\\teaching-plan-mcp.cjs',
+      infoPath: 'C:\\Users\\测试\\AppData\\Roaming\\TeachingPlan\\workbuddy-bridge.json'
+    })
+
+    it('没有 .dsh 文件夹时显示未检测到，连接报错', async () => {
+      const opts = dshOpts(makeHome())
+      expect((await getMcpClientsStatus(opts)).clients.find((c) => c.id === 'dsh')).toMatchObject({ found: false, connected: false })
+      await expect(connectMcpClient('dsh', opts)).rejects.toThrow('DeepSeek Harness')
+    })
+
+    it('文件不存在时新建；断开后留下 []（DSH 不接受空文件）', async () => {
+      const homeDir = makeHome()
+      mkdirSync(join(homeDir, '.dsh'))
+      const cfgPath = join(homeDir, '.dsh', 'cordis.patch.yml')
+      const opts = dshOpts(homeDir)
+      const after = await connectMcpClient('dsh', opts)
+      expect(after.clients.find((c) => c.id === 'dsh')?.connected).toBe(true)
+      const text = readFileSync(cfgPath, 'utf8')
+      expect(text).toContain('- insert:')
+      expect(text).toContain('name: "@deepseek-ai/dsh-mcp-client"')
+      expect(text).toContain(`command: ${JSON.stringify(opts.appExecPath)}`)
+      expect(text).toContain(`args: [${JSON.stringify(opts.scriptPath)}]`)
+      expect(text).toContain('"ELECTRON_RUN_AS_NODE": "1"')
+      const off = await disconnectMcpClient('dsh', opts)
+      expect(off.clients.find((c) => c.id === 'dsh')?.connected).toBe(false)
+      expect(readFileSync(cfgPath, 'utf8').trim().endsWith('[]')).toBe(true)
+    })
+
+    it('[] 换成区块；已有其他补丁与注释、!!js 原样保留并留备份；重复连接不重复写入', async () => {
+      const homeDir = makeHome()
+      mkdirSync(join(homeDir, '.dsh'))
+      const cfgPath = join(homeDir, '.dsh', 'cordis.patch.yml')
+      const opts = dshOpts(homeDir)
+
+      writeFileSync(cfgPath, '# 我的注释\n[]\n', 'utf8')
+      await connectMcpClient('dsh', opts)
+      const fromEmpty = readFileSync(cfgPath, 'utf8')
+      expect(fromEmpty).not.toMatch(/^\[\]/m)
+      expect(fromEmpty.startsWith('# 我的注释\n')).toBe(true)
+      await disconnectMcpClient('dsh', opts)
+      expect(readFileSync(cfgPath, 'utf8')).toBe('# 我的注释\n[]\n')
+
+      const original = '# 用户补丁\n- id: agent-default-model\n  name: "@deepseek-ai/dsh-agent-default-model"\n  config:\n    model: !!js process.env.M\n'
+      writeFileSync(cfgPath, original, 'utf8')
+      rmSync(`${cfgPath}.teaching-plan.bak`, { force: true })
+      await connectMcpClient('dsh', opts)
+      await connectMcpClient('dsh', opts)
+      const twice = readFileSync(cfgPath, 'utf8')
+      expect(twice.startsWith(original)).toBe(true)
+      expect(twice.split('id: mcp-teaching-plan').length).toBe(2)
+      expect(readFileSync(`${cfgPath}.teaching-plan.bak`, 'utf8')).toBe(original)
+      await disconnectMcpClient('dsh', opts)
+      expect(readFileSync(cfgPath, 'utf8')).toBe(original)
+    })
+
+    it('不认识的写法（顶层是对象）时报错且不改动', async () => {
+      const homeDir = makeHome()
+      mkdirSync(join(homeDir, '.dsh'))
+      const cfgPath = join(homeDir, '.dsh', 'cordis.patch.yml')
+      writeFileSync(cfgPath, 'foo: 1\n', 'utf8')
+      await expect(connectMcpClient('dsh', dshOpts(homeDir))).rejects.toThrow('没有改动它')
+      expect(readFileSync(cfgPath, 'utf8')).toBe('foo: 1\n')
+    })
+  })
 })

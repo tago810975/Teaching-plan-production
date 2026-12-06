@@ -466,7 +466,7 @@ export function ImageImportDialog({
       setWb({
         state: 'need-connect',
         clients: status.clients,
-        ...(status.found ? {} : { note: '没有找到 WorkBuddy 或 Antigravity（反重力），请先安装并打开一次其中任意一个。' })
+        ...(status.found ? {} : { note: '没有找到 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness，请先安装并打开一次其中任意一个。' })
       })
       return
     }
@@ -503,7 +503,7 @@ export function ImageImportDialog({
       setWb({
         state: 'need-connect',
         clients: status.clients,
-        ...(status.found ? {} : { note: '没有找到 WorkBuddy 或 Antigravity（反重力），请先安装并打开一次其中任意一个。' })
+        ...(status.found ? {} : { note: '没有找到 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness，请先安装并打开一次其中任意一个。' })
       })
       return
     }
@@ -529,7 +529,9 @@ export function ImageImportDialog({
       note:
         client === 'antigravity'
           ? '已连接 Antigravity（反重力）。请在 Antigravity 的“… → MCP Servers”刷新或新开会话确认 teaching-plan 已启用，然后再点“交给 AI 识别”。'
-          : '已连接 WorkBuddy。如果 WorkBuddy 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 WorkBuddy），然后再点“交给 AI 识别”。'
+          : client === 'dsh'
+            ? '已连接 DeepSeek Harness。它会自动重新加载配置（没生效就重启一次），请在其中新开一个会话并选用能看图的模型，然后再点“交给 AI 识别”。'
+            : '已连接 WorkBuddy。如果 WorkBuddy 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 WorkBuddy），然后再点“交给 AI 识别”。'
     })
   }
 
@@ -804,7 +806,7 @@ export function ImageImportDialog({
                 type="button"
                 disabled={boxes.every((b) => !redrawPick.has(b.id))}
                 onClick={() => void sendRedraw()}
-                title={boxes.some((b) => redrawPick.has(b.id)) ? '把勾选的插图交给 WorkBuddy / Antigravity（反重力）重绘为 SVG；收到后与原图逐张对照，选用哪一个' : '先在框上点“重绘”勾选要重绘的插图（本来就清晰的图不用重绘）'}
+                title={boxes.some((b) => redrawPick.has(b.id)) ? '把勾选的插图交给 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness 重绘为 SVG；收到后与原图逐张对照，选用哪一个' : '先在框上点“重绘”勾选要重绘的插图（本来就清晰的图不用重绘）'}
               >
                 让 AI 重绘（{boxes.filter((b) => redrawPick.has(b.id)).length}）
               </button>
@@ -917,7 +919,7 @@ export function ImageImportDialog({
           {redraw !== null && (
             <div className="image-import-wb is-waiting" role="status">
               <span>
-                已交给 AI 重绘 {redraw.total} 张插图，请到 WorkBuddy 或 Antigravity（反重力）中说：<strong>重绘插图</strong>（已收到 {[...redraw.byNumber.values()].filter((id) => svgs.has(id)).length}/{redraw.total}）
+                已交给 AI 重绘 {redraw.total} 张插图，请到 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness中说：<strong>重绘插图</strong>（已收到 {[...redraw.byNumber.values()].filter((id) => svgs.has(id)).length}/{redraw.total}）
               </span>
               {onMinimize !== undefined && (
                 <button type="button" onClick={onMinimize} title="收起到后台继续编辑，收齐后自动提醒">
@@ -986,7 +988,7 @@ export function ImageImportDialog({
             >
               {copied ? '已复制 ✓' : '复制给 AI 的指令'}
             </button>
-            <button type="button" disabled={images.length === 0} onClick={() => void sendToWorkBuddy()} title="把图片交给 WorkBuddy 或 Antigravity（反重力）识别，结果自动回到这里">
+            <button type="button" disabled={images.length === 0} onClick={() => void sendToWorkBuddy()} title="把图片交给 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness识别，结果自动回到这里">
               交给 AI 识别
             </button>
           </div>
@@ -1087,7 +1089,7 @@ function WorkBuddyNotice({
     return (
       <div className="image-import-wb" role="status">
         <span>
-          {wb.note ?? '还没有连接 WorkBuddy 或 Antigravity（反重力）。连接一次后，就可以直接把图片交给 AI 识别，结果自动回到这里。'}
+          {wb.note ?? '还没有连接 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness。连接一次后，就可以直接把图片交给 AI 识别，结果自动回到这里。'}
         </span>
         {connectTargets.map((c) => (
           <button key={c.id} type="button" onClick={() => onConnect(c.id)}>
@@ -1101,7 +1103,7 @@ function WorkBuddyNotice({
     return (
       <div className="image-import-wb is-waiting" role="status">
         <span>
-          已交给 AI 识别。请到 WorkBuddy 或 Antigravity（反重力）中说：<strong>{phrase}</strong>
+          已交给 AI 识别。请到 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness中说：<strong>{phrase}</strong>
           {onMinimize !== undefined ? '（可点“后台等待”继续编辑，收到结果后会自动提示）' : ''}
         </span>
         <button

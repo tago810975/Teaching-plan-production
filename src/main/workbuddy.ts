@@ -1,5 +1,5 @@
 /**
- * AI 自动识别与重绘（主进程）：本机服务、任务登记、写入 WorkBuddy / Antigravity（反重力）的 MCP 配置。
+ * AI 自动识别与重绘（主进程）：本机服务、任务登记、写入 WorkBuddy / Antigravity（反重力）/ Claude / DeepSeek Harness 的 MCP 配置。
  *
  * - 启动时开启本机服务（workbuddy-bridge.ts），连接信息写到用户数据目录的 workbuddy-bridge.json；
  *   MCP 脚本（resources/mcp/teaching-plan-mcp.cjs）复制到用户数据目录的 mcp/（每次启动都更新）。
@@ -50,7 +50,9 @@ const clientOpts = (): McpClientOptions => ({
   scriptPath: scriptPath(),
   infoPath: infoPath(),
   appDataDir: app.getPath('appData'),
-  appExecPath: process.execPath
+  appExecPath: process.execPath,
+  // DeepSeek Harness 的主目录可用环境变量 DSH_HOME 改到别处
+  ...(process.env['DSH_HOME'] ? { dshHome: process.env['DSH_HOME'] } : {})
 })
 
 export async function workbuddyStatus(): Promise<WorkBuddyStatus> {

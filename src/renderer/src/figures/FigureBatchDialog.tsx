@@ -162,8 +162,8 @@ export function FigureBatchDialog({
       setConnectClients(status.clients.filter((c) => c.found && !c.connected))
       setNote(
         status.found
-          ? '还没有连接 WorkBuddy 或 Antigravity（反重力）。点击下方按钮连接一次后，即可直接交给 AI 重绘。'
-          : '没有找到 WorkBuddy 或 Antigravity（反重力），请先安装并打开一次其中任意一个。'
+          ? '还没有连接 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness。点击下方按钮连接一次后，即可直接交给 AI 重绘。'
+          : '没有找到 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness，请先安装并打开一次其中任意一个。'
       )
       return
     }
@@ -192,7 +192,9 @@ export function FigureBatchDialog({
     setNote(
       client.id === 'antigravity'
         ? '已连接 Antigravity（反重力）。请在 Antigravity 的“… → MCP Servers”刷新或新开会话确认 teaching-plan 已启用，然后再点“让 AI 重绘”。'
-        : '已连接 WorkBuddy。如果 WorkBuddy 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 WorkBuddy），然后再点“让 AI 重绘”。'
+        : client.id === 'dsh'
+          ? '已连接 DeepSeek Harness。它会自动重新加载配置（没生效就重启一次），请在其中新开一个会话并选用能看图的模型，然后再点“让 AI 重绘”。'
+          : '已连接 WorkBuddy。如果 WorkBuddy 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 WorkBuddy），然后再点“让 AI 重绘”。'
     )
   }
 
@@ -302,7 +304,7 @@ export function FigureBatchDialog({
       {redraw !== null && (
         <div className="image-import-wb is-waiting" role="status">
           <span>
-            已交给 AI 重绘 {redraw.byNumber.size} 张，请到 WorkBuddy 或 Antigravity（反重力）中说：<strong>重绘插图</strong>（已收到 {received}/{redraw.byNumber.size}）
+            已交给 AI 重绘 {redraw.byNumber.size} 张，请到 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness中说：<strong>重绘插图</strong>（已收到 {received}/{redraw.byNumber.size}）
           </span>
           <button
             type="button"
@@ -402,7 +404,7 @@ export function FigureBatchDialog({
         >
           一键加深（{selected.length}）
         </button>
-        <button type="button" disabled={progress !== null || selected.length === 0} onClick={() => void sendRedraw()} title="交给 WorkBuddy 或 Antigravity（反重力）重绘为 SVG；收到后与原图对照，选用哪一个">
+        <button type="button" disabled={progress !== null || selected.length === 0} onClick={() => void sendRedraw()} title="交给 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness重绘为 SVG；收到后与原图对照，选用哪一个">
           让 AI 重绘（{selected.length}）
         </button>
         {svgs.size > 0 && (
