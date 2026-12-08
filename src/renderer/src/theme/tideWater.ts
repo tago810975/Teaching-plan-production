@@ -1,71 +1,89 @@
 /**
- * 月潮主题的页面切换：简洁的“涌水”，按内容区大小现场生成一张 SVG。
+ * 月潮主题（tide）的页面切换：深海蓝水幕 + 耳机入水 + 柔和镜面泡泡群。
  *
- * 三层纯色水体（浅青、亮蓝、深蓝）依次从上往下灌，后一层叠在前一层上面，每层的下缘是一道舒缓的波浪，
- * 领头那层的波浪上描一条白色亮线；再加几个空心水泡往上浮。别的都不要。
- * 动画在 app.css（tide-* 关键帧）里。
+ * 平放耳挂式耳机矢量素材源自 MIT 开源仓库 yasneg616/persona-like-deepseek-harness-skin
+ * （assets/p3-headphones-drop.svg，纯几何原创描边造型，无任何标志或人物）。
  */
 
-const NS = 'http://www.w3.org/2000/svg'
-
-const LAYERS = [
-  { fill: '#8fe0ff', cls: 'tide-layer--1' },
-  { fill: '#3a7cf0', cls: 'tide-layer--2' },
-  { fill: '#2242d4', cls: 'tide-layer--3' }
-] as const
+export const P3_HEADPHONES_SVG =
+  '<svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 140 320 340">' +
+  '<g fill="none" stroke-linecap="round">' +
+  '<path d="M159-30C234 62 51 96 86 213" stroke="#030711" stroke-width="5"/>' +
+  '<path d="M166-30C244 70 58 111 92 220" stroke="#34e1ff" stroke-width="2"/>' +
+  '<path d="M77 351C35 471 191 400 170 515S218 582 189 660M230 388C291 471 181 453 170 515" stroke="#030711" stroke-width="6"/>' +
+  '<path d="M77 351C35 471 191 400 170 515S218 582 189 660M230 388C291 471 181 453 170 515" stroke="#34e1ff" stroke-width="2"/>' +
+  '</g>' +
+  '<g transform="rotate(-17 82 300)" stroke="#030711" stroke-width="4">' +
+  '<path d="M104 242C145 184 27 185 26 276" fill="none" stroke-width="10"/>' +
+  '<path d="M103 241C132 206 53 204 39 247" fill="none" stroke="#f8fbfa" stroke-width="3"/>' +
+  '<path d="m115 230 15 7-5 32-18-7Z" fill="#f8fbfa"/>' +
+  '<ellipse cx="80" cy="300" rx="57" ry="63" fill="#06122e"/>' +
+  '<ellipse cx="76" cy="294" rx="55" ry="60" fill="#f8fbfa"/>' +
+  '<path d="M105 243C153 280 116 351 69 352l-12-13c54 3 64-47 48-96Z" fill="#34e1ff" stroke="none"/>' +
+  '<ellipse cx="73" cy="291" rx="39" ry="43" fill="#06122e"/>' +
+  '<path d="M45 266 80 251 102 274 93 312 57 327 41 301Z" fill="#1455f5" stroke="none"/>' +
+  '<path d="m50 266 32-11 13 11-40 12Z" fill="#f8fbfa" stroke="none"/>' +
+  '<path d="m48 310 36-8-8 12-19 7Z" fill="#34e1ff" stroke="none"/>' +
+  '<circle cx="62" cy="240" r="3" fill="#06122e" stroke="none"/>' +
+  '<circle cx="29" cy="313" r="3" fill="#06122e" stroke="none"/>' +
+  '<circle cx="105" cy="331" r="3" fill="#06122e" stroke="none"/>' +
+  '<path d="m70 351 13 1-3 17-10-1Z" fill="#030711"/>' +
+  '</g>' +
+  '<g transform="translate(161 58) rotate(16 75 290)" stroke="#030711" stroke-width="4">' +
+  '<path d="M95 240C129 177 12 192 23 270" fill="none" stroke-width="10"/>' +
+  '<path d="M94 238C118 205 42 205 35 243" fill="none" stroke="#34e1ff" stroke-width="3"/>' +
+  '<path d="m105 230 16 6-4 31-18-6Z" fill="#34e1ff"/>' +
+  '<ellipse cx="72" cy="294" rx="53" ry="59" fill="#06122e"/>' +
+  '<ellipse cx="68" cy="289" rx="51" ry="56" fill="#34e1ff"/>' +
+  '<path d="M93 241C133 275 110 340 65 345l-11-13c44-6 54-43 39-91Z" fill="#f8fbfa" stroke="none"/>' +
+  '<ellipse cx="66" cy="287" rx="36" ry="40" fill="#f8fbfa"/>' +
+  '<path d="m38 268 31-17 29 22-5 32-38 17-20-23Z" fill="#06122e" stroke="none"/>' +
+  '<path d="m49 258 24-5 15 11-37 10Z" fill="#1455f5" stroke="none"/>' +
+  '<path d="m47 304 31-5-8 12-17 5Z" fill="#34e1ff" stroke="none"/>' +
+  '<circle cx="53" cy="238" r="3" fill="#06122e" stroke="none"/>' +
+  '<circle cx="23" cy="305" r="3" fill="#06122e" stroke="none"/>' +
+  '<circle cx="96" cy="324" r="3" fill="#06122e" stroke="none"/>' +
+  '<path d="m63 343 13 1-3 18-10-2Z" fill="#030711"/>' +
+  '</g>' +
+  '</svg>'
 
 function rnd(a: number, b: number): number {
   return a + Math.random() * (b - a)
 }
 
-function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(NS, tag)
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v))
-  return node
-}
-
-/** 一道舒缓的波浪：在 baseY 附近起伏，周期约为宽度的 1/2 ~ 1/1.4。返回从左到右的点 */
-function waveEdge(w: number, baseY: number, amp: number): Array<[number, number]> {
-  const period = w / rnd(1.4, 2.2)
-  const phase = rnd(0, period)
-  const tilt = rnd(-0.03, 0.03) * w
-  const n = Math.max(24, Math.round(w / 30))
-  const pts: Array<[number, number]> = []
-  for (let i = 0; i <= n; i++) {
-    const x = -20 + ((w + 40) * i) / n
-    pts.push([x, baseY + Math.sin(((x + phase) / period) * Math.PI * 2) * amp + (x / w - 0.5) * tilt])
-  }
-  return pts
-}
-
-const line = (pts: Array<[number, number]>): string => pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ')
-
-export function buildTideWater(w: number, h: number): HTMLDivElement {
-  // 每层水是一个独立的 <svg> 元素，动画加在这个元素本身上（而不是 SVG 内部的图形），
-  // 浏览器就能把位移交给显卡合成：新页面在主线程上排版、绘制时，水照样流畅地往下灌
+export function buildTideWater(_w: number, _h: number): HTMLDivElement {
   const box = document.createElement('div')
   box.className = 'tide-water'
-  const amp = Math.max(10, h * 0.025)
 
-  // 浅青领头、在最下面；亮蓝、深蓝晚一步，依次叠在上面。灌的过程中前缘露出浅青、亮蓝两道波浪，最后深蓝铺满
-  LAYERS.forEach((layer, i) => {
-    // 每层的下缘都在画面外，灌到底时铺满、不留缝
-    const edge = waveEdge(w, h + amp * 2 + 8, amp * (1 - i * 0.15))
-    const svg = el('svg', { class: `tide-layer ${layer.cls}`, viewBox: `0 ${-h * 0.4} ${w} ${h * 1.4 + amp * 4}`, preserveAspectRatio: 'none' })
-    // 顶边在画面上方，右边下来，沿波浪从右往左走回左边
-    const back = [...edge].reverse()
-    svg.append(el('path', { fill: layer.fill, d: `M -20 ${(-h * 0.4).toFixed(1)} L ${w + 20} ${(-h * 0.4).toFixed(1)} L ${line(back)} Z` }))
-    if (i === 0) svg.append(el('path', { d: `M ${line(edge)}`, fill: 'none', stroke: '#ffffff', 'stroke-width': 3, 'stroke-opacity': 0.9 }))
-    box.append(svg)
-  })
+  const veil = document.createElement('div')
+  veil.className = 'tide-dive-veil'
+  box.append(veil)
 
-  // 几个空心水泡（普通元素，同样交给显卡合成）
-  for (let i = 0; i < 7; i++) {
-    const r = Math.round(rnd(5, 12))
+  const foam = document.createElement('div')
+  foam.className = 'tide-dive-foam'
+  box.append(foam)
+
+  const headphones = document.createElement('div')
+  headphones.className = 'tide-dive-headphones'
+  headphones.innerHTML = P3_HEADPHONES_SVG
+  box.append(headphones)
+
+  // 28 颗大小错落的 P3R 镜面水泡：入水点气泡团 + 沿下沉尾流轻盈飘升
+  for (let i = 0; i < 28; i++) {
+    const isCluster = i < 16
+    const size = Math.round(isCluster ? rnd(10, 38) : rnd(8, 28))
+    const leftPct = isCluster ? rnd(26, 52) : rnd(14, 78)
+    const topPct = isCluster ? rnd(24, 62) : rnd(40, 88)
+    const delay = Math.round(isCluster ? rnd(80, 280) : rnd(160, 420))
+    const dur = Math.round(rnd(680, 980))
+    const rise = Math.round(rnd(110, 280))
+    const wob = Math.round(rnd(-42, 42))
+
     const b = document.createElement('span')
-    b.className = 'tide-ring'
-    b.style.cssText = `left:${(((i + rnd(0.2, 0.8)) / 7) * 100).toFixed(1)}%;top:${rnd(55, 95).toFixed(1)}%;width:${r * 2}px;height:${r * 2}px;--delay:${Math.round(rnd(420, 560))}ms;--rise:${Math.round(rnd(90, 200))}px`
+    b.className = 'tide-dive-bubble'
+    b.style.cssText = `left:${leftPct.toFixed(1)}%;top:${topPct.toFixed(1)}%;width:${size}px;height:${size}px;--delay:${delay}ms;--dur:${dur}ms;--rise:${rise}px;--wob:${wob}px`
     box.append(b)
   }
+
   return box
 }

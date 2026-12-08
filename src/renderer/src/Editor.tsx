@@ -37,6 +37,8 @@ import type { ImportReport } from '@shared/ipc'
 import type { Block } from '@core/model/types'
 import { Inspector } from './panels/Inspector'
 import { Outline } from './panels/Outline'
+import { NoirGround } from './theme/NoirGround'
+import { TideGround } from './theme/TideGround'
 import {
   listOutlineBlockIds,
   pruneBlockSelection,
@@ -971,6 +973,8 @@ function EditorBody({
         className="workspace"
         style={{ gridTemplateColumns: `${panelWidths.left}px minmax(0, 1fr) ${panelWidths.right}px` }}
       >
+        <NoirGround variant="workspace" />
+        <TideGround variant="workspace" />
         <Outline
           blocks={project.blocks}
           questionNumbers={questionNumbers}

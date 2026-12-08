@@ -48,6 +48,8 @@ import { HomeSidebar, samePath, type HomeView } from './HomeSidebar'
 import { TemplatesDialog } from './TemplatesDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { CollageText } from '../theme/CollageText'
+import { NoirGround } from '../theme/NoirGround'
+import { TideGround } from '../theme/TideGround'
 
 interface Props {
   /** 已在标签页中打开的文件：不能在首页删除（先关闭标签页） */
@@ -473,6 +475,8 @@ export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew
 
   return (
     <div className="home">
+      <NoirGround variant="home" />
+      <TideGround variant="home" />
       <HomeSidebar
         view={view}
         places={places}

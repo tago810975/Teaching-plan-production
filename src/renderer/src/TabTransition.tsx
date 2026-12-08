@@ -15,7 +15,7 @@ import { buildTideWater } from './theme/tideWater'
 import { useLayoutEffect, useRef } from 'react'
 
 /** 各主题过场的总时长，与 app.css 中的动画时长一致 */
-const TOTAL_MS: Record<string, number> = { noir: 720, tide: 1100 }
+const TOTAL_MS: Record<string, number> = { noir: 1180, tide: 1150 }
 /** 需要保留滚动位置的区域 */
 const SCROLLERS = ['.preview', '.outline-list', '.inspector-body', '.home-main', '.home-side']
 
@@ -59,6 +59,19 @@ function takeShot(): Shot | null {
   return { node, scrolls }
 }
 
+function buildNoirCutIn(): HTMLDivElement {
+  const wrap = document.createElement('div')
+  wrap.className = 'noir-wipe'
+
+  for (const cls of ['noir-wipe-cut', 'noir-wipe-cover', 'noir-wipe-band', 'noir-wipe-rail']) {
+    const part = document.createElement('i')
+    part.className = cls
+    wrap.append(part)
+  }
+
+  return wrap
+}
+
 export function TabTransition({ activeKey }: { activeKey: string }) {
   const shot = useRef<Shot | null>(null)
   const prevKey = useRef(activeKey)
@@ -92,12 +105,10 @@ export function TabTransition({ activeKey }: { activeKey: string }) {
     }
     const theme = document.documentElement.dataset['theme'] ?? ''
     if (theme === 'tide') {
-      // 月潮：旧页面向后仰倒下沉；三层海水从上往下灌进来，水退后露出新页面
+      // 月潮：P3R 耳机与柔和气泡入水
       wipe.append(buildTideWater(body.clientWidth, body.clientHeight))
     } else {
-      const curtain = document.createElement('span')
-      curtain.className = 'tab-wipe-curtain'
-      wipe.append(curtain)
+      wipe.append(buildNoirCutIn())
     }
     body.append(wipe)
     // 滚动位置要等快照进了页面才能设

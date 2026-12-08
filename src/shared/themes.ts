@@ -29,14 +29,15 @@ export const THEMES: readonly ThemeInfo[] = [
   { id: 'mist', name: '雾蓝', swatch: { desk: '#d5dde8', panel: '#f2f5f9', accent: '#b3261e' }, windowBackground: '#d5dde8' },
   { id: 'plain', name: '素白', swatch: { desk: '#e2e2e2', panel: '#f6f6f6', accent: '#c0281f' }, windowBackground: '#e2e2e2' },
   { id: 'dark', name: '深色', swatch: { desk: '#14181a', panel: '#1c2225', accent: '#ef6b5f' }, windowBackground: '#14181a' },
-  // 赤黑：红、黑、白的高反差风格主题，除配色外还带斜切造型与硬边投影（见 app.css 末尾）
+  // 赤黑：红、黑、米白的高反差预告信风格主题，带斜切造型、硬边投影与几何舞台背景（见 app.css 末尾）
   {
     id: 'noir',
     name: '赤黑',
-    swatch: { desk: '#0b0b0b', panel: '#f4f4f4', accent: '#e5191c' },
-    windowBackground: '#0b0b0b',
+    swatch: { desk: '#080808', panel: '#f7f4ee', accent: '#e60012' },
+    windowBackground: '#080808',
     effects: [
-      { id: 'wipe', name: '切换标签页时的斜幕' },
+      { id: 'wipe', name: '切换标签页时的预告信斜切转场' },
+      { id: 'ground', name: '首页与预览的几何舞台背景' },
       { id: 'collage', name: '剪报拼贴标题' },
       { id: 'quad', name: '悬停条目下的游移四边形' },
       { id: 'tilt', name: '按钮、选项悬停时倾斜抖动' },
@@ -44,18 +45,20 @@ export const THEMES: readonly ThemeInfo[] = [
       { id: 'stage', name: '预览中右键的战斗指令式菜单' }
     ]
   },
-  // 月潮：深海蓝与青色的冷调风格主题，带流光悬停、水平滑入的浮层与青色幕布（见 app.css 末尾）
+  // 月潮：深海皇家蓝、冰青与白刃的 P3R 风格主题，带水下光束月环背景、流光悬停与涌水过场（见 app.css 末尾）
   {
     id: 'tide',
     name: '月潮',
-    swatch: { desk: '#081a3a', panel: '#e8f6ff', accent: '#21c8ff' },
-    windowBackground: '#081a3a',
+    swatch: { desk: '#04104a', panel: '#f8fbfa', accent: '#34e1ff' },
+    windowBackground: '#04104a',
     effects: [
-      { id: 'wipe', name: '切换标签页时海水灌入' },
+      { id: 'wipe', name: '切换标签页时的耳机与气泡入水转场' },
+      { id: 'ground', name: '深海月光与光束舞台背景' },
       { id: 'rise', name: '标题逐字浮起、漂动' },
-      { id: 'invert', name: '悬停条目反色加边框' },
+      { id: 'invert', name: '悬停条目白刃反色与猩红楔角' },
       { id: 'sheen', name: '按钮悬停流光、上浮' },
-      { id: 'popin', name: '菜单滑入、对话框浮出' }
+      { id: 'popin', name: '菜单滑入、对话框浮出' },
+      { id: 'stage', name: '预览中右键的技能指令式菜单' }
     ]
   }
 ]
