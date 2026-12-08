@@ -151,8 +151,8 @@ export type EditorAction =
   | { type: 'replace-figure-assets'; assets: Asset[]; changes: FigureAssetChange[] }
   /** 批量回填或 AI 补写多道题目的解析 / 答案 / 来源 / 知识点（含顶层题与综合题小题）：一步撤销 */
   | { type: 'patch-questions'; patches: QuestionPatch[]; assets?: Record<string, Asset> }
-  /** 插入内容块：放在 afterBlockId 之后；为 null 时放在末尾。可选在同一步移除 removeBlockIds（同文档剪切粘贴，一步撤销） */
-  | { type: 'insert-blocks'; blocks: Block[]; assets?: Record<string, Asset>; afterBlockId: string | null; removeBlockIds?: string[] }
+  /** 插入内容块：放在 afterBlockId 之后；为 null 时放在末尾（atStart 为 true 时放在最前面）。可选在同一步移除 removeBlockIds（同文档剪切粘贴，一步撤销） */
+  | { type: 'insert-blocks'; blocks: Block[]; assets?: Record<string, Asset>; afterBlockId: string | null; atStart?: boolean; removeBlockIds?: string[] }
   /**
    * 撤销 / 重做。focus：执行时光标所在的输入框与位置；撤销后仍选中同一内容时，光标放回原处
    */
@@ -573,7 +573,9 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       const removeSet = action.removeBlockIds !== undefined && action.removeBlockIds.length > 0 ? new Set(action.removeBlockIds) : null
       const next = withBlocks(state, (blocks) => {
         let inserted: Block[]
-        if (action.afterBlockId === null) {
+        if (action.atStart === true) {
+          inserted = [...added, ...blocks]
+        } else if (action.afterBlockId === null) {
           inserted = [...blocks, ...added]
         } else {
           const i = blocks.findIndex((b) => b.id === action.afterBlockId)

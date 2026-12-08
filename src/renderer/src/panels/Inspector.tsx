@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useId, useRef, useState, type Dispa
 import { useOpenFormulaEditor } from '../formula/context'
 import { FieldFocusContext, useFieldFocus } from './fieldFocus'
 import { fromEditable, paragraphFromEditable, paragraphToEditable, toEditable } from '@core/model/markup'
-import { createKnowledge, createQuestion, newId, plainText } from '@core/model/factory'
+import { createKnowledge, createQuestion, isBlockIncludedInToc, newId, plainText, tocHeadingText } from '@core/model/factory'
 import { SECTION_ICON_HEIGHT_EMU } from '@core/model/lesson-modules'
 import { createAsset } from '@core/project-file/codec'
 import { FigureList } from './FigureList'
@@ -58,7 +58,9 @@ import type {
   QuestionBlock,
   QuestionFigure,
   RichParagraph,
-  RichText
+  RichText,
+  TocBlock,
+  TocLeader
 } from '@core/model/types'
 import type { EditorAction } from '../state/store'
 import { HeaderForm } from './HeaderForm'
@@ -86,9 +88,15 @@ interface Props {
   sectionIcon?: { icon: HeaderImage; asset: Asset } | null
   /** 各题在全卷中的题号（综合题答案集中到最后时使用） */
   questionNumbers?: ReadonlyMap<string, string>
+  /** 全文档内容块（目录属性面板用于勾选收录的大标题） */
+  blocks?: readonly Block[]
+  /** 各内容块当前所在页码（用于目录属性面板实时展示页码） */
+  blockPageNumbers?: ReadonlyMap<string, number>
+  /** 从目录属性面板点击跳转到对应大标题 */
+  onJumpBlock?: (blockId: string) => void
 }
 
-export function Inspector({ block, header, layout, assetUrls, dispatch, revision, linkOptionImages = false, projectLayout, preset = getPreset(undefined), sectionIcon = null, questionNumbers = new Map() }: Props) {
+export function Inspector({ block, header, layout, assetUrls, dispatch, revision, linkOptionImages = false, projectLayout, preset = getPreset(undefined), sectionIcon = null, questionNumbers = new Map(), blocks = [], blockPageNumbers, onJumpBlock }: Props) {
   const format = useFormatTargets()
   if (layout !== null) {
     return (
@@ -231,6 +239,15 @@ export function Inspector({ block, header, layout, assetUrls, dispatch, revision
               </p>
             </fieldset>
           </>
+        ) : block.type === 'toc' ? (
+          <TocForm
+            block={block}
+            blocks={blocks}
+            blockPageNumbers={blockPageNumbers}
+            onJumpBlock={onJumpBlock}
+            update={update as (fn: (b: TocBlock) => TocBlock) => void}
+            dispatch={dispatch}
+          />
         ) : block.type === 'worksheet' ? (
           <>
             <Field label="标题" hint="如“作业单-动态圆”；作业单从新的一页开始，其后的题目从 1 重新编号">
@@ -251,6 +268,57 @@ export function Inspector({ block, header, layout, assetUrls, dispatch, revision
             >
               恢复为“{preset.worksheet.fields.join('、')}”
             </button>
+            <fieldset className="group">
+              <legend>目录</legend>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={block.includeInToc === true}
+                  onChange={(e) =>
+                    update((b) => (b.type === 'worksheet' ? { ...b, includeInToc: e.target.checked } : b))
+                  }
+                />
+                加入目录（显示在文档目录中）
+              </label>
+              {block.includeInToc === true && (
+                <div className="toc-custom-label-field">
+                  <label className="field-label" htmlFor="worksheet-toc-label">
+                    目录中显示文字
+                  </label>
+                  <div className="toc-custom-label-row">
+                    <input
+                      id="worksheet-toc-label"
+                      type="text"
+                      value={block.tocLabel ?? ''}
+                      placeholder={block.title || '留空则与原标题一致'}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        update((b) => {
+                          if (b.type !== 'worksheet') return b
+                          const { tocLabel: _t, ...rest } = b
+                          return val.trim() === '' ? rest : { ...rest, tocLabel: val }
+                        })
+                      }}
+                    />
+                    {(block.tocLabel ?? '').trim() !== '' && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() =>
+                          update((b) => {
+                            if (b.type !== 'worksheet') return b
+                            const { tocLabel: _t, ...rest } = b
+                            return rest
+                          })
+                        }
+                      >
+                        恢复原标题
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </fieldset>
           </>
         ) : (
           <>
@@ -288,6 +356,58 @@ export function Inspector({ block, header, layout, assetUrls, dispatch, revision
                   />
                   之后的题号从 1 重新开始
                 </label>
+                {block.type === 'title' && (
+                  <>
+                    <label className="checkbox" title="勾选后自动收录到文档目录，页码随排版动态变化">
+                      <input
+                        type="checkbox"
+                        checked={block.includeInToc !== false}
+                        onChange={(e) =>
+                          update((b) => (b.type === 'title' ? { ...b, includeInToc: e.target.checked } : b))
+                        }
+                      />
+                      加入目录（作为目录一级标题）
+                    </label>
+                    {block.includeInToc !== false && (
+                      <div className="toc-custom-label-field">
+                        <label className="field-label" htmlFor="title-toc-label">
+                          目录中显示文字（不改原大标题）
+                        </label>
+                        <div className="toc-custom-label-row">
+                          <input
+                            id="title-toc-label"
+                            type="text"
+                            value={block.tocLabel ?? ''}
+                            placeholder={block.text || '留空则与原大标题一致'}
+                            onChange={(e) => {
+                              const val = e.target.value
+                              update((b) => {
+                                if (b.type !== 'title') return b
+                                const { tocLabel: _t, ...rest } = b
+                                return val.trim() === '' ? rest : { ...rest, tocLabel: val }
+                              })
+                            }}
+                          />
+                          {(block.tocLabel ?? '').trim() !== '' && (
+                            <button
+                              type="button"
+                              className="link"
+                              onClick={() =>
+                                update((b) => {
+                                  if (b.type !== 'title') return b
+                                  const { tocLabel: _t, ...rest } = b
+                                  return rest
+                                })
+                              }
+                            >
+                              恢复原标题
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
                 <p className="field-hint">
                   {block.type === 'title'
                     ? '如知识点手册的第二章、教学案中另起的一部分。'
@@ -349,7 +469,249 @@ const BLOCK_NAMES: Record<Block['type'], string> = {
   question: '题目',
   knowledge: '知识点',
   composite: '综合题',
-  worksheet: '作业单'
+  worksheet: '作业单',
+  toc: '目录'
+}
+
+// ---------------- 目录 ----------------
+
+const TOC_ENTRY_SIZE_PRESETS: ReadonlyArray<readonly [number, string]> = [
+  [21, '五号 10.5pt'],
+  [24, '小四 12pt'],
+  [28, '四号 14pt'],
+  [32, '三号 16pt']
+]
+
+const TOC_TITLE_SIZE_PRESETS: ReadonlyArray<readonly [number, string]> = [
+  [32, '三号 16pt'],
+  [36, '小二 18pt'],
+  [44, '二号 22pt'],
+  [52, '一号 26pt']
+]
+
+const TOC_LEADER_OPTIONS: ReadonlyArray<readonly [TocLeader, string]> = [
+  ['dot', '…… 圆点'],
+  ['hyphen', '---- 横线'],
+  ['underscore', '____ 下划线'],
+  ['middleDot', '···· 居中点'],
+  ['none', '空白']
+]
+
+function TocForm({
+  block,
+  blocks,
+  blockPageNumbers,
+  onJumpBlock,
+  update,
+  dispatch
+}: {
+  block: TocBlock
+  blocks: readonly Block[]
+  blockPageNumbers?: ReadonlyMap<string, number> | undefined
+  onJumpBlock?: ((blockId: string) => void) | undefined
+  update: (fn: (b: TocBlock) => TocBlock) => void
+  dispatch: Dispatch<EditorAction>
+}) {
+  const candidates = blocks.filter((b) => b.type === 'title' || b.type === 'worksheet')
+  const includedCount = candidates.filter((b) => isBlockIncludedInToc(b)).length
+  const entryPt = block.entrySizeHalfPt / 2
+  const titleSize = block.titleSizeHalfPt ?? 44
+  const lineSpacing = block.lineSpacing ?? 1.25
+
+  const setAllTitles = (checked: boolean): void => {
+    const ids = candidates.map((c) => c.id)
+    if (ids.length === 0) return
+    dispatch({
+      type: 'update-blocks',
+      blockIds: ids,
+      update: (b) => (b.type === 'title' || b.type === 'worksheet' ? { ...b, includeInToc: checked } : b)
+    })
+  }
+
+  return (
+    <>
+      <Field label="目录标题">
+        <TextInput
+          fieldId="text"
+          value={block.title}
+          onChange={(title) => update((b) => ({ ...b, title }))}
+        />
+      </Field>
+
+      <Field label="目录标题字号">
+        <Segmented<number>
+          value={titleSize}
+          options={TOC_TITLE_SIZE_PRESETS.map(([v, label]) => [v, label])}
+          onChange={(titleSizeHalfPt) => update((b) => ({ ...b, titleSizeHalfPt }))}
+        />
+      </Field>
+
+      <Field label="目录条目字号" hint="可快速选择常用中文字号，也可按磅值微调（8pt–24pt）">
+        <div className="toc-size-row">
+          <Segmented<number>
+            value={block.entrySizeHalfPt}
+            options={TOC_ENTRY_SIZE_PRESETS.map(([v, label]) => [v, label])}
+            onChange={(entrySizeHalfPt) => update((b) => ({ ...b, entrySizeHalfPt }))}
+          />
+          <label className="toc-pt-input">
+            <span>自定义</span>
+            <input
+              type="number"
+              min={8}
+              max={24}
+              step={0.5}
+              value={entryPt}
+              onChange={(e) => {
+                const pt = Number(e.target.value)
+                if (!Number.isFinite(pt)) return
+                const clamped = Math.max(16, Math.min(48, Math.round(pt * 2)))
+                update((b) => ({ ...b, entrySizeHalfPt: clamped }))
+              }}
+            />
+            <span>pt</span>
+          </label>
+        </div>
+      </Field>
+
+      <Field label="中间引导符图样">
+        <Segmented<TocLeader>
+          value={block.leader}
+          options={TOC_LEADER_OPTIONS.map(([v, label]) => [v, label])}
+          onChange={(leader) => update((b) => ({ ...b, leader }))}
+        />
+      </Field>
+
+      <Field label="目录行距">
+        <Segmented<number>
+          value={lineSpacing}
+          options={[
+            [1, '1.0'],
+            [1.15, '1.15'],
+            [1.25, '1.25'],
+            [1.5, '1.5'],
+            [1.75, '1.75'],
+            [2, '2.0']
+          ]}
+          onChange={(next) => update((b) => ({ ...b, lineSpacing: next }))}
+        />
+      </Field>
+
+      <fieldset className="group">
+        <legend>分节与页码</legend>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={block.separateSection !== false}
+            onChange={(e) => update((b) => ({ ...b, separateSection: e.target.checked }))}
+          />
+          目录独立成节（目录页无页眉页脚，正文从第 1 页编页）
+        </label>
+        <p className="field-hint">
+          目录位于文档最前面时生效；取消勾选后目录将与正文连续排布、统一编页。
+        </p>
+      </fieldset>
+
+      <fieldset className="group">
+        <legend>收录的大标题（已选 {includedCount}/{candidates.length}）</legend>
+        {candidates.length === 0 ? (
+          <p className="field-hint">当前文档还没有“大标题”或“作业单”，请先从顶栏“添加 ▾”插入大标题。</p>
+        ) : (
+          <>
+            <div className="toc-candidates-toolbar">
+              <button type="button" className="link" onClick={() => setAllTitles(true)}>
+                全选
+              </button>
+              <button type="button" className="link" onClick={() => setAllTitles(false)}>
+                全不选
+              </button>
+            </div>
+            <ul className="toc-candidates">
+              {candidates.map((item) => {
+                const checked = isBlockIncludedInToc(item)
+                const pageNo = blockPageNumbers?.get(item.id)
+                const label = (tocHeadingText(item) ?? '').trim() || (item.type === 'worksheet' ? '作业单' : '（无标题）')
+                return (
+                  <li key={item.id} className="toc-candidate-item">
+                    <div className="toc-candidate-main">
+                      <label className="checkbox toc-candidate-check">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'update-block',
+                              blockId: item.id,
+                              update: (b) =>
+                                b.type === 'title' || b.type === 'worksheet'
+                                  ? { ...b, includeInToc: e.target.checked }
+                                  : b
+                            })
+                          }
+                        />
+                        <span className="toc-candidate-title" title={label}>
+                          {item.type === 'worksheet' ? `[作业单] ${label}` : label}
+                        </span>
+                      </label>
+                      <span className="toc-candidate-meta">
+                        {pageNo !== undefined && <span className="toc-candidate-page">第 {pageNo} 页</span>}
+                        {onJumpBlock !== undefined && (
+                          <button type="button" className="link toc-candidate-jump" onClick={() => onJumpBlock(item.id)}>
+                            定位
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                    {checked && (
+                      <div className="toc-candidate-custom">
+                        <span>目录显示</span>
+                        <input
+                          type="text"
+                          value={item.tocLabel ?? ''}
+                          placeholder={label}
+                          aria-label={`修改“${label}”在目录中的显示文字`}
+                          onChange={(e) => {
+                            const val = e.target.value
+                            dispatch({
+                              type: 'update-block',
+                              blockId: item.id,
+                              update: (b) => {
+                                if (b.type !== 'title' && b.type !== 'worksheet') return b
+                                const { tocLabel: _t, ...rest } = b
+                                return val.trim() === '' ? rest : { ...rest, tocLabel: val }
+                              }
+                            })
+                          }}
+                        />
+                        {(item.tocLabel ?? '').trim() !== '' && (
+                          <button
+                            type="button"
+                            className="link"
+                            onClick={() =>
+                              dispatch({
+                                type: 'update-block',
+                                blockId: item.id,
+                                update: (b) => {
+                                  if (b.type !== 'title' && b.type !== 'worksheet') return b
+                                  const { tocLabel: _t, ...rest } = b
+                                  return rest
+                                }
+                              })
+                            }
+                          >
+                            恢复
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </>
+        )}
+      </fieldset>
+    </>
+  )
 }
 
 // ---------------- 版式设置 ----------------

@@ -7,6 +7,7 @@ import { buildDocument } from '@core/document/build'
 import { bodyBottomTwip, FOOTER_DISTANCE_TWIP } from '@core/document/header'
 import type { DocIR } from '@core/document/ir'
 import type { PageSlice } from '@core/document/paginate'
+import type { PageMeta } from '@core/document/toc-pages'
 import { buildPointsDocument } from '@core/document/points'
 import { STYLE_SPECS } from '@core/document/styles'
 import { contentWidthTwip, twipToPt } from '@core/document/units'
@@ -48,7 +49,14 @@ function nextFrames(count = 2): Promise<void> {
 export function PrintHost() {
   const [loaded, setLoaded] = useState<{ bundle: ProjectBundle; mathUpright: boolean } | null>(null)
   const [job, setJob] = useState<PdfRenderJob | null>(null)
-  const [layout, setLayout] = useState<{ jobId: number; ir: DocIR; pages: PageSlice[][]; heights: number[] } | null>(null)
+  const [layout, setLayout] = useState<{
+    jobId: number
+    ir: DocIR
+    pages: PageSlice[][]
+    heights: number[]
+    pageMeta: PageMeta[]
+    blockPageNumbers: Map<string, number>
+  } | null>(null)
   const measureRef = useRef<HTMLDivElement>(null)
   const pagesRef = useRef<HTMLDivElement>(null)
 
@@ -97,7 +105,14 @@ export function PrintHost() {
         const bodyHeightTwip = ir.page.heightTwip - ir.bodyTopTwip - bodyBottomTwip(ir.page)
         const measured = measureAndPaginate(root, ir, bodyHeightTwip)
         if (cancelled) return
-        setLayout({ jobId: job.jobId, ir, pages: measured.pages, heights: measured.heights })
+        setLayout({
+          jobId: job.jobId,
+          ir,
+          pages: measured.pages,
+          heights: measured.heights,
+          pageMeta: measured.pageMeta,
+          blockPageNumbers: measured.blockPageNumbers
+        })
       } catch (err) {
         if (!cancelled) {
           window.api.notifyPdfRenderError(job.jobId, err instanceof Error ? err.message : String(err))
@@ -151,6 +166,8 @@ export function PrintHost() {
   const activeLayout = layout !== null && layout.jobId === job?.jobId ? layout : null
   const pages = activeLayout !== null ? activeLayout.pages : []
   const heights = activeLayout !== null ? activeLayout.heights : []
+  const pageMeta = activeLayout !== null ? activeLayout.pageMeta : []
+  const blockPageNumbers = activeLayout?.blockPageNumbers
 
   return (
     <StylesContext.Provider value={ir.styles ?? STYLE_SPECS}>
@@ -164,21 +181,28 @@ export function PrintHost() {
         </div>
 
         <div className="print-pages" ref={pagesRef}>
-          {pages.map((indices, pageIndex) => (
+          {pages.map((indices, pageIndex) => {
+            const meta = pageMeta[pageIndex]
+            const hideHF = meta?.hideHeaderFooter === true
+            const pageBodyStyle = hideHF ? { ...bodyStyle, top: `${twipToPt(page.marginTopTwip)}pt` } : bodyStyle
+            const displayNo = meta?.displayPageNumber ?? pageIndex + 1
+            const displayTotal = meta?.displayTotalPages ?? pages.length
+            return (
             <section
               key={pageIndex}
               className="page print-page"
               style={{ width: `${pageWidthPt}pt`, height: `${pageHeightPt}pt` }}
             >
-              <PageWatermark header={ir.header} page={page} assetUrls={assetUrls} />
-              <PageHeaderView header={ir.header} page={page} assetUrls={assetUrls} selected={false} />
-              <div style={bodyStyle}>
+              {!hideHF && <PageWatermark header={ir.header} page={page} assetUrls={assetUrls} />}
+              {!hideHF && <PageHeaderView header={ir.header} page={page} assetUrls={assetUrls} selected={false} />}
+              <div style={pageBodyStyle}>
                 {indices.map((slice) => {
                   const p = ir.paragraphs[slice.index]
                   if (p === undefined) return null
                   const pull = slice.pullUp ?? 0
                   const whole = slice.from === 0 && slice.to === undefined
                   const isTableSlice = slice.tableRowRange !== undefined
+                  const tocPage = p.tocEntry !== undefined ? blockPageNumbers?.get(p.tocEntry.targetBlockId) : undefined
                   const view = (
                     <DocParagraphView
                       key={isTableSlice ? `${p.key}@r${slice.tableRowRange!.start}` : p.key}
@@ -186,6 +210,7 @@ export function PrintHost() {
                       assetUrls={assetUrls}
                       selected={false}
                       {...(isTableSlice ? { tableRowRange: slice.tableRowRange } : {})}
+                      {...(tocPage !== undefined ? { tocPageNumber: tocPage } : {})}
                       {...((whole || (isTableSlice && slice.tableRowRange!.start === 0)) && pull > 0 ? { pullUpPx: pull } : {})}
                     />
                   )
@@ -198,11 +223,14 @@ export function PrintHost() {
                   )
                 })}
               </div>
-              <footer className="page-footer" style={{ bottom: `${twipToPt(FOOTER_DISTANCE_TWIP)}pt` }}>
-                第 {pageIndex + 1} 页 共 {pages.length} 页
-              </footer>
+              {!hideHF && (
+                <footer className="page-footer" style={{ bottom: `${twipToPt(FOOTER_DISTANCE_TWIP)}pt` }}>
+                  第 {displayNo} 页 共 {displayTotal} 页
+                </footer>
+              )}
             </section>
-          ))}
+            )
+          })}
         </div>
       </div>
     </StylesContext.Provider>

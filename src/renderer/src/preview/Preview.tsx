@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { DocIR, InlineRef, OptionImageRef } from '@core/document/ir'
 import type { PageSlice } from '@core/document/paginate'
+import type { PageMeta } from '@core/document/toc-pages'
 import { STYLE_SPECS } from '@core/document/styles'
 import { StylesContext } from './styles-context'
 import { SelectionToolbar } from './SelectionToolbar'
@@ -65,6 +66,8 @@ interface Props {
   resetScrollNonce?: number
   /** 滚轮缩放回调（Ctrl+滚轮） */
   onZoomStep?: (direction: 1 | -1) => void
+  /** 分页后通知各内容块所在页码（供目录属性面板显示实时页码） */
+  onBlockPageNumbers?: (pages: ReadonlyMap<string, number>) => void
 }
 
 export function Preview({
@@ -74,6 +77,7 @@ export function Preview({
   panRequest,
   resetScrollNonce = 0,
   onZoomStep,
+  onBlockPageNumbers,
   ir,
   assetUrls,
   selectedBlockId,
@@ -95,7 +99,13 @@ export function Preview({
 }: Props) {
   const measureRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [layout, setLayout] = useState<{ ir: DocIR; pages: PageSlice[][]; heights: number[] } | null>(null)
+  const [layout, setLayout] = useState<{
+    ir: DocIR
+    pages: PageSlice[][]
+    heights: number[]
+    pageMeta: PageMeta[]
+    blockPageNumbers: Map<string, number>
+  } | null>(null)
   const [fontsReady, setFontsReady] = useState(false)
   const [fitZoom, setFitZoom] = useState(1)
   const zoom = Math.max(0.1, fitZoom * (Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1))
@@ -133,8 +143,9 @@ export function Preview({
     const root = measureRef.current
     if (root === null) return
     const measured = measureAndPaginate(root, ir, bodyHeightTwip)
-    setLayout({ ir, pages: measured.pages, heights: measured.heights })
-  }, [ir, fontsReady, bodyHeightTwip])
+    setLayout({ ir, pages: measured.pages, heights: measured.heights, pageMeta: measured.pageMeta, blockPageNumbers: measured.blockPageNumbers })
+    onBlockPageNumbers?.(measured.blockPageNumbers)
+  }, [ir, fontsReady, bodyHeightTwip, onBlockPageNumbers])
 
   const pageCount = layout?.pages.length ?? 1
   useEffect(() => onPageCount?.(pageCount), [pageCount, onPageCount])
@@ -345,6 +356,8 @@ export function Preview({
   // 首次测量完成前用旧的分页结果，避免下标越界
   const current = layout?.ir === ir ? layout.pages : (layout?.pages ?? [[]])
   const heights = layout?.heights ?? []
+  const pageMeta = layout?.pageMeta ?? []
+  const blockPageNumbers = layout?.blockPageNumbers
 
   return (
     <StylesContext.Provider value={ir.styles ?? STYLE_SPECS}>
@@ -363,22 +376,30 @@ export function Preview({
           外框按缩放后的尺寸占位。不用 CSS zoom——它会按缩放后的字号重新排版，断行与测量不一致，
           文字也按小字号绘制，Windows 上加粗的小字带彩色边（发绿） */}
       <div className="preview-pages" data-zoom={zoom} data-zoom-factor={zoomFactor}>
-        {current.map((indices, pageIndex) => (
+        {current.map((indices, pageIndex) => {
+          const meta = pageMeta[pageIndex]
+          const hideHF = meta?.hideHeaderFooter === true
+          const pageBodyStyle = hideHF ? { ...bodyStyle, top: `${twipToPt(page.marginTopTwip)}pt` } : bodyStyle
+          const displayNo = meta?.displayPageNumber ?? pageIndex + 1
+          const displayTotal = meta?.displayTotalPages ?? current.length
+          return (
           <div key={pageIndex} className="page-frame" style={{ width: `${pageWidthPt * zoom}pt`, height: `${pageHeightPt * zoom}pt` }}>
           <section
             className="page"
             aria-label={`第 ${pageIndex + 1} 页`}
             style={{ width: `${pageWidthPt}pt`, height: `${pageHeightPt}pt`, transform: zoom === 1 ? undefined : `scale(${zoom})`, transformOrigin: '0 0' }}
           >
-            <PageWatermark header={ir.header} page={page} assetUrls={assetUrls} />
-            <PageHeaderView
-              header={ir.header}
-              page={page}
-              assetUrls={assetUrls}
-              selected={headerSelected}
-              onSelect={onSelectHeader}
-            />
-            <div style={bodyStyle}>
+            {!hideHF && <PageWatermark header={ir.header} page={page} assetUrls={assetUrls} />}
+            {!hideHF && (
+              <PageHeaderView
+                header={ir.header}
+                page={page}
+                assetUrls={assetUrls}
+                selected={headerSelected}
+                onSelect={onSelectHeader}
+              />
+            )}
+            <div style={pageBodyStyle}>
               {indices.map((slice) => {
                 const p = ir.paragraphs[slice.index]
                 if (p === undefined) return null
@@ -386,6 +407,7 @@ export function Preview({
                 const pull = slice.pullUp ?? 0
                 const whole = slice.from === 0 && slice.to === undefined
                 const isTableSlice = slice.tableRowRange !== undefined
+                const tocPage = p.tocEntry !== undefined ? blockPageNumbers?.get(p.tocEntry.targetBlockId) : undefined
                 const view = (
                   <DocParagraphView
                     key={isTableSlice ? `${p.key}@r${slice.tableRowRange!.start}` : p.key}
@@ -401,6 +423,7 @@ export function Preview({
                       ? { optionImages: groupHandlers !== undefined && groupDraft?.blockId === p.sourceBlockId ? groupHandlers : optionHandlers }
                       : {})}
                     {...(isTableSlice ? { tableRowRange: slice.tableRowRange } : {})}
+                    {...(tocPage !== undefined ? { tocPageNumber: tocPage } : {})}
                     {...((whole || (isTableSlice && slice.tableRowRange!.start === 0)) && pull > 0 ? { pullUpPx: pull } : {})}
                   />
                 )
@@ -414,12 +437,15 @@ export function Preview({
                 )
               })}
             </div>
-            <footer className="page-footer" style={{ bottom: `${twipToPt(FOOTER_DISTANCE_TWIP)}pt` }}>
-              第 {pageIndex + 1} 页 共 {current.length} 页
-            </footer>
+            {!hideHF && (
+              <footer className="page-footer" style={{ bottom: `${twipToPt(FOOTER_DISTANCE_TWIP)}pt` }}>
+                第 {displayNo} 页 共 {displayTotal} 页
+              </footer>
+            )}
           </section>
           </div>
-        ))}
+          )
+        })}
       </div>
     </div>
       {onFormatRange !== undefined && <SelectionToolbar container={scrollRef} onApply={onFormatRange} {...(onAlignRanges !== undefined ? { onAlign: onAlignRanges } : {})} colors={formatColors} keyPoint={keyPoint} />}

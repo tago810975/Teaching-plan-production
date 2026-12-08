@@ -190,13 +190,17 @@ const question = z.object({
 
 const questionBlock = z.object({ id: z.string(), type: z.literal('question'), question })
 
+const tocLeader = z.enum(['dot', 'hyphen', 'underscore', 'middleDot', 'none'])
+
 const block = z.discriminatedUnion('type', [
   z.object({
     id: z.string(),
     type: z.literal('title'),
     text: z.string(),
     restartNumbering: z.boolean().optional(),
-    pageBreakBefore: z.boolean().optional()
+    pageBreakBefore: z.boolean().optional(),
+    includeInToc: z.boolean().optional(),
+    tocLabel: z.string().optional()
   }),
   z.object({
     id: z.string(),
@@ -207,7 +211,24 @@ const block = z.discriminatedUnion('type', [
     onlyIn: variant.optional(),
     icon: headerImage.optional()
   }),
-  z.object({ id: z.string(), type: z.literal('worksheet'), title: z.string(), fields: z.array(z.string()) }),
+  z.object({
+    id: z.string(),
+    type: z.literal('worksheet'),
+    title: z.string(),
+    fields: z.array(z.string()),
+    includeInToc: z.boolean().optional(),
+    tocLabel: z.string().optional()
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal('toc'),
+    title: z.string(),
+    titleSizeHalfPt: z.number().min(20).max(72).optional(),
+    entrySizeHalfPt: z.number().min(16).max(48),
+    leader: tocLeader,
+    lineSpacing: spacingFactor.optional(),
+    separateSection: z.boolean().optional()
+  }),
   z.object({
     id: z.string(),
     type: z.literal('topic'),

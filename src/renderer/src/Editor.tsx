@@ -6,7 +6,8 @@ import { buildDocument } from '@core/document/build'
 import type { FigureListName, OptionImageRef } from '@core/document/ir'
 import { getPreset } from '@core/presets'
 import { resizeOptionImage, scaleOptionImages } from '@core/model/option-images'
-import type { Variant, Asset, HeaderImage } from '@core/model/types'
+import type { Variant, Asset, HeaderImage, ProjectBundle } from '@core/model/types'
+import type { ExtractMode } from '@core/model/extract-sections'
 import { AddMenu } from './AddMenu'
 import { Splitter } from './layout/Splitter'
 import { usePanelWidths } from './layout/usePanelWidths'
@@ -18,6 +19,7 @@ import { ContextMenu } from './home/ContextMenu'
 import { figureLabel } from './figures/FigureBatchDialog'
 import { FigureAdjustDialog } from './figures/FigureAdjustDialog'
 import { FigureTransferDialog } from './figures/FigureTransferDialog'
+import { ExtractSectionsDialog } from './ExtractSectionsDialog'
 import { findBlockRecursive, type TransferImageSource } from '@core/model/figure-lists'
 import { FigureActionsContext, sharpenAsset, type FigureActions } from './figures/figure-actions'
 import { FigureClickContext } from './preview/image-menu'
@@ -76,6 +78,8 @@ export interface EditorFiles {
   rename(newStem: string): Promise<string | null>
   /** 回到首页（不关闭本标签页） */
   goHome(): void
+  /** 在新标签页打开工程（如提取出的独立作业册 / 知识梳理） */
+  openBundle?(bundle: ProjectBundle, filePath: string | null): void
 }
 
 interface Props {
@@ -218,6 +222,7 @@ function EditorBody({
   const ir = useMemo(() => buildDocument(deferredProject, state.variant), [deferredProject, state.variant, presetsVersion])
   const assetUrls = useAssetUrls(assets)
   const [pageCount, setPageCount] = useState(1)
+  const [blockPageNumbers, setBlockPageNumbers] = useState<ReadonlyMap<string, number>>(() => new Map())
 
   const questionNumbers = useMemo(() => {
     const map = new Map<string, string>()
@@ -457,15 +462,33 @@ function EditorBody({
   const canUndo = state.history.past.length > 0
   const canRedo = state.history.future.length > 0
 
-  /** 插入位置：选中内容之后；未选中或选中页眉时放在末尾 */
+  /** 插入位置：选中内容之后；未选中或选中页眉时放在末尾。插入目录时放到文档开头（已有目录则直接定位） */
   const insertAfter = selectedBlock?.id ?? null
-  const addBlock = (block: Block | Block[], extraAssets?: Record<string, Asset>): void =>
+  const addBlock = (block: Block | Block[], extraAssets?: Record<string, Asset>): void => {
+    if (!Array.isArray(block) && block.type === 'toc') {
+      const existing = project.blocks.find((b) => b.type === 'toc')
+      if (existing !== undefined) {
+        clearMultiSelect()
+        dispatch({ type: 'select', blockId: existing.id })
+        setReveal((r) => ({ id: existing.id, nonce: (r?.nonce ?? 0) + 1 }))
+        return
+      }
+      dispatch({
+        type: 'insert-blocks',
+        blocks: [block],
+        ...(extraAssets !== undefined ? { assets: extraAssets } : {}),
+        afterBlockId: null,
+        atStart: true
+      })
+      return
+    }
     dispatch({
       type: 'insert-blocks',
       blocks: Array.isArray(block) ? block : [block],
       ...(extraAssets !== undefined ? { assets: extraAssets } : {}),
       afterBlockId: insertAfter
     })
+  }
   const importWord = async (asKnowledge = false): Promise<void> => {
     // 按本工程的格式预设整理导入的内容；asKnowledge：按知识点导入
     const result = await window.api.importDocx(project.presetId, asKnowledge)
@@ -479,6 +502,15 @@ function EditorBody({
 
   // 从图片导入菜单位置（弹窗由工作区统一保活管理，收起到后台时可继续编辑）
   const [importMenu, setImportMenu] = useState<{ x: number; y: number; kind: 'questions' | 'knowledge' } | null>(null)
+  const [extractMenu, setExtractMenu] = useState<{ x: number; y: number } | null>(null)
+  const [extractModal, setExtractModal] = useState<{ mode: ExtractMode; defaultDir: string } | null>(null)
+  const openExtract = useCallback(
+    async (mode: ExtractMode) => {
+      const defaultDir = await window.api.defaultExportDir(state.filePath)
+      setExtractModal({ mode, defaultDir })
+    },
+    [state.filePath]
+  )
   const onOpenFigureBatchRef = useRef(onOpenFigureBatch)
   onOpenFigureBatchRef.current = onOpenFigureBatch
   // 调整图片（亮度、对比度、灰度）
@@ -831,6 +863,29 @@ function EditorBody({
               ]}
             />
           )}
+          <button
+            type="button"
+            title="按小标题规则提取独立作业册或知识梳理文档"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setExtractMenu({ x: r.left, y: r.bottom + 4 })
+            }}
+          >
+            提取 ▾
+          </button>
+          {extractMenu !== null && (
+            <ContextMenu
+              x={extractMenu.x}
+              y={extractMenu.y}
+              label="提取专项文档"
+              onClose={() => setExtractMenu(null)}
+              items={[
+                { label: '提取独立作业册…', onSelect: () => void openExtract('homework') },
+                { label: '提取知识梳理 / 知识点…', onSelect: () => void openExtract('knowledge') }
+              ]}
+            />
+          )}
           <span className="page-count">共 {pageCount} 页</span>
           <button type="button" onClick={() => onExportOpenChange(true)} title="导出教案与学案（Word / PDF，Ctrl+E）">
             导出…
@@ -931,6 +986,8 @@ function EditorBody({
           onOpenFigureBatch={() => onOpenFigureBatchRef.current({})}
           {...(onOpenZujuanSearch !== undefined ? { onOpenZujuanSearch } : {})}
           {...(onOpenAnalysisAssist !== undefined ? { onOpenAnalysisAssist } : {})}
+          onOpenExtractHomework={() => void openExtract('homework')}
+          onOpenExtractKnowledge={() => void openExtract('knowledge')}
           onReveal={(id) => setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }))}
         />
         <Preview
@@ -947,6 +1004,7 @@ function EditorBody({
           onSelectHeader={selectHeader}
           headerSelected={headerSelected}
           onPageCount={setPageCount}
+          onBlockPageNumbers={setBlockPageNumbers}
           onEditMath={editMath}
           onFigureChange={(ref, patch) => dispatch({ type: 'update-figure', ref, patch })}
           onOptionImageResize={resizeOptionImageFromPreview}
@@ -962,6 +1020,13 @@ function EditorBody({
         <FieldFocusContext.Provider value={state.focusRequest}>
         <Inspector
           block={selectedBlock}
+          blocks={project.blocks}
+          blockPageNumbers={blockPageNumbers}
+          onJumpBlock={(id) => {
+            clearMultiSelect()
+            dispatch({ type: 'select', blockId: id })
+            setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }))
+          }}
           linkOptionImages={state.linkOptionImages}
           projectLayout={project.layout}
           preset={preset}
@@ -1044,6 +1109,19 @@ function EditorBody({
             />
           )
         })()}
+      {extractModal !== null && (
+        <ExtractSectionsDialog
+          mode={extractModal.mode}
+          sources={[{ title: project.meta.title || '未命名教学案', bundle: state.bundle }]}
+          defaultDir={extractModal.defaultDir}
+          defaultTitle={`${project.meta.title || '未命名教学案'} ${extractModal.mode === 'homework' ? '作业册' : '知识梳理'}`}
+          onCancel={() => setExtractModal(null)}
+          onDone={(opened) => {
+            setExtractModal(null)
+            files.openBundle?.(opened.bundle, opened.filePath)
+          }}
+        />
+      )}
       </FigureClickContext.Provider>
       </FigureActionsContext.Provider>
     </div>

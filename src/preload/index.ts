@@ -38,6 +38,8 @@ const api: RendererApi = {
   listGroupFiles: (filePaths) => ipcRenderer.invoke(IPC.listGroupFiles, filePaths),
   pickImages: (multiple, title) => ipcRenderer.invoke(IPC.pickImages, multiple, title),
   createProject: (request) => ipcRenderer.invoke(IPC.createProject, request),
+  compileBook: (request) => ipcRenderer.invoke(IPC.compileBook, request),
+  saveExtractedProject: (request) => ipcRenderer.invoke(IPC.saveExtractedProject, request),
   removeRecent: (filePath) => ipcRenderer.invoke(IPC.removeRecent, filePath),
   revealInFolder: (filePath) => ipcRenderer.send(IPC.revealInFolder, filePath),
   importDocx: (presetId, asKnowledge) => ipcRenderer.invoke(IPC.importDocx, presetId, asKnowledge === true),

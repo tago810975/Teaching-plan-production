@@ -8,20 +8,21 @@
  */
 import { app } from 'electron'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path'
+import { compileBookBundles } from '@core/model/compile-book'
 import { createEmptyBundle } from '@core/model/factory'
 import { decodeSummary } from '@core/project-file/codec'
 import { PROJECT_FILE_EXTENSION } from '@core/project-file/format'
 import { withTemplateDefaults } from '@core/template/defaults'
 import type { ProjectBundle, Asset, Block } from '@core/model/types'
-import type { GroupFileItem, HomeOrganization, LibraryListing, OpenedProject, ProjectListItem } from '@shared/ipc'
+import type { CompileBookRequest, GroupFileItem, HomeOrganization, LibraryListing, OpenedProject, ProjectListItem, SaveExtractedProjectRequest } from '@shared/ipc'
 import {
   removePathFromOrganization,
   renamePathInOrganization,
   sanitizeHomeOrganization
 } from '@shared/home-groups'
 import { describeGroupFiles } from './files'
-import { isProjectFilePath, sanitizeFileName, writeProjectFile } from './project-io'
+import { isProjectFilePath, readProjectFile, sanitizeFileName, writeProjectFile } from './project-io'
 import { readTemplateDefaults } from './template-io'
 import { getPreset, isBuiltinPreset, layoutFromPreset, presetLayoutDefaultsSchema, type PresetLayoutDefaults } from '@core/presets'
 import { sanitizeSchemes, type OptionStopScheme } from '@core/model/option-stop-schemes'
@@ -304,6 +305,39 @@ export async function createProject(
   await writeProjectFile(filePath, bundle, app.getVersion())
   await addRecent(filePath)
   return { filePath, bundle }
+}
+
+/** 将多份教学案合订成册，保存为新工程文件并加入最近打开 */
+export async function compileBookProjects(req: CompileBookRequest): Promise<OpenedProject> {
+  if (!Array.isArray(req.filePaths) || req.filePaths.length === 0) {
+    throw new Error('请至少选择一份教学案。')
+  }
+  const sources = await Promise.all(
+    req.filePaths.map(async (fp) => {
+      const bundle = await readProjectFile(fp)
+      const fallbackTitle = parse(fp).name
+      const title = bundle.project.meta.title.trim() || fallbackTitle
+      return { title, bundle }
+    })
+  )
+  const compiled = compileBookBundles(sources, req.options)
+  const folder = req.dir !== undefined && req.dir !== null && req.dir.trim() !== '' ? req.dir : (dirname(req.filePaths[0]!) || (await getLibraryDir()))
+  await mkdir(folder, { recursive: true })
+  const filePath = await uniquePath(folder, sanitizeFileName(compiled.project.meta.title))
+  await writeProjectFile(filePath, compiled, app.getVersion())
+  await addRecent(filePath)
+  return { filePath, bundle: compiled }
+}
+
+/** 保存提取出的独立作业册或知识梳理教学案并加入最近打开 */
+export async function saveExtractedBundle(req: SaveExtractedProjectRequest): Promise<OpenedProject> {
+  const folder = req.dir !== undefined && req.dir !== null && req.dir.trim() !== '' ? req.dir : await getLibraryDir()
+  await mkdir(folder, { recursive: true })
+  const title = req.bundle.project.meta.title.trim() || '提取教学案'
+  const filePath = await uniquePath(folder, sanitizeFileName(title))
+  await writeProjectFile(filePath, req.bundle, app.getVersion())
+  await addRecent(filePath)
+  return { filePath, bundle: req.bundle }
 }
 
 /** 同名文件已存在时依次尝试“名称 (2)”“名称 (3)”…… */

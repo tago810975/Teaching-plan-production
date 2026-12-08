@@ -2,13 +2,13 @@
  * “添加”菜单：在当前选中内容之后插入新的题目、标题或段落。
  */
 import { useEffect, useRef, useState } from 'react'
-import { createComposite, createKnowledge, createQuestion, newId } from '@core/model/factory'
+import { createComposite, createKnowledge, createQuestion, createToc, newId } from '@core/model/factory'
 import { createCourseSignificance, createLessonSkeleton, createTrialStudentGuide } from '@core/model/lesson-modules'
 import { circledItems, createNoteBox, createThinkWriteTable, createTypeSummarySkeleton } from '@core/model/type-summary'
 import type { Asset, Block, HeaderImage } from '@core/model/types'
 import type { FormatPreset } from '@core/presets'
 
-type Kind = 'choice' | 'multi' | 'fill' | 'solve' | 'composite' | 'knowledge' | 'topic' | 'section' | 'paragraph' | 'title'
+type Kind = 'choice' | 'multi' | 'fill' | 'solve' | 'composite' | 'knowledge' | 'topic' | 'section' | 'paragraph' | 'title' | 'toc'
 
 const ITEMS: ReadonlyArray<readonly [Kind, string] | 'divider'> = [
   ['choice', '单选题'],
@@ -21,14 +21,16 @@ const ITEMS: ReadonlyArray<readonly [Kind, string] | 'divider'> = [
   ['topic', '题型分组（如“放缩圆”）'],
   ['section', '栏目标题（如“课堂练习”）'],
   ['paragraph', '正文段落'],
-  ['title', '大标题（如“作业单”）']
+  ['title', '大标题（如“作业单”）'],
+  ['toc', '目录（自动匹配大标题与页码）']
 ]
 
 /** 知识点手册只有大标题、知识点与正文 */
 const HANDBOOK_ITEMS: ReadonlyArray<readonly [Kind, string] | 'divider'> = [
   ['knowledge', '知识点（标题、内容与插图）'],
   ['paragraph', '正文段落'],
-  ['title', '大标题（如“光的折射 全反射”）']
+  ['title', '大标题（如“光的折射 全反射”）'],
+  ['toc', '目录（自动匹配大标题与页码）']
 ]
 
 /** 预制模块：作业单（分页、大标题、姓名栏，题号重新编排） */
@@ -79,6 +81,8 @@ export function createBlock(kind: Kind): Block {
       return { id, type: 'paragraph', content: [] }
     case 'title':
       return { id, type: 'title', text: '新的大标题', restartNumbering: true }
+    case 'toc':
+      return { ...createToc(), id }
   }
 }
 

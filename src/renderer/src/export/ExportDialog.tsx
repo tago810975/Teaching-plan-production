@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectBundle, Variant } from '@core/model/types'
 import { rasterizeForWord } from './rasterize'
+import { measureTocPageNumbersForVariants } from './measure-toc-pages'
 import { exportFileName, pointsFileName, type ExportFormat } from '@shared/export-name'
 import { CollageText } from '../theme/CollageText'
 
@@ -111,8 +112,20 @@ export function ExportDialog({ bundle, projectPath, initialFormats, onDone, onCa
     try {
       if (formats.includes('docx')) {
         setBusyLabel('正在导出 Word…')
-        const replacementAssets = await rasterizeForWord(bundle)
-        const result = await window.api.exportWord({ bundle, variants, points, dir, projectPath, baseName: name, replacementAssets })
+        const [replacementAssets, tocPageNumbers] = await Promise.all([
+          rasterizeForWord(bundle),
+          measureTocPageNumbersForVariants(bundle, variants)
+        ])
+        const result = await window.api.exportWord({
+          bundle,
+          variants,
+          points,
+          dir,
+          projectPath,
+          baseName: name,
+          replacementAssets,
+          ...(Object.keys(tocPageNumbers).length > 0 ? { tocPageNumbers } : {})
+        })
         if (!result.ok) {
           setError(result.error)
           return

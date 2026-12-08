@@ -10,6 +10,8 @@ import type { ShortcutActionId, ShortcutMap } from './shortcuts'
 export type { ShortcutActionId, ShortcutMap }
 import type { ThemeEffectsOff, ThemeId } from './themes'
 import type { Asset, Block, ProjectBundle, RichText, Variant } from '@core/model/types'
+import type { CompileBookOptions } from '@core/model/compile-book'
+export type { CompileBookOptions }
 import type { SearchMatchStatus } from '@core/import/zujuan-search'
 export type { SearchMatchStatus }
 import type { OptionStopScheme } from '@core/model/option-stop-schemes'
@@ -41,6 +43,8 @@ export const IPC = {
   listGroupFiles: 'home:list-group-files',
   pickImages: 'dialog:pick-images',
   createProject: 'project:create',
+  compileBook: 'project:compile-book',
+  saveExtractedProject: 'project:save-extracted',
   removeRecent: 'library:remove-recent',
   revealInFolder: 'shell:reveal',
   importDocx: 'import:docx',
@@ -113,6 +117,19 @@ export const IPC = {
 } as const
 
 export type MenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'export-word' | 'export-pdf' | 'close' | 'undo' | 'redo'
+
+export interface CompileBookRequest {
+  filePaths: string[]
+  /** 保存目录；为 null 或未提供时保存到教学案库 */
+  dir?: string | null
+  options: CompileBookOptions
+}
+
+export interface SaveExtractedProjectRequest {
+  bundle: ProjectBundle
+  /** 保存目录；为 null 或未提供时保存到教学案库 */
+  dir?: string | null
+}
 
 export interface OpenedProject {
   filePath: string
@@ -232,6 +249,8 @@ export interface ExportRequest {
   baseName: string
   /** Word 不支持的图片（SVG、WebP）在界面中转成的 PNG，按原资源 ID 替换 */
   replacementAssets: Record<string, Asset>
+  /** 各版本目录条目对应的实时页码（targetBlockId → 正文页码） */
+  tocPageNumbers?: Partial<Record<Variant, Record<string, number>>>
 }
 
 export type PdfRenderJob =
@@ -377,6 +396,10 @@ export interface RendererApi {
   pickImages(multiple: boolean, title: string): Promise<PickedFile[]>
   /** 新建教学案并立即保存为文件；dir 为 null 时保存到教学案库 */
   createProject(request: { title: string; dir: string | null; templateId: string; presetId: string }): Promise<Result<OpenedProject>>
+  /** 将多份教学案合订成册并保存为新教学案 */
+  compileBook(request: CompileBookRequest): Promise<Result<OpenedProject>>
+  /** 保存提取出的独立作业册 / 知识梳理教学案并加入到最近打开 */
+  saveExtractedProject(request: SaveExtractedProjectRequest): Promise<Result<OpenedProject>>
   removeRecent(filePath: string): Promise<void>
   /** 选择一个或多个 Word 文档并识别其中的题目；用户取消时返回 null */
   /** 导入 Word：asKnowledge 时按知识点导入 */

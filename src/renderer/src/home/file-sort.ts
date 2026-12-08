@@ -20,6 +20,40 @@ export interface FileSection {
 const COLLATOR = new Intl.Collator('zh-CN', { numeric: true })
 const DAY_MS = 86_400_000
 
+export const HOME_SORT_STORAGE_KEY = 'home.fileSort'
+export const DEFAULT_HOME_SORT: FileSort = { field: 'modifiedAt', dir: 'desc' }
+
+export function parseSavedFileSort(raw: string | null): FileSort | null {
+  if (raw === null || raw.trim() === '') return null
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (typeof parsed !== 'object' || parsed === null) return null
+    const obj = parsed as Record<string, unknown>
+    const field = obj.field === 'name' || obj.field === 'modifiedAt' ? obj.field : null
+    const dir = obj.dir === 'asc' || obj.dir === 'desc' ? obj.dir : null
+    if (field === null || dir === null) return null
+    return { field, dir }
+  } catch {
+    return null
+  }
+}
+
+export function readSavedFileSort(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): FileSort | null {
+  try {
+    return parseSavedFileSort(storage?.getItem(HOME_SORT_STORAGE_KEY) ?? null)
+  } catch {
+    return null
+  }
+}
+
+export function writeSavedFileSort(sort: FileSort, storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): void {
+  try {
+    storage?.setItem(HOME_SORT_STORAGE_KEY, JSON.stringify(sort))
+  } catch {
+    // 忽略无 localStorage 的环境（如 Node 单测）
+  }
+}
+
 export function toggleSort(current: FileSort, field: SortField): FileSort {
   if (current.field === field) {
     return { field, dir: current.dir === 'asc' ? 'desc' : 'asc' }

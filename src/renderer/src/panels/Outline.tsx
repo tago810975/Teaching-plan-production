@@ -42,6 +42,10 @@ interface Props {
   onOpenZujuanSearch?: () => void
   /** 打开“AI 补写解析” */
   onOpenAnalysisAssist?: () => void
+  /** 打开“提取独立作业册” */
+  onOpenExtractHomework?: () => void
+  /** 打开“提取知识梳理 / 知识点” */
+  onOpenExtractKnowledge?: () => void
   /** 点击了某项（已选中时再点也会请求）：预览滚动到它（老师手动翻页后再点能翻回去） */
   onReveal?: (blockId: string) => void
 }
@@ -72,6 +76,8 @@ export function Outline({
   onOpenFigureBatch,
   onOpenZujuanSearch,
   onOpenAnalysisAssist,
+  onOpenExtractHomework,
+  onOpenExtractKnowledge,
   onReveal
 }: Props) {
   const multiSet = selectedQuestionIds.length > 1 ? new Set(selectedQuestionIds) : null
@@ -178,6 +184,16 @@ export function Outline({
           {onOpenAnalysisAssist !== undefined && (
             <button type="button" className="outline-item outline-item--header" onClick={onOpenAnalysisAssist} title="勾选缺解析题目交给 AI 补写带公式的【解析】">
               <span className="outline-text">AI 补写解析…</span>
+            </button>
+          )}
+          {onOpenExtractHomework !== undefined && (
+            <button type="button" className="outline-item outline-item--header" onClick={onOpenExtractHomework} title="按作业单 / 课后练习等小标题提取成一本独立作业册">
+              <span className="outline-text">提取独立作业册…</span>
+            </button>
+          )}
+          {onOpenExtractKnowledge !== undefined && (
+            <button type="button" className="outline-item outline-item--header" onClick={onOpenExtractKnowledge} title="按知识梳理 / 知识点等小标题提取成独立知识点文档">
+              <span className="outline-text">提取知识梳理…</span>
             </button>
           )}
         </div>
@@ -432,5 +448,7 @@ function describe(block: Block): string {
       return `综合题　${block.title.trim() || summary(plainText(block.background)) || ''}`.trim()
     case 'worksheet':
       return block.title.trim() || '作业单'
+    case 'toc':
+      return block.title.trim() || '目录'
   }
 }

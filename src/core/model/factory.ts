@@ -2,6 +2,7 @@
  * 创建模型对象的工厂函数，集中管理默认值。
  */
 import type {
+  Block,
   BlockLayout,
   CompositeBlock,
   Inline,
@@ -13,7 +14,8 @@ import type {
   Question,
   QuestionLayout,
   RichParagraph,
-  RichText
+  RichText,
+  TocBlock
 } from './types'
 
 /** 默认格式预设：通用教学案（与 core/presets 中的 id 一致） */
@@ -137,6 +139,47 @@ export function createComposite(
     type: 'composite',
     layout: { ...DEFAULT_BLOCK_LAYOUT, ...partial.layout }
   }
+}
+
+export function createToc(partial: Partial<Omit<TocBlock, 'type'>> = {}): TocBlock {
+  return {
+    id: newId(),
+    title: '目录',
+    titleSizeHalfPt: 44,
+    entrySizeHalfPt: 28,
+    leader: 'dot',
+    lineSpacing: 1.25,
+    separateSection: true,
+    ...partial,
+    type: 'toc'
+  }
+}
+
+/** 判断一个内容块是否收录到目录中：大标题默认收录，作业单默认不收录 */
+export function isBlockIncludedInToc(block: Block): boolean {
+  if (block.type === 'title') return block.includeInToc !== false
+  if (block.type === 'worksheet') return block.includeInToc === true
+  return false
+}
+
+/** 提取可收录到目录的标题文字 */
+export function tocHeadingText(block: Block): string | null {
+  if (block.type === 'title') return block.text
+  if (block.type === 'worksheet') return block.title
+  return null
+}
+
+/** 提取在目录中实际显示的文字：优先使用自定义 tocLabel，否则退回大标题/作业单原文字 */
+export function tocDisplayText(block: Block): string | null {
+  if (block.type === 'title') {
+    const custom = block.tocLabel?.trim()
+    return custom !== undefined && custom !== '' ? custom : block.text
+  }
+  if (block.type === 'worksheet') {
+    const custom = block.tocLabel?.trim()
+    return custom !== undefined && custom !== '' ? custom : block.title
+  }
+  return null
 }
 
 // ---- 富文本便捷函数 ----

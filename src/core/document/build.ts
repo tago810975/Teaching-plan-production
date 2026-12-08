@@ -28,7 +28,7 @@ import { bodyTopTwip } from './header'
 import type { DocIR, DocParagraph, DocRun, DocTable, FigureListName, FloatingImage, FloatingTable } from './ir'
 import { columnWidths } from '../model/table'
 import { BODY_LINE_HEIGHT_TWIP, FLOAT_GAP_EMU, STYLE_SPECS, UNNUMBERED_STEM_INDENT_TWIP, type StyleKey } from './styles'
-import { DEFAULT_OPTION_STOPS } from '../model/factory'
+import { DEFAULT_OPTION_STOPS, isBlockIncludedInToc, tocDisplayText } from '../model/factory'
 import { difficultyOf, getPreset, presetStyles, resolveKeepTableTogether, resolveLineSpacing, resolveQuestionFields, starText, type FormatPreset } from '../presets'
 import { A4_PAGE, contentWidthTwip, emuToTwip } from './units'
 
@@ -67,14 +67,37 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
           ? spacing.knowledge
           : spacing.body
 
+  const hasToc = project.blocks.some((b) => b.type === 'toc')
+  const tocEntries: Array<{ blockId: string; text: string; bookmarkName: string }> = []
+  const bookmarkByBlockId = new Map<string, string>()
+  if (hasToc) {
+    let bmIndex = 1
+    for (const b of project.blocks) {
+      if (!isBlockIncludedInToc(b)) continue
+      const text = (tocDisplayText(b) ?? '').trim() || (b.type === 'worksheet' ? '作业单' : '未命名大标题')
+      const bookmarkName = `_Toc${bmIndex++}`
+      bookmarkByBlockId.set(b.id, bookmarkName)
+      tocEntries.push({ blockId: b.id, text, bookmarkName })
+    }
+  }
+  let pendingAfterToc: 'section' | 'page' | null = null
+
   for (const block of project.blocks) {
     const start = out.length
     buildBlock(block)
-    // 行距：这一块的段落（作答留白等固定高度的空段落除外）
-    const factor = spacingOf(block.type)
-    if (factor !== 1) {
-      const lineAuto = Math.round(240 * factor)
-      for (let i = start; i < out.length; i++) if (out[i]!.spacerTwip === undefined) out[i]!.lineAuto = lineAuto
+    if (pendingAfterToc !== null && out.length > start && block.type !== 'toc') {
+      const first = out[start]!
+      first.pageBreakBefore = true
+      if (pendingAfterToc === 'section') first.restartPageNumber = true
+      pendingAfterToc = null
+    }
+    // 行距：这一块的段落（作答留白等固定高度的空段落及自带行距的目录块除外）
+    if (block.type !== 'toc') {
+      const factor = spacingOf(block.type)
+      if (factor !== 1) {
+        const lineAuto = Math.round(240 * factor)
+        for (let i = start; i < out.length; i++) if (out[i]!.spacerTwip === undefined) out[i]!.lineAuto = lineAuto
+      }
     }
   }
 
@@ -89,27 +112,100 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
 
   function buildBlock(block: Block): void {
     switch (block.type) {
+      case 'toc': {
+        const isFrontSeparate =
+          block === project.blocks[0] && block.separateSection !== false && project.blocks.length > 1
+        const tocStart = out.length
+        out.push({
+          key: `${block.id}:title`,
+          sourceBlockId: block.id,
+          style: 'body',
+          align: 'center',
+          font: 'song',
+          bold: true,
+          fontSizeHalfPt: block.titleSizeHalfPt ?? 44,
+          spaceBeforeTwip: 0,
+          spaceAfterTwip: 240,
+          keepNext: true,
+          ...(tocStart > 0 ? { pageBreakBefore: true } : {}),
+          runs: [{ kind: 'text', text: block.title.trim() || '目录' }]
+        })
+        const entryLineAuto = Math.round(240 * (block.lineSpacing ?? 1.25))
+        if (tocEntries.length === 0) {
+          out.push({
+            key: `${block.id}:empty`,
+            sourceBlockId: block.id,
+            style: 'body',
+            align: 'center',
+            font: 'song',
+            fontSizeHalfPt: block.entrySizeHalfPt,
+            lineAuto: entryLineAuto,
+            spaceBeforeTwip: 0,
+            spaceAfterTwip: 60,
+            runs: [{ kind: 'text', text: '（暂无已加入目录的大标题，可在右侧属性面板勾选）', marks: { color: '888888' } }]
+          })
+        } else {
+          tocEntries.forEach((entry, i) => {
+            out.push({
+              key: `${block.id}:entry:${i}`,
+              sourceBlockId: block.id,
+              style: 'body',
+              align: 'left',
+              font: 'song',
+              fontSizeHalfPt: block.entrySizeHalfPt,
+              lineAuto: entryLineAuto,
+              spaceBeforeTwip: 0,
+              spaceAfterTwip: 60,
+              keepLines: true,
+              indentLeftTwip: 0,
+              firstLineIndentTwip: 0,
+              tocEntry: {
+                targetBlockId: entry.blockId,
+                bookmarkName: entry.bookmarkName,
+                leader: block.leader
+              },
+              runs: [{ kind: 'text', text: entry.text }]
+            })
+          })
+        }
+        if (isFrontSeparate && out.length > tocStart) {
+          out[out.length - 1]!.tocSectionEnd = true
+          pendingAfterToc = 'section'
+        } else if (project.blocks.length > 1) {
+          pendingAfterToc = 'page'
+        }
+        break
+      }
       case 'title':
       case 'section':
-      case 'topic':
+      case 'topic': {
         if (block.type === 'section' && block.onlyIn !== undefined && block.onlyIn !== variant) break
         // 大标题、栏目标题、题型分组：可从新的一页开始（文档开头的不另起一页，免得出现空白页）、题号重新开始
         if (block.restartNumbering === true) {
           questionNo = 0
           variantNo = 0
         }
+        const bm = block.type === 'title' ? bookmarkByBlockId.get(block.id) : undefined
         out.push({
           ...textPara(block.id, block.type, block.text),
           ...(block.type === 'section' && block.icon !== undefined ? { leadingIcon: block.icon } : {}),
           ...(block.restartNumbering === true ? { restartNumbering: true } : {}),
-          ...(block.pageBreakBefore === true && out.length > 0 ? { pageBreakBefore: true } : {})
+          ...(block.pageBreakBefore === true && out.length > 0 ? { pageBreakBefore: true } : {}),
+          ...(bm !== undefined ? { tocBookmark: bm } : {})
         })
         break
-      case 'worksheet':
+      }
+      case 'worksheet': {
         questionNo = 0
         variantNo = 0
-        out.push(...buildWorksheet(block, preset))
+        const wsParas = buildWorksheet(block, preset)
+        const wsBm = bookmarkByBlockId.get(block.id)
+        if (wsBm !== undefined && wsParas.length > 0) {
+          wsParas[0]!.tocBookmark = wsBm
+        }
+        out.push(...wsParas)
         break
+      }
       case 'paragraph':
         if (block.onlyIn !== undefined && block.onlyIn !== variant) break
         block.content.forEach((p, i) => {
@@ -216,7 +312,7 @@ const HEADING_STYLES = new Set(['title', 'section', 'topic'])
  * 至少 minChars 个字，并多留一个字的书写空间。标题不挖空。
  */
 export function blankKeyPoints(p: DocParagraph, d: FormatPreset['dictation']): DocParagraph {
-  if (HEADING_STYLES.has(p.style)) return p
+  if (HEADING_STYLES.has(p.style) || p.tocEntry !== undefined) return p
   const colors = new Set(d.colors.map((c) => c.toUpperCase()))
   const isKey = (r: DocRun): boolean => {
     if (r.kind === 'text') return r.text.trim() !== '' && (!d.bold || r.marks?.bold === true) && colors.has((r.marks?.color ?? '').toUpperCase())

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { FileItem } from '../../src/renderer/src/home/FileTable'
-import { filterFileItems, groupByTimeDistribution, sortFileItems, toggleSort } from '../../src/renderer/src/home/file-sort'
+import {
+  filterFileItems,
+  groupByTimeDistribution,
+  HOME_SORT_STORAGE_KEY,
+  readSavedFileSort,
+  sortFileItems,
+  toggleSort,
+  writeSavedFileSort
+} from '../../src/renderer/src/home/file-sort'
 
 const item = (partial: Partial<FileItem> & { path: string; name: string }): FileItem => ({
   kind: 'project',
@@ -98,5 +106,28 @@ describe('首页文件排序与修改时间分布', () => {
     expect(filterFileItems(list, { query: '', showWordFiles: true }).map((x) => x.kind)).toEqual(['folder', 'project', 'docx'])
     expect(filterFileItems(list, { query: '自感', showWordFiles: false }).map((x) => x.name)).toEqual(['自感教案'])
     expect(filterFileItems(list, { query: '自感', showWordFiles: true }).map((x) => x.name)).toEqual(['自感教案', '自感原题.docx'])
+  })
+
+  it('readSavedFileSort / writeSavedFileSort 持久化记忆上次排序方式并在异常数据时安全回退', () => {
+    const store = new Map<string, string>()
+    const mockStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v)
+      }
+    }
+
+    expect(readSavedFileSort(mockStorage)).toBeNull()
+    writeSavedFileSort({ field: 'name', dir: 'asc' }, mockStorage)
+    expect(readSavedFileSort(mockStorage)).toEqual({ field: 'name', dir: 'asc' })
+
+    writeSavedFileSort({ field: 'modifiedAt', dir: 'asc' }, mockStorage)
+    expect(readSavedFileSort(mockStorage)).toEqual({ field: 'modifiedAt', dir: 'asc' })
+
+    store.set(HOME_SORT_STORAGE_KEY, '{invalid-json')
+    expect(readSavedFileSort(mockStorage)).toBeNull()
+
+    store.set(HOME_SORT_STORAGE_KEY, JSON.stringify({ field: 'unknown', dir: 'asc' }))
+    expect(readSavedFileSort(mockStorage)).toBeNull()
   })
 })

@@ -3,6 +3,7 @@
  */
 import type { DocIR, DocTable } from '@core/document/ir'
 import { paginate, type PageSlice } from '@core/document/paginate'
+import { computeTocPageInfo, type PageMeta } from '@core/document/toc-pages'
 import { STYLE_SPECS } from '@core/document/styles'
 import { twipToPt } from '@core/document/units'
 import { layoutTable } from '@core/model/table'
@@ -65,7 +66,7 @@ export function measureAndPaginate(
   root: HTMLElement,
   ir: DocIR,
   bodyHeightTwip: number
-): { pages: PageSlice[][]; heights: number[] } {
+): { pages: PageSlice[][]; heights: number[]; pageMeta: PageMeta[]; blockPageNumbers: Map<string, number> } {
   const els = Array.from(root.children) as HTMLElement[]
   const bottom = root.scrollHeight
   const styles = ir.styles ?? STYLE_SPECS
@@ -130,7 +131,8 @@ export function measureAndPaginate(
       }
     }
   }
-  return { pages, heights: items.map((it) => it.height) }
+  const { pageMeta, blockPageNumbers } = computeTocPageInfo(ir, pages)
+  return { pages, heights: items.map((it) => it.height), pageMeta, blockPageNumbers }
 }
 
 /**

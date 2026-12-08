@@ -12,7 +12,7 @@ import { CollageText } from './theme/CollageText'
 import { difficultyOf, type FormatPreset } from '@core/presets'
 import { plainText } from '@core/model/factory'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
-import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, QuestionBlock, QuestionLayout } from '@core/model/types'
+import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, QuestionBlock, QuestionLayout, TocLeader } from '@core/model/types'
 import type { EditorAction } from './state/store'
 import { useBlockClipboard } from './state/blockClipboard'
 import { useShortcuts } from './state/shortcuts'
@@ -158,6 +158,50 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
         <Row label="答案">
           <AnswerPlacementControl block={block} questionNumbers={questionNumbers} dispatch={dispatch} />
         </Row>
+      )}
+      {(block.type === 'title' || block.type === 'worksheet') && (
+        <label className="checkbox quick-menu-check" title="勾选后自动收录到文档目录并实时生成页码">
+          <input
+            type="checkbox"
+            checked={block.type === 'title' ? block.includeInToc !== false : block.includeInToc === true}
+            onChange={(e) =>
+              update((b) => {
+                if (b.type !== 'title' && b.type !== 'worksheet') return b
+                return { ...b, includeInToc: e.target.checked } as Block
+              })
+            }
+          />
+          加入目录
+        </label>
+      )}
+      {block.type === 'toc' && (
+        <>
+          <Row label="字号">
+            <Choice<number>
+              value={[21, 24, 28, 32].includes(block.entrySizeHalfPt) ? block.entrySizeHalfPt : null}
+              options={[
+                [21, '五号'],
+                [24, '小四'],
+                [28, '四号'],
+                [32, '三号']
+              ]}
+              onChange={(entrySizeHalfPt) => update((b) => (b.type === 'toc' ? { ...b, entrySizeHalfPt } : b))}
+            />
+          </Row>
+          <Row label="引导符">
+            <Choice<TocLeader>
+              value={block.leader}
+              options={[
+                ['dot', '…… 圆点'],
+                ['hyphen', '---- 横线'],
+                ['underscore', '____ 下划线'],
+                ['middleDot', '···· 居中点'],
+                ['none', '空白']
+              ]}
+              onChange={(leader) => update((b) => (b.type === 'toc' ? { ...b, leader } : b))}
+            />
+          </Row>
+        </>
       )}
       {(block.type === 'title' || block.type === 'section' || block.type === 'topic') && (
         <>
@@ -610,6 +654,8 @@ function title(b: Block, number: string | undefined): string {
       return `题型分组　${cut(b.text)}`
     case 'worksheet':
       return `作业单　${cut(b.title)}`
+    case 'toc':
+      return `目录　${cut(b.title || '目录')}`
     case 'paragraph':
       return `正文　${cut(plainText(b.content))}`
   }

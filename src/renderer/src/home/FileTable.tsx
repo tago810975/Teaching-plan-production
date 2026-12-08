@@ -5,6 +5,7 @@
  * - F2 重命名，Delete 删除（在虚拟分组视图中按 Delete 仅移出分组，不删原文件）。
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import type { ExtractMode } from '@core/model/extract-sections'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { prunePathSelection, selectPathRange, togglePathSelection } from './file-selection'
 import { groupByTimeDistribution, type FileSort, type SortField } from './file-sort'
@@ -44,6 +45,8 @@ export interface FileActions {
   removeFromGroup?: (item: FileItem) => void
   openGroup?: (groupId: string) => void
   openMany?: (items: FileItem[]) => void
+  compileBook?: (items: FileItem[]) => void
+  extractSections?: (items: FileItem[], mode: ExtractMode) => void
   assignGroupsMany?: (items: FileItem[]) => void
   removeManyFromGroup?: (items: FileItem[]) => void
   removeMany?: (items: FileItem[]) => void
@@ -139,9 +142,17 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
       ]
     }
     const ok = item.status === 'ok'
+    const extractMenuItems: MenuItem[] =
+      ok && actions.extractSections !== undefined
+        ? [
+            { label: '提取独立作业册…', onSelect: () => actions.extractSections!([item], 'homework') },
+            { label: '提取知识梳理…', onSelect: () => actions.extractSections!([item], 'knowledge') }
+          ]
+        : []
     return [
       { label: '打开', disabled: !ok, onSelect: () => actions.open(item) },
       { label: '导出 Word / PDF…', disabled: !ok, onSelect: () => actions.exportWord(item) },
+      ...extractMenuItems,
       ...groupSection,
       'separator',
       rename,
@@ -162,6 +173,13 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
     const list: MenuItem[] = []
     if (projects.length > 0 && actions.openMany !== undefined) {
       list.push({ label: `打开选中的 ${projects.length} 份教学案`, onSelect: () => actions.openMany!(projects) })
+    }
+    if (projects.length >= 2 && actions.compileBook !== undefined) {
+      list.push({ label: `合订成册…（${projects.length} 份教学案）`, onSelect: () => actions.compileBook!(projects) })
+    }
+    if (projects.length > 0 && actions.extractSections !== undefined) {
+      list.push({ label: `提取独立作业册…（${projects.length} 份）`, onSelect: () => actions.extractSections!(projects, 'homework') })
+      list.push({ label: `提取知识梳理…（${projects.length} 份）`, onSelect: () => actions.extractSections!(projects, 'knowledge') })
     }
     if (activeGroupName !== undefined && actions.removeManyFromGroup !== undefined) {
       list.push({ label: `从“${activeGroupName}”移出（${chosen.length} 项）`, onSelect: () => actions.removeManyFromGroup!(chosen) })
@@ -302,6 +320,7 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
   }
 
   const selectedValidFiles = selectedItems.filter((i) => i.kind !== 'folder' && i.status !== 'missing')
+  const selectedProjects = selectedItems.filter((i) => i.kind === 'project' && i.status === 'ok')
 
   return (
     <>
@@ -309,6 +328,11 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
         <div className="home-batch-bar" role="region" aria-label="批量操作">
           <span className="home-batch-count">已选 {selectedItems.length} 项（可右键查看更多操作）</span>
           <div className="home-batch-actions">
+            {selectedProjects.length >= 2 && actions.compileBook !== undefined && (
+              <button type="button" onClick={() => actions.compileBook!(selectedProjects)}>
+                合订成册…
+              </button>
+            )}
             {selectedValidFiles.length > 0 && actions.assignGroupsMany !== undefined && (
               <button type="button" onClick={() => actions.assignGroupsMany!(selectedValidFiles)}>
                 加入 / 管理分组…

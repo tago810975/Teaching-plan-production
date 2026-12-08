@@ -18,7 +18,7 @@ export const PROJECT_FILE_MIMETYPE = 'application/x-teaching-plan+zip'
  * 当前格式版本。修改 project.json 结构时递增，
  * 并在 codec.ts 的 migrate() 中补充旧版本的迁移逻辑。
  */
-export const CURRENT_FORMAT_VERSION = 25
+export const CURRENT_FORMAT_VERSION = 26
 
 /*
  * 版本记录：
@@ -59,6 +59,7 @@ export const CURRENT_FORMAT_VERSION = 25
  * 23 —— 题目与综合题的来源（question.origin / composite.origin）与题目可选项 project.layout.questionFields.origin。只增加可选字段，无需迁移
  * 24 —— 题目与综合题可设置从 1 重新编号（question.restartNumbering / composite.restartNumbering）。只增加可选字段，无需迁移
  * 25 —— 栏目标题可设为仅教案/仅学案显示（section.onlyIn）、可带前置小图标（section.icon）。只增加可选字段，无需迁移
+ * 26 —— 目录块（type: 'toc'）及大标题/作业单收录开关（includeInToc）、目录自定义显示文字（tocLabel）。只增加新块类型与可选字段，无需迁移
  */
 
 export interface Manifest {

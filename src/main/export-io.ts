@@ -46,12 +46,23 @@ export async function exportWord(req: ExportRequest): Promise<ExportResult> {
   // 公式字母正体 / 斜体：教学案的版式设置优先，没有设置时用本机设置
   const mathUpright = project.layout.mathUpright ?? (await getMathUpright())
   const jobs = [
-    ...req.variants.map((variant) => ({ name: exportFileName(req.baseName, variant), ir: () => buildDocument(project, variant) })),
+    ...req.variants.map((variant) => ({
+      name: exportFileName(req.baseName, variant),
+      ir: () => buildDocument(project, variant),
+      tocPageNumbers: req.tocPageNumbers?.[variant]
+    })),
     // 知识点重点难点汇总
-    ...(req.points === true ? [{ name: pointsFileName(req.baseName), ir: () => buildPointsDocument(project) }] : [])
+    ...(req.points === true ? [{ name: pointsFileName(req.baseName), ir: () => buildPointsDocument(project), tocPageNumbers: undefined }] : [])
   ]
   for (const job of jobs) {
-    const bytes = await writeDocx({ ir: job.ir(), assets, title: project.meta.title, template, mathUpright })
+    const bytes = await writeDocx({
+      ir: job.ir(),
+      assets,
+      title: project.meta.title,
+      template,
+      mathUpright,
+      ...(job.tocPageNumbers !== undefined ? { tocPageNumbers: job.tocPageNumbers } : {})
+    })
     const path = join(req.dir, job.name)
     try {
       await writeFile(path, bytes)

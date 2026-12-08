@@ -34,7 +34,7 @@ import { importDocxFiles } from './import-io'
 import { existingExportFiles, exportWord } from './export-io'
 import { exportPdf } from './pdf-export'
 import { defaultExportDir, dialogDir, rememberDialogDir, rememberExportDir } from './dialog-dirs'
-import type { ExportPdfRequest, ExportRequest, PickedFile, SavePresetLayoutRequest } from '@shared/ipc'
+import type { CompileBookRequest, ExportPdfRequest, ExportRequest, PickedFile, SaveExtractedProjectRequest, SavePresetLayoutRequest } from '@shared/ipc'
 import type { ExportFormat } from '@shared/export-name'
 import type { Variant } from '@core/model/types'
 import {
@@ -46,7 +46,9 @@ import {
 } from './project-io'
 import {
   addRecent,
+  compileBookProjects,
   createProject,
+  saveExtractedBundle,
   getDefaultPresetId,
   getExportPointsDefault,
   getHomeOrganization,
@@ -166,7 +168,10 @@ async function createWindow(): Promise<void> {
     })
   )
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    win.maximize()
+    win.show()
+  })
 
   // 禁止页面跳转和弹出新窗口；外部链接交给系统浏览器
   win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -314,6 +319,22 @@ function registerIpc(): void {
       }
     }
   )
+
+  ipcMain.handle(IPC.compileBook, async (_event, req: CompileBookRequest) => {
+    try {
+      return { ok: true, value: await compileBookProjects(req) }
+    } catch (err) {
+      return { ok: false, error: `合订成册失败：${describeError(err)}` }
+    }
+  })
+
+  ipcMain.handle(IPC.saveExtractedProject, async (_event, req: SaveExtractedProjectRequest) => {
+    try {
+      return { ok: true, value: await saveExtractedBundle(req) }
+    } catch (err) {
+      return { ok: false, error: `保存提取文档失败：${describeError(err)}` }
+    }
+  })
 
   ipcMain.handle(IPC.getDefaultPreset, () => getDefaultPresetId())
   ipcMain.handle(IPC.setDefaultPreset, (_event, presetId: string) => setDefaultPresetId(presetId))

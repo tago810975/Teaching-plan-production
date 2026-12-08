@@ -513,3 +513,64 @@ html.is-print-mode #root {
     display: none !important;
   }
 }
+
+/* ---------- 目录条目 ---------- */
+
+.para--toc-entry {
+  width: 100%;
+}
+
+.toc-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 6pt;
+  width: 100%;
+}
+
+.toc-entry-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.toc-entry-leader {
+  flex: 1 1 auto;
+  min-width: 16pt;
+  height: 0.75em;
+  align-self: baseline;
+}
+
+.toc-entry-leader--dot {
+  background-image: radial-gradient(circle, currentColor 0.85pt, transparent 0.95pt);
+  background-size: 4.2pt 100%;
+  background-position: left bottom 2pt;
+  background-repeat: repeat-x;
+}
+
+.toc-entry-leader--middleDot {
+  background-image: radial-gradient(circle, currentColor 0.95pt, transparent 1.05pt);
+  background-size: 5pt 100%;
+  background-position: left center;
+  background-repeat: repeat-x;
+}
+
+.toc-entry-leader--hyphen {
+  background-image: linear-gradient(to right, currentColor 3pt, transparent 3pt);
+  background-size: 6pt 1pt;
+  background-position: left bottom 3.5pt;
+  background-repeat: repeat-x;
+}
+
+.toc-entry-leader--underscore {
+  border-bottom: 0.85pt solid currentColor;
+  height: 0.9em;
+}
+
+.toc-entry-leader--none {
+  background: none;
+}
+
+.toc-entry-page {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

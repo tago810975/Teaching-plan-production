@@ -4,7 +4,7 @@
  * 支持按名称 / 最后修改时间排序及时间分布展示，右键或拖拽归组、导出 Word / PDF、重命名、删除等。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FolderListing, GroupFileItem, HomeOrganization, LibraryListing, LocalPlace, ProjectListItem } from '@shared/ipc'
+import type { FolderListing, GroupFileItem, HomeOrganization, LibraryListing, LocalPlace, OpenedProject, ProjectListItem } from '@shared/ipc'
 import {
   addFilesToGroup,
   addPinnedFolder,
@@ -27,8 +27,20 @@ import {
   type DocGroup
 } from '@shared/home-groups'
 import type { ProjectBundle } from '@core/model/types'
+import type { ExtractMode, ExtractSource } from '@core/model/extract-sections'
+import { ExtractSectionsDialog } from '../ExtractSectionsDialog'
 import { ExportDialog, ExportDoneNotice } from '../export/ExportDialog'
-import { filterFileItems, sortFileItems, toggleSort, type FileSort, type SortField } from './file-sort'
+import {
+  DEFAULT_HOME_SORT,
+  filterFileItems,
+  readSavedFileSort,
+  sortFileItems,
+  toggleSort,
+  writeSavedFileSort,
+  type FileSort,
+  type SortField
+} from './file-sort'
+import { CompileBookDialog } from './CompileBookDialog'
 import { FileTable, stem, type FileActions, type FileItem } from './FileTable'
 import { GroupAssignDialog } from './GroupAssignDialog'
 import { GroupsGridView } from './GroupsGridView'
@@ -41,6 +53,7 @@ interface Props {
   /** 已在标签页中打开的文件：不能在首页删除（先关闭标签页） */
   openPaths: string[]
   onOpen: (filePath: string) => void
+  onOpenBundle?: (bundle: ProjectBundle, filePath: string | null) => void
   onOpenOther: () => void
   onNew: () => void
   onOpenDemo: () => void
@@ -67,9 +80,9 @@ function writeShowWordFiles(show: boolean): void {
   }
 }
 
-export function HomeScreen({ openPaths, onOpen, onOpenOther, onNew, onOpenDemo, onRename, onCreateFromDocx }: Props) {
+export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew, onOpenDemo, onRename, onCreateFromDocx }: Props) {
   const [view, setView] = useState<HomeView>({ kind: 'recent' })
-  const [sort, setSort] = useState<FileSort>({ field: 'modifiedAt', dir: 'desc' })
+  const [sort, setSort] = useState<FileSort>(() => readSavedFileSort() ?? DEFAULT_HOME_SORT)
   const [showWordFiles, setShowWordFiles] = useState<boolean>(() => readShowWordFiles())
   const toggleShowWordFiles = useCallback((show: boolean) => {
     setShowWordFiles(show)
@@ -84,6 +97,8 @@ export function HomeScreen({ openPaths, onOpen, onOpenOther, onNew, onOpenDemo, 
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [exporting, setExporting] = useState<{ bundle: ProjectBundle; path: string } | null>(null)
+  const [compiling, setCompiling] = useState<FileItem[] | null>(null)
+  const [extracting, setExtracting] = useState<{ mode: ExtractMode; sources: ExtractSource[]; defaultTitle: string } | null>(null)
   const [assigning, setAssigning] = useState<FileItem[] | null>(null)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -160,7 +175,7 @@ export function HomeScreen({ openPaths, onOpen, onOpenOther, onNew, onOpenDemo, 
     setQuery('')
     if (v.kind === 'folder') setFolder(null)
     if (v.kind === 'group') setGroupFiles(null)
-    if (v.kind !== view.kind) {
+    if (v.kind !== view.kind && readSavedFileSort() === null) {
       if (v.kind === 'folder') setSort({ field: 'name', dir: 'asc' })
       else if (v.kind === 'recent' || v.kind === 'group') setSort({ field: 'modifiedAt', dir: 'desc' })
     }
@@ -168,7 +183,11 @@ export function HomeScreen({ openPaths, onOpen, onOpenOther, onNew, onOpenDemo, 
   }
 
   const handleSortChange = (field: SortField): void => {
-    setSort((prev) => toggleSort(prev, field))
+    setSort((prev) => {
+      const next = toggleSort(prev, field)
+      writeSavedFileSort(next)
+      return next
+    })
   }
 
   const pinFolder = useCallback(
@@ -368,6 +387,28 @@ export function HomeScreen({ openPaths, onOpen, onOpenOther, onNew, onOpenDemo, 
       for (const item of chosen) {
         if (item.kind === 'project' && item.status === 'ok') onOpen(item.path)
       }
+    },
+    compileBook: (chosen) => setCompiling(chosen),
+    extractSections: async (chosen, mode) => {
+      const projects = chosen.filter((c) => c.kind === 'project' && c.status === 'ok')
+      if (projects.length === 0) return
+      const sources: ExtractSource[] = []
+      for (const item of projects) {
+        const r = await window.api.readProject(item.path)
+        if (!r.ok) {
+          setError(r.error)
+          return
+        }
+        sources.push({ title: r.value.project.meta.title.trim() || item.name, bundle: r.value })
+      }
+      const baseName =
+        projects.length === 1
+          ? sources[0]!.title
+          : activeGroup !== null
+            ? activeGroup.name
+            : `${sources[0]!.title}等${sources.length}份`
+      const suffix = mode === 'homework' ? '作业册' : '知识梳理'
+      setExtracting({ mode, sources, defaultTitle: `${baseName} ${suffix}` })
     },
     assignGroupsMany: (chosen) => setAssigning(chosen),
     removeManyFromGroup:
@@ -631,6 +672,35 @@ export function HomeScreen({ openPaths, onOpen, onOpenOther, onNew, onOpenDemo, 
       {exported !== null && <ExportDoneNotice files={exported} onDismiss={() => setExported(null)} />}
       {settingsOpen && <SettingsDialog libraryDir={libraryDir} onLibraryChanged={refresh} onClose={() => setSettingsOpen(false)} />}
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} onChanged={() => void refresh()} />}
+      {compiling !== null && compiling.length >= 2 && (
+        <CompileBookDialog
+          files={compiling}
+          defaultDir={view.kind === 'folder' ? view.path : (libraryDir ?? '')}
+          defaultTitle={activeGroup !== null ? activeGroup.name : `${compiling[0]!.name} 合订册`}
+          onCancel={() => setCompiling(null)}
+          onDone={(opened: OpenedProject) => {
+            setCompiling(null)
+            void refresh()
+            if (onOpenBundle !== undefined) onOpenBundle(opened.bundle, opened.filePath)
+            else onOpen(opened.filePath)
+          }}
+        />
+      )}
+      {extracting !== null && (
+        <ExtractSectionsDialog
+          mode={extracting.mode}
+          sources={extracting.sources}
+          defaultDir={view.kind === 'folder' ? view.path : (libraryDir ?? '')}
+          defaultTitle={extracting.defaultTitle}
+          onCancel={() => setExtracting(null)}
+          onDone={(opened: OpenedProject) => {
+            setExtracting(null)
+            void refresh()
+            if (onOpenBundle !== undefined) onOpenBundle(opened.bundle, opened.filePath)
+            else onOpen(opened.filePath)
+          }}
+        />
+      )}
       {assigning !== null && assigning.length > 0 && (() => {
         const assigningKeys = assigning.map((f) => normalizePathKey(f.path))
         const allGroupIds: string[] = []

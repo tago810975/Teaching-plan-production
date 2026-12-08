@@ -8,7 +8,7 @@
  * 预览（React）和 Word 导出都只消费 DocIR，不再各自解释工程数据，
  * 这是保证“预览所见即导出所得”的核心约束：任何排版规则只能写在 build.ts 里。
  */
-import type { FontFamily, MathInline, PageHeader, TextMarks, Variant } from '../model/types'
+import type { FontFamily, MathInline, PageHeader, TextMarks, TocLeader, Variant } from '../model/types'
 import type { ParagraphStyleSpec, StyleKey } from './styles'
 import type { PageSetup } from './units'
 
@@ -183,9 +183,26 @@ export interface DocParagraph {
    */
   manualLabel?: boolean
   /** 对齐方式，覆盖样式中的对齐 */
-  align?: 'center' | 'right'
+  align?: 'left' | 'center' | 'right'
   /** 整段字体大类，覆盖样式中的字体（文字自身的 marks.font 优先） */
   font?: FontFamily
+  /** 段落字号覆写（半磅），用于目录标题与目录条目等 */
+  fontSizeHalfPt?: number
+  /** 段落加粗覆写，用于目录标题等 */
+  bold?: boolean
+  /** 目录条目元数据：预览与 PDF 渲染动态页码、引导符，Word 导出为 HYPERLINK + PAGEREF 域 */
+  tocEntry?: {
+    targetBlockId: string
+    bookmarkName: string
+    leader: TocLeader
+    pageNumber?: number
+  }
+  /** Word 导出时在段内写入的目录书签名（如 "_Toc1"） */
+  tocBookmark?: string
+  /** 目录独立成节的最后一段：Word 导出在此段写入分节符（目录页无页眉页脚） */
+  tocSectionEnd?: boolean
+  /** 独立目录节之后的正文首段：预览分页另起一页并从 1 编页；Word 由前段分节符自然换页 */
+  restartPageNumber?: boolean
   /** 从本段起或本段之后重新开始题号（作业单/标题/综合题首段为之后的题目从 1 开始；题目首段为从本题起从 1 开始） */
   restartNumbering?: boolean
   /** 锚定在本段的浮动图片（文字环绕） */

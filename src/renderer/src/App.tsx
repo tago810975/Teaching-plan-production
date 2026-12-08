@@ -298,6 +298,7 @@ export function App() {
             <HomeScreen
               openPaths={openPaths}
               onOpen={(path) => void files.openAt(path)}
+              onOpenBundle={(bundle, path) => files.openBundle(bundle, path)}
               onOpenOther={() => void files.openProject()}
               onNew={files.newProject}
               onOpenDemo={() => void openDemo()}
@@ -555,7 +556,8 @@ function TabEditor(props: {
     () => ({
       save: (saveAs?: boolean) => files.save(id, saveAs),
       rename: (newStem: string) => files.renameTab(id, newStem),
-      goHome: () => workspaceDispatch({ type: 'activate', id: null })
+      goHome: () => workspaceDispatch({ type: 'activate', id: null }),
+      openBundle: (bundle, filePath) => files.openBundle(bundle, filePath)
     }),
     [files, id, workspaceDispatch]
   )

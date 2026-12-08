@@ -299,6 +299,10 @@ export interface TitleBlock {
   restartNumbering?: boolean
   /** 是否从新的一页开始（如知识点手册的第二章） */
   pageBreakBefore?: boolean
+  /** 是否收录到目录；不填时默认为是 */
+  includeInToc?: boolean
+  /** 目录中显示的自定义名称；不填或为空时使用大标题原文字 */
+  tocLabel?: string
 }
 
 /** 二级标题，如“知识梳理”“例题精讲”“课堂练习” */
@@ -400,6 +404,31 @@ export interface WorksheetBlock {
   title: string
   /** 姓名栏中的各项，如 ["姓名", "教室", "正确率"]，每项后面是供填写的下划线 */
   fields: string[]
+  /** 是否收录到目录；不填时默认为否 */
+  includeInToc?: boolean
+  /** 目录中显示的自定义名称；不填或为空时使用作业单原标题 */
+  tocLabel?: string
+}
+
+/** 目录引导符图样（对应 Word 制表位 w:leader） */
+export type TocLeader = 'dot' | 'hyphen' | 'underscore' | 'middleDot' | 'none'
+
+/** 目录块：自动匹配选定的大标题并随正文分页动态更新页码 */
+export interface TocBlock {
+  id: string
+  type: 'toc'
+  /** 目录标题，默认“目录” */
+  title: string
+  /** 目录标题字号（半磅），默认 44（二号 22pt） */
+  titleSizeHalfPt?: number
+  /** 目录条目字号（半磅），默认 28（四号 14pt） */
+  entrySizeHalfPt: number
+  /** 标题与页码之间的引导符图样 */
+  leader: TocLeader
+  /** 目录条目行距倍数，默认 1.25 */
+  lineSpacing?: number
+  /** 目录独立成节：目录页不显示页眉页脚，正文从第 1 页重新编页（默认 true） */
+  separateSection?: boolean
 }
 
 export type Block =
@@ -411,6 +440,7 @@ export type Block =
   | KnowledgeBlock
   | CompositeBlock
   | WorksheetBlock
+  | TocBlock
 
 // ---------- 工程 ----------
 

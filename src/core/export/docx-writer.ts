@@ -19,7 +19,7 @@ import { applyMathMarks, uprightOmml } from './math-marks'
 import { applyLatinFontStyles, latinFontOmml, splitEastAsianPunct } from './latin-font'
 import { latexToOmml } from '../math/mathml-to-omml'
 import { fixOmmlPrescripts } from '../math/omml-prescripts'
-import type { Asset, FontFamily, HeaderImage, TextMarks } from '../model/types'
+import type { Asset, FontFamily, HeaderImage, TextMarks, TocLeader } from '../model/types'
 import { extForMime } from '../project-file/format'
 import { attr, child, descendants, escapeXml, NS, parseXml, serializeXml, type Element } from '../xml/dom'
 
@@ -38,20 +38,22 @@ export interface ExportInput {
   template: Uint8Array
   /** 公式中的字母用正体（不倾斜）；默认 false（保持 Word 的数学斜体），软件中由“设置”决定 */
   mathUpright?: boolean
+  /** 目录条目对应的真实页码（targetBlockId → 正文页码），用于写入 Word PAGEREF 域的初始显示值 */
+  tocPageNumbers?: Readonly<Record<string, number>>
 }
 
 export class DocxExportError extends Error {
   override name = 'DocxExportError'
 }
 
-export async function writeDocx({ ir, assets, title, template, mathUpright = false }: ExportInput): Promise<Uint8Array> {
+export async function writeDocx({ ir, assets, title, template, mathUpright = false, tocPageNumbers }: ExportInput): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(template)
   // 标题格式来自格式预设：写进模板的同名样式
   let stylesXml = await readText(zip, 'word/styles.xml')
   if (ir.styles !== undefined) stylesXml = applyHeadingStyles(stylesXml, ir.styles)
   // 英文、数字统一用 Times New Roman（模板样式中多为宋体、Calibri；中文字体不变）
   zip.file('word/styles.xml', applyLatinFontStyles(stylesXml))
-  const ctx = new ExportContext(zip, assets)
+  const ctx = new ExportContext(zip, assets, tocPageNumbers)
   ctx.mathUpright = mathUpright
   await ctx.loadTemplate()
 
@@ -60,9 +62,14 @@ export async function writeDocx({ ir, assets, title, template, mathUpright = fal
   // 正文不能以表格结尾（Word 要求最后是段落）
   if (body.endsWith('</w:tbl>')) body += '<w:p/>'
   const docPath = 'word/document.xml'
-  const doc = await readText(zip, docPath)
+  let doc = await readText(zip, docPath)
   if (!doc.includes('{{body}}')) throw new DocxExportError('模板中缺少正文占位符 {{body}}。')
-  zip.file(docPath, doc.replace('{{body}}', body))
+  doc = doc.replace('{{body}}', body)
+  if (ctx.hasTocSectionBreak) {
+    doc = patchBodyFinalSectPrStart1(doc)
+    await ctx.writeTocSectionParts()
+  }
+  zip.file(docPath, doc)
 
   // ---- 页眉 ----
   await ctx.writeHeaders(ir)
@@ -76,12 +83,17 @@ export async function writeDocx({ ir, assets, title, template, mathUpright = fal
 class ExportContext {
   /** 公式中的字母用正体 */
   mathUpright = false
+  hasToc = false
+  hasTocSectionBreak = false
   private styleIds = new Map<string, string>()
   private docRels: string[] = []
   private relCounter = 0
   private mediaByAsset = new Map<string, string>()
   private usedExtensions = new Set<string>()
   private drawingId = 1000
+  private bookmarkCounter = 1000
+  private contentWidthTwip = contentWidthTwip(A4_PAGE)
+  private sectGeometryXml = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="851" w:footer="992" w:gutter="0"/><w:cols w:space="425" w:num="1"/><w:docGrid w:type="lines" w:linePitch="312" w:charSpace="0"/>'
   /** 题号重新开始：每段新增一个编号实例 */
   private numbering: { questionStyleId: string; numId: string; abstractId: string; questionLevel: string; subLevel: string } | null = null
   private restartNumIds: string[] = []
@@ -89,7 +101,8 @@ class ExportContext {
 
   constructor(
     private zip: JSZip,
-    private assets: Record<string, Asset>
+    private assets: Record<string, Asset>,
+    private tocPageNumbers?: Readonly<Record<string, number>>
   ) {}
 
   async loadTemplate(): Promise<void> {
@@ -105,6 +118,25 @@ class ExportContext {
       }
     }
     this.numbering = await this.findQuestionNumbering(styles)
+
+    const docXml = await readText(this.zip, 'word/document.xml')
+    const sectMatch = /<w:sectPr\b[^>]*>([\s\S]*?)<\/w:sectPr>(?![\s\S]*<w:sectPr\b)/.exec(docXml)
+    if (sectMatch !== null) {
+      const inner = sectMatch[1]!
+      const pgSz = /<w:pgSz\b[^>]*\/>/.exec(inner)?.[0] ?? ''
+      const pgMar = /<w:pgMar\b[^>]*\/>/.exec(inner)?.[0] ?? ''
+      const cols = /<w:cols\b[^>]*\/>/.exec(inner)?.[0] ?? ''
+      const docGrid = /<w:docGrid\b[^>]*\/>/.exec(inner)?.[0] ?? ''
+      if (pgSz !== '' && pgMar !== '') {
+        this.sectGeometryXml = `${pgSz}${pgMar}${cols}${docGrid}`
+        const w = Number(/w:w="(\d+)"/.exec(pgSz)?.[1] ?? A4_PAGE.widthTwip)
+        const l = Number(/w:left="(\d+)"/.exec(pgMar)?.[1] ?? A4_PAGE.marginLeftTwip)
+        const r = Number(/w:right="(\d+)"/.exec(pgMar)?.[1] ?? A4_PAGE.marginRightTwip)
+        if (Number.isFinite(w) && Number.isFinite(l) && Number.isFinite(r) && w - l - r > 1000) {
+          this.contentWidthTwip = w - l - r
+        }
+      }
+    }
   }
 
   /** 找到题目与小问所用的编号定义，用于在大标题处重新开始题号 */
@@ -156,12 +188,18 @@ class ExportContext {
     // 含浮动图片的段落不写“段中不分页”：WPS 遇到这种段落会把图片排在段落上方、文字不环绕
     // （用户用 WPS 对照测试确认：只有“与下段同页”或都不设时正常）。“与下段同页”保留，整题仍连在一起
     if (p.keepLines === true && (p.floatingImages ?? []).length === 0) pPr += '<w:keepLines/>'
-    if (p.pageBreakBefore === true) pPr += '<w:pageBreakBefore/>'
+    // 目录独立成节之后的正文首段，已由前一段末尾的分节符换到下一页，不再重复写段前分页以免多出空白页
+    if (p.pageBreakBefore === true && p.restartPageNumber !== true) pPr += '<w:pageBreakBefore/>'
     // 不编号的题干：numId 0 取消“题目”样式自带的编号
     const numPr = p.unnumbered === true || p.manualLabel === true ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' : this.numPrFor(p.style)
     if (numPr !== '') pPr += numPr
     if (p.shaded === true) pPr += `<w:shd w:val="clear" w:color="auto" w:fill="${TEACHER_SHADING}"/>`
-    if (p.tabStopsTwip !== undefined) pPr += tabsXml(p.style, p.tabStopsTwip)
+    if (p.tocEntry !== undefined) {
+      const leaderAttr = wordTocLeaderAttr(p.tocEntry.leader)
+      pPr += `<w:tabs><w:tab w:val="right"${leaderAttr} w:pos="${this.contentWidthTwip}"/></w:tabs>`
+    } else if (p.tabStopsTwip !== undefined) {
+      pPr += tabsXml(p.style, p.tabStopsTwip)
+    }
     if (p.spacerTwip !== undefined) {
       pPr += `<w:spacing w:before="0" w:after="0" w:line="${p.spacerTwip}" w:lineRule="exact"/>`
     } else if (p.lineAuto !== undefined || p.spaceBeforeTwip !== undefined || p.spaceAfterTwip !== undefined) {
@@ -182,14 +220,31 @@ class ExportContext {
     }
     if (p.align !== undefined) pPr += `<w:jc w:val="${p.align}"/>`
 
-    let runs = ''
-    for (const f of p.floatingImages ?? []) runs += this.drawing(f, 'anchor', f)
-    if (p.label !== undefined && p.manualLabel === true) runs += textRun(p.label, undefined) + '<w:r><w:tab/></w:r>'
-    else if (p.label !== undefined && spec.autoNumbered !== true) runs += textRun(p.label, undefined)
-    if (p.leadingIcon !== undefined) {
-      runs += this.drawing(p.leadingIcon, 'inline') + '<w:r><w:rPr><w:u w:val="none"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r>'
+    const paraRPr = buildParaRPr(p.font, p.fontSizeHalfPt, p.bold)
+    if (paraRPr !== '') pPr += paraRPr
+    if (p.tocSectionEnd === true) {
+      this.hasTocSectionBreak = true
+      pPr += `<w:sectPr><w:headerReference r:id="rIdTpTocH" w:type="default"/><w:footerReference r:id="rIdTpTocF" w:type="default"/>${this.sectGeometryXml}</w:sectPr>`
     }
-    for (const run of p.runs) runs += this.run(run, p.font)
+
+    let runs = ''
+    if (p.tocEntry !== undefined) {
+      this.hasToc = true
+      runs = this.tocEntryRuns(p)
+    } else {
+      for (const f of p.floatingImages ?? []) runs += this.drawing(f, 'anchor', f)
+      if (p.label !== undefined && p.manualLabel === true) runs += textRun(p.label, undefined) + '<w:r><w:tab/></w:r>'
+      else if (p.label !== undefined && spec.autoNumbered !== true) runs += textRun(p.label, undefined)
+      if (p.leadingIcon !== undefined) {
+        runs += this.drawing(p.leadingIcon, 'inline') + '<w:r><w:rPr><w:u w:val="none"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r>'
+      }
+      for (const run of p.runs) runs += this.run(run, p.font, p.fontSizeHalfPt, p.bold)
+    }
+    if (p.tocBookmark !== undefined) {
+      const bmId = ++this.bookmarkCounter
+      const bmName = escapeXml(p.tocBookmark)
+      runs = `<w:bookmarkStart w:id="${bmId}" w:name="${bmName}"/>${runs}<w:bookmarkEnd w:id="${bmId}"/>`
+    }
     return `<w:p><w:pPr>${pPr}</w:pPr>${runs}</w:p>`
   }
 
@@ -279,11 +334,42 @@ class ExportContext {
     return xml + '</w:tbl>'
   }
 
-  private run(run: DocRun, paraFont: FontFamily | undefined): string {
+  private tocEntryRuns(p: DocParagraph): string {
+    const toc = p.tocEntry!
+    const bm = escapeXml(toc.bookmarkName)
+    const rPr = buildTocRunRPr(p.fontSizeHalfPt)
+    const labelText = p.runs.map((r) => (r.kind === 'text' ? r.text : '')).join('')
+    const pageNo = this.tocPageNumbers?.[toc.targetBlockId] ?? toc.pageNumber
+    const pageText = pageNo !== undefined && Number.isFinite(pageNo) ? String(pageNo) : ''
+    return (
+      `<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
+      `<w:r><w:instrText xml:space="preserve"> HYPERLINK \\l "${bm}" </w:instrText></w:r>` +
+      `<w:r><w:fldChar w:fldCharType="separate"/></w:r>` +
+      `<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(labelText)}</w:t></w:r>` +
+      `<w:r>${rPr}<w:tab/></w:r>` +
+      `<w:r>${rPr}<w:fldChar w:fldCharType="begin"/></w:r>` +
+      `<w:r>${rPr}<w:instrText xml:space="preserve"> PAGEREF ${bm} \\h </w:instrText></w:r>` +
+      `<w:r>${rPr}<w:fldChar w:fldCharType="separate"/></w:r>` +
+      `<w:r>${rPr}<w:t>${escapeXml(pageText)}</w:t></w:r>` +
+      `<w:r>${rPr}<w:fldChar w:fldCharType="end"/></w:r>` +
+      `<w:r>${rPr}<w:fldChar w:fldCharType="end"/></w:r>`
+    )
+  }
+
+  private run(run: DocRun, paraFont: FontFamily | undefined, sizeHalfPt?: number, bold?: boolean): string {
     switch (run.kind) {
-      case 'text':
+      case 'text': {
         // 文字自身的字体优先，其次是整段字体；都没有时随样式
-        return textRun(run.text, paraFont !== undefined && run.marks?.font === undefined ? { ...run.marks, font: paraFont } : run.marks)
+        const marks: TextMarks | undefined =
+          paraFont !== undefined || bold === true || sizeHalfPt !== undefined
+            ? {
+                ...run.marks,
+                ...(paraFont !== undefined && run.marks?.font === undefined ? { font: paraFont } : {}),
+                ...(bold === true && run.marks?.bold === undefined ? { bold: true } : {})
+              }
+            : run.marks
+        return textRun(run.text, marks, sizeHalfPt)
+      }
       case 'tab':
         return '<w:r><w:tab/></w:r>'
       case 'blank':
@@ -467,13 +553,37 @@ class ExportContext {
     return false
   }
 
+  async writeTocSectionParts(): Promise<void> {
+    this.zip.file(
+      'word/header-toc.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W}"><w:p/></w:hdr>`
+    )
+    this.zip.file(
+      'word/footer-toc.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W}"><w:p/></w:ftr>`
+    )
+    for (const p of Object.keys(this.zip.files)) {
+      if (!/^word\/footer\d+\.xml$/.test(p)) continue
+      const ftr = await this.zip.file(p)!.async('string')
+      const patched = ftr.replace(/\bNUMPAGES\b/g, 'SECTIONPAGES')
+      if (patched !== ftr) this.zip.file(p, patched)
+    }
+  }
+
   // ---------------- 收尾 ----------------
 
   async finish(title: string): Promise<void> {
-    // 正文图片关系
+    // 正文图片关系及独立目录节的空页眉/页脚关系
     const relsPath = 'word/_rels/document.xml.rels'
     let rels = await readText(this.zip, relsPath)
-    rels = rels.replace('</Relationships>', `${this.docRels.join('')}</Relationships>`)
+    const extraRels = [...this.docRels]
+    if (this.hasTocSectionBreak) {
+      extraRels.push(
+        `<Relationship Id="rIdTpTocH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-toc.xml"/>`,
+        `<Relationship Id="rIdTpTocF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-toc.xml"/>`
+      )
+    }
+    rels = rels.replace('</Relationships>', `${extraRels.join('')}</Relationships>`)
     this.zip.file(relsPath, rels)
 
     // 重新开始编号的实例
@@ -506,7 +616,30 @@ class ExportContext {
         types = types.replace('<Default ', `<Default Extension="${ext}" ContentType="${contentTypes[ext]}"/><Default `)
       }
     }
+    if (this.hasTocSectionBreak) {
+      if (!types.includes('/word/header-toc.xml')) {
+        types = types.replace(
+          '</Types>',
+          '<Override PartName="/word/header-toc.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>'
+        )
+      }
+      if (!types.includes('/word/footer-toc.xml')) {
+        types = types.replace(
+          '</Types>',
+          '<Override PartName="/word/footer-toc.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>'
+        )
+      }
+    }
     this.zip.file('[Content_Types].xml', types)
+
+    // 打开文档时自动更新域（含目录页码）
+    if (this.hasToc) {
+      const settingsPath = 'word/settings.xml'
+      const settings = await this.zip.file(settingsPath)?.async('string')
+      if (settings !== undefined && !/<w:updateFields\b/.test(settings)) {
+        this.zip.file(settingsPath, settings.replace('</w:settings>', '<w:updateFields w:val="true"/></w:settings>'))
+      }
+    }
 
     // 文档属性：标题
     const corePath = 'docProps/core.xml'
@@ -536,15 +669,15 @@ function tabsXml(style: StyleKey, stops: readonly number[]): string {
   return `<w:tabs>${entries.map((e) => `<w:tab w:val="${e.val}" w:pos="${e.pos}"/>`).join('')}</w:tabs>`
 }
 
-function textRun(text: string, marks: TextMarks | undefined): string {
+function textRun(text: string, marks: TextMarks | undefined, sizeHalfPt?: number): string {
   if (text === '') return ''
   // 弯引号、省略号、破折号单独成段并标为东亚字符：西文字体是 Times New Roman，否则会显示成窄小的英文样式
   const parts = splitEastAsianPunct(text)
-  if (parts.length > 1 || parts[0]?.eastAsia === true) return parts.map((p) => plainTextRun(p.text, marks, p.eastAsia)).join('')
-  return plainTextRun(text, marks, false)
+  if (parts.length > 1 || parts[0]?.eastAsia === true) return parts.map((p) => plainTextRun(p.text, marks, p.eastAsia, sizeHalfPt)).join('')
+  return plainTextRun(text, marks, false, sizeHalfPt)
 }
 
-function plainTextRun(text: string, marks: TextMarks | undefined, eastAsianPunct: boolean): string {
+function plainTextRun(text: string, marks: TextMarks | undefined, eastAsianPunct: boolean, sizeHalfPt?: number): string {
   let rPr = ''
   if (eastAsianPunct && marks?.font === undefined) rPr += '<w:rFonts w:hint="eastAsia"/>'
   if (marks !== undefined) {
@@ -556,7 +689,54 @@ function plainTextRun(text: string, marks: TextMarks | undefined, eastAsianPunct
     if (marks.underline === true) rPr += '<w:u w:val="single"/>'
     if (marks.script !== undefined) rPr += `<w:vertAlign w:val="${marks.script === 'sup' ? 'superscript' : 'subscript'}"/>`
   }
+  if (sizeHalfPt !== undefined) {
+    rPr += `<w:sz w:val="${sizeHalfPt}"/><w:szCs w:val="${sizeHalfPt}"/>`
+  }
   return `<w:r>${rPr === '' ? '' : `<w:rPr>${rPr}</w:rPr>`}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>`
+}
+
+function wordTocLeaderAttr(leader: TocLeader): string {
+  switch (leader) {
+    case 'dot':
+      return ' w:leader="dot"'
+    case 'hyphen':
+      return ' w:leader="hyphen"'
+    case 'underscore':
+      return ' w:leader="underscore"'
+    case 'middleDot':
+      return ' w:leader="middleDot"'
+    case 'none':
+      return ''
+  }
+}
+
+function buildTocRunRPr(sizeHalfPt?: number): string {
+  const sz = sizeHalfPt ?? 28
+  return `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体" w:cs="Times New Roman"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr>`
+}
+
+function buildParaRPr(font: FontFamily | undefined, sizeHalfPt: number | undefined, bold: boolean | undefined): string {
+  if (font === undefined && sizeHalfPt === undefined && bold !== true) return ''
+  let inner = ''
+  if (font !== undefined) {
+    inner += `<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="${WORD_FONT_NAMES[font]}" w:cs="Times New Roman"/>`
+  }
+  if (bold === true) inner += '<w:b/><w:bCs/>'
+  if (sizeHalfPt !== undefined) inner += `<w:sz w:val="${sizeHalfPt}"/><w:szCs w:val="${sizeHalfPt}"/>`
+  return `<w:rPr>${inner}</w:rPr>`
+}
+
+/** 在正文节（文档末尾的 sectPr）中写入页码从 1 重新开始 */
+function patchBodyFinalSectPrStart1(docXml: string): string {
+  return docXml.replace(/<w:sectPr\b[^>]*>([\s\S]*?)<\/w:sectPr>(?![\s\S]*<w:sectPr\b)/, (whole, inner: string) => {
+    if (/<w:pgNumType\b/.test(inner)) return whole
+    const tag = '<w:pgNumType w:start="1"/>'
+    const beforeCols = inner.indexOf('<w:cols')
+    const beforeGrid = inner.indexOf('<w:docGrid')
+    const insertAt = beforeCols !== -1 ? beforeCols : beforeGrid !== -1 ? beforeGrid : inner.length
+    const nextInner = `${inner.slice(0, insertAt)}${tag}${inner.slice(insertAt)}`
+    return whole.replace(inner, nextInner)
+  })
 }
 
 /**

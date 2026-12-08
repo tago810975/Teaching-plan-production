@@ -6,7 +6,7 @@ import type { DocParagraph, DocRun, DocTable, InlineRef, OptionImageRef } from '
 import { TableResizeContext } from './table-resize'
 import { lineHeightFor, previewCss, RULE_LINE_COLOR, RULE_LINE_TWIP, STYLE_SPECS } from '@core/document/styles'
 import { StylesContext } from './styles-context'
-import { A4_PAGE, contentWidthTwip, emuToPt, twipToPt } from '@core/document/units'
+import { A4_PAGE, contentWidthTwip, emuToPt, halfPtToPt, twipToPt } from '@core/document/units'
 import { MathView } from './MathView'
 import { FigureImage, previewZoom, type FigureChangeHandler } from './FigureImage'
 
@@ -33,6 +33,8 @@ interface Props {
   pullUpPx?: number
   /** 独立表格跨页拆分时仅渲染 [start, end) 行 */
   tableRowRange?: { start: number; end: number }
+  /** 目录条目实时计算出的页码（未传时退回 tocEntry.pageNumber） */
+  tocPageNumber?: number
 }
 
 /** 选择题选项图片在预览中的缩放 */
@@ -101,22 +103,32 @@ export const DocParagraphView = memo(function DocParagraphView({
   onFigureChange,
   optionImages,
   pullUpPx = 0,
-  tableRowRange
+  tableRowRange,
+  tocPageNumber
 }: Props) {
   const spec = useContext(StylesContext)[p.style]
   const css = previewCss(spec)
+  const effectiveSpec =
+    p.fontSizeHalfPt !== undefined && p.fontSizeHalfPt !== spec.sizeHalfPt
+      ? { ...spec, sizeHalfPt: p.fontSizeHalfPt }
+      : spec
   const standaloneTable = p.runs.length === 1 && p.runs[0]!.kind === 'table' ? p.runs[0]!.table : null
   const isSplitMidOrTail = tableRowRange !== undefined && tableRowRange.start > 0
   const isSplitHeadOrMid = tableRowRange !== undefined && standaloneTable !== null && tableRowRange.end < standaloneTable.rows.length
   // 段前、段后用 padding（不让 CSS 自行合并外边距）：测量时得到完整的段距，
   // 相邻段距如何合并、页顶是否省去段前，由分页（paginate 的 WPS 规则）决定，并在页面上把段落上移相应距离
   const style: CSSProperties = {
-    fontSize: css.fontSize,
-    fontWeight: css.fontWeight,
+    fontSize: p.fontSizeHalfPt !== undefined ? `${halfPtToPt(p.fontSizeHalfPt)}pt` : css.fontSize,
+    fontWeight: p.bold === true ? 700 : css.fontWeight,
     color: css.color,
     textAlign: p.align ?? css.textAlign,
     // 版式设置中的行距（与 previewCss 的换算相同：单倍约为字号的 1.3 倍，对齐网格的样式按网格行距）
-    lineHeight: p.lineAuto !== undefined ? lineHeightFor(spec, p.lineAuto) : css.lineHeight,
+    lineHeight:
+      p.lineAuto !== undefined
+        ? lineHeightFor(effectiveSpec, p.lineAuto)
+        : p.fontSizeHalfPt !== undefined
+          ? lineHeightFor(effectiveSpec)
+          : css.lineHeight,
     paddingTop: isSplitMidOrTail ? '0pt' : p.spaceBeforeTwip !== undefined ? `${twipToPt(p.spaceBeforeTwip)}pt` : css.marginTop,
     paddingBottom: isSplitHeadOrMid ? '0pt' : p.spaceAfterTwip !== undefined ? `${twipToPt(p.spaceAfterTwip)}pt` : css.marginBottom,
     paddingLeft: p.indentLeftTwip !== undefined ? `${twipToPt(p.indentLeftTwip)}pt` : css.paddingLeft,
@@ -177,6 +189,7 @@ export const DocParagraphView = memo(function DocParagraphView({
     // 字体：段落自身的字体，否则样式的字体（与导出、模板一致）
     `font-${p.font ?? spec.fontRole}`,
     p.shaded === true ? 'para--shaded' : '',
+    p.tocEntry !== undefined ? 'para--toc-entry' : '',
     // 题干表格“题干下方”：靠左（与导出一致，缩进与题干对齐）；“居中”时居中
     p.editTarget?.field === 'tables' && p.align !== 'center' ? 'para--table-left' : '',
     selected ? 'is-selected' : '',
@@ -195,7 +208,13 @@ export const DocParagraphView = memo(function DocParagraphView({
       />
     )
   const content =
-    p.tabStopsTwip === undefined ? (
+    p.tocEntry !== undefined ? (
+      <span className="toc-entry">
+        <span className="toc-entry-title">{renderRuns(p.runs, assetUrls, onEditMath, figures, tableRowRange)}</span>
+        <span className={`toc-entry-leader toc-entry-leader--${p.tocEntry.leader}`} aria-hidden="true" />
+        <span className="toc-entry-page">{tocPageNumber ?? p.tocEntry.pageNumber ?? ''}</span>
+      </span>
+    ) : p.tabStopsTwip === undefined ? (
       renderRuns(p.runs, assetUrls, onEditMath, figures, tableRowRange)
     ) : (
       <TabbedRuns
