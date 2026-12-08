@@ -37,6 +37,7 @@ export default defineConfig({
           items: [
             { text: '导入题目与知识点', link: '/guide/import' },
             { text: '编辑与排版', link: '/guide/editing' },
+            { text: '目录、合订成册与提取', link: '/guide/compile' },
             { text: '插图与图像处理', link: '/guide/images' },
             { text: '格式预设与自制模板', link: '/guide/templates' }
           ]

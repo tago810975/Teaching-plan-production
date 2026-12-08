@@ -46,6 +46,7 @@ const ORDER = [
   'import-moan',
   'editing-question',
   'editing-formula-table',
+  'compile-book',
   'images-layout',
   'images-enhance',
   'templates-custom',

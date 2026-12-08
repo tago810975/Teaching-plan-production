@@ -17,6 +17,7 @@ import importImage from './walkthroughs/import-image.json'
 import importMoan from './walkthroughs/import-moan.json'
 import editingQuestion from './walkthroughs/editing-question.json'
 import editingFormulaTable from './walkthroughs/editing-formula-table.json'
+import compileBook from './walkthroughs/compile-book.json'
 import imagesLayout from './walkthroughs/images-layout.json'
 import imagesEnhance from './walkthroughs/images-enhance.json'
 import templatesCustom from './walkthroughs/templates-custom.json'
@@ -55,6 +56,7 @@ export const WALKTHROUGHS = {
   'import-moan': importMoan as Walkthrough,
   'editing-question': editingQuestion as Walkthrough,
   'editing-formula-table': editingFormulaTable as Walkthrough,
+  'compile-book': compileBook as Walkthrough,
   'images-layout': imagesLayout as Walkthrough,
   'images-enhance': imagesEnhance as Walkthrough,
   'templates-custom': templatesCustom as Walkthrough,
