@@ -81,6 +81,7 @@ module.exports = {
     await t.wait(800)
 
     // 批量处理
+    await t.openOutlineSettings()
     await win.locator('.outline-item--header', { hasText: '批量处理插图' }).click()
     const dlg = win.locator('dialog.figure-batch')
     await dlg.waitFor()

@@ -10,6 +10,7 @@ module.exports = {
     const field = (label) => inspector.locator('.field', { has: win.locator('.field-label', { hasText: new RegExp(`^${label}`) }) }).first()
 
     // 版式设置
+    await t.openOutlineSettings()
     await win.locator('.outline-item--header', { hasText: '版式设置' }).click()
     await t.wait(1000)
     await t.shot({

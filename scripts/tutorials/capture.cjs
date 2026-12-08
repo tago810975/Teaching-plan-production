@@ -12,11 +12,33 @@
  * 软件界面改版后重跑即可；每个教程用独立的临时 HOME，不影响本机的教学案库与设置。
  */
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
 const { launch } = require('./lib.cjs')
 
 const repo = path.resolve(__dirname, '../..')
+const tmpBase = process.env.TUTORIAL_TMP_DIR || os.tmpdir()
+
+function convertToWebp(srcDir, dstDir) {
+  const ffmpegBin = process.env.FFMPEG_BIN
+  if (!ffmpegBin) {
+    execFileSync('python3', [path.join(__dirname, 'to-webp.py'), srcDir, dstDir], { stdio: 'inherit' })
+    return
+  }
+  fs.mkdirSync(dstDir, { recursive: true })
+  for (const name of fs.readdirSync(dstDir)) {
+    if (name.endsWith('.webp')) fs.unlinkSync(path.join(dstDir, name))
+  }
+  let total = 0
+  for (const name of fs.readdirSync(srcDir).sort()) {
+    if (!name.endsWith('.png')) continue
+    const out = path.join(dstDir, name.replace(/\.png$/, '.webp'))
+    execFileSync(ffmpegBin, ['-y', '-i', path.join(srcDir, name), '-vf', 'scale=1800:-1:flags=lanczos', '-c:v', 'libwebp', '-quality', '82', out], { stdio: 'ignore' })
+    total += fs.statSync(out).size
+  }
+  console.log(`  WebP 共 ${Math.floor(total / 1024)} KB`)
+}
 const ORDER = [
   'getting-started',
   'import-word',
@@ -38,13 +60,13 @@ const appVersion = `${pkg.version}（${new Date().toISOString().slice(0, 10)} �
   let failed = 0
   for (const id of ids) {
     const tut = require(`./tutorials/${id}.cjs`)
-    const shotDir = path.join('/tmp/tp-tutorial-shots', id)
+    const shotDir = path.join(tmpBase, 'tp-tutorial-shots', id)
     console.log(`▶ ${id}：${tut.title}`)
     let t
     try {
-      t = await launch(repo, path.join('/tmp/tp-tutorial-home', id), shotDir, tut.prepare)
+      t = await launch(repo, path.join(tmpBase, 'tp-tutorial-home', id), shotDir, tut.prepare)
       await tut.run(t)
-      execFileSync('python3', [path.join(__dirname, 'to-webp.py'), shotDir, path.join(repo, 'website/public/tutorials', id)], { stdio: 'inherit' })
+      convertToWebp(shotDir, path.join(repo, 'website/public/tutorials', id))
       const data = { title: tut.title, description: tut.description, aspect: t.aspect, appVersion, steps: t.steps }
       const out = path.join(repo, 'website/.vitepress/data/walkthroughs', `${id}.json`)
       fs.mkdirSync(path.dirname(out), { recursive: true })
@@ -54,7 +76,9 @@ const appVersion = `${pkg.version}（${new Date().toISOString().slice(0, 10)} �
       console.error(`✗ ${id} 失败：`, e)
       if (t) await t.win.screenshot({ path: path.join(shotDir, 'error.png') }).catch(() => {})
     } finally {
-      if (t) t.app.process().kill('SIGKILL')
+      if (t) {
+        try { t.app.process().kill('SIGKILL') } catch {}
+      }
     }
   }
   process.exit(failed > 0 ? 1 : 0)

@@ -121,6 +121,7 @@ module.exports = {
     })
 
     // 6. 公式字母正体 / 斜体
+    await t.openOutlineSettings()
     await win.locator('.outline-item--header', { hasText: '版式设置' }).click()
     await t.wait(1000)
     const upright = inspector.locator('fieldset', { hasText: '公式字母' }).first()

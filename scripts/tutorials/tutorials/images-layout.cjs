@@ -25,11 +25,14 @@ module.exports = {
     await place.selectOption({ label: '题干右侧（文字环绕）' })
     await t.wait(1800)
     // 预览中这道题的插图：此时在页面右侧、可见区域内的那张
-    const imgs = win.locator('.preview-pages img')
-    let rightFig = null
-    for (let i = 0; i < (await imgs.count()) && rightFig === null; i++) {
-      const b = await imgs.nth(i).boundingBox()
-      if (b && b.y > 120 && b.y < 800 && b.x > 700 && b.x < 1050) rightFig = imgs.nth(i)
+    const imgs = win.locator('.preview-pages .is-selected img')
+    let rightFig = (await imgs.count()) > 0 ? imgs.first() : null
+    if (rightFig === null) {
+      const allImgs = win.locator('.preview-pages img')
+      for (let i = 0; i < (await allImgs.count()) && rightFig === null; i++) {
+        const b = await allImgs.nth(i).boundingBox()
+        if (b && b.y > 100 && b.y < 850 && b.x > 550 && b.x < 1150) rightFig = allImgs.nth(i)
+      }
     }
     if (rightFig === null) throw new Error('没有找到右侧的插图')
     const figBox = await t.box(rightFig)

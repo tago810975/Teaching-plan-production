@@ -44,7 +44,7 @@ module.exports = {
     await t.shot({
       reuse: true,
       title: '教学案库、导入与导出',
-      text: '可以更改教学案库的位置（默认“文档\\教学案”）、导入时默认的格式预设、公式字母默认用正体还是斜体，以及导出 Word 时是否默认同时导出“知识点重点难点汇总”。',
+      text: '可以更改教学案库的位置、导入时默认格式预设、公式字母默认正斜体、默认预览缩放比例、快捷键自定义，以及是否默认导出“知识点重点难点汇总”。',
       highlight: group('导入'),
       zoom: 1.3,
       cursor: false
@@ -53,7 +53,7 @@ module.exports = {
     await t.shot({
       reuse: true,
       title: 'AI 自动识别（MCP 连接）',
-      text: '连接 WorkBuddy 或 Antigravity（反重力）后，从图片导入、AI 重绘插图时不用复制粘贴，结果自动回到软件。每个客户端只需连接一次。',
+      text: '连接 WorkBuddy、Antigravity（反重力）、Claude 桌面版或 DeepSeek Harness 后，从图片导入、AI 重绘或补写解析时无需复制粘贴，结果自动回到软件。',
       highlight: mcp,
       zoom: 1.6
     })

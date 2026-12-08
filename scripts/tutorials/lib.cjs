@@ -12,6 +12,7 @@ const H = 900
 const WIN_HOME = 'C:\\Users\\老师'
 
 async function launch(repo, home, shotDir, prepare) {
+  const isWin = process.platform === 'win32'
   fs.rmSync(home, { recursive: true, force: true })
   fs.mkdirSync(home, { recursive: true })
   // 本地文件夹按 Windows 的习惯分开：桌面、文档（教学案库在其中）、下载
@@ -21,17 +22,32 @@ async function launch(repo, home, shotDir, prepare) {
     path.join(home, '.config', 'user-dirs.dirs'),
     'XDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOCUMENTS_DIR="$HOME/Documents"\nXDG_DOWNLOAD_DIR="$HOME/Downloads"\n'
   )
+  const userDataDir = path.join(home, 'userData')
+  const libDir = path.join(home, 'Documents', '教学案')
+  if (isWin) {
+    fs.mkdirSync(userDataDir, { recursive: true })
+    fs.mkdirSync(libDir, { recursive: true })
+    fs.writeFileSync(path.join(userDataDir, 'settings.json'), JSON.stringify({ libraryDir: libDir, theme: 'slate' }, null, 2))
+  }
   if (prepare) await prepare({ home, repo, sample: (...p) => path.join(repo, 'reference/samples', ...p), fixture: (...p) => path.join(repo, 'test/fixtures', ...p) })
   fs.rmSync(shotDir, { recursive: true, force: true })
   fs.mkdirSync(shotDir, { recursive: true })
+  const exePath = isWin ? path.join(repo, 'node_modules/electron/dist/electron.exe') : path.join(repo, 'node_modules/electron/dist/electron')
+  const launchArgs = isWin
+    ? ['--force-device-scale-factor=1.5', `--user-data-dir=${userDataDir}`, repo]
+    : ['--no-sandbox', '--force-device-scale-factor=1.5', repo]
   const app = await _electron.launch({
-    executablePath: path.join(repo, 'node_modules/electron/dist/electron'),
-    args: ['--no-sandbox', '--force-device-scale-factor=1.5', repo],
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') }
+    executablePath: exePath,
+    args: launchArgs,
+    env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, '.config'), XDG_CONFIG_HOME: path.join(home, '.config') }
   })
   const win = await app.firstWindow()
+  if (isWin) await app.evaluate(({ app: a }, d) => a.setPath('appData', d), path.join(home, '.config'))
   await app.evaluate(({ BrowserWindow }, [w, h]) => {
     const b = BrowserWindow.getAllWindows()[0]
+    if (!b) return
+    b.setMenuBarVisibility(false)
+    if (b.isMaximized()) b.unmaximize()
     b.setContentSize(w, h)
     b.setPosition(0, 0)
   }, [W, H])
@@ -103,6 +119,14 @@ async function launch(repo, home, shotDir, prepare) {
       await loc.first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
       await win.waitForTimeout(400)
     },
+    /** 展开左侧大纲顶部的“页眉与水印 / 版式设置 / 批量工具”面板（默认可能收纳） */
+    async openOutlineSettings() {
+      const btn = win.locator('button.outline-title-btn.is-collapsed').first()
+      if (await btn.isVisible().catch(() => false)) {
+        await btn.click()
+        await win.waitForTimeout(300)
+      }
+    },
     /** 新建一份空白教学案并打开（不截图） */
     async newProject(name) {
       await win.locator('button.home-new').click()
@@ -124,9 +148,15 @@ async function launch(repo, home, shotDir, prepare) {
     /** 模拟 MCP 客户端（WorkBuddy / Antigravity）调用软件的本机服务，与 resources/mcp/teaching-plan-mcp.cjs 的做法相同 */
     async bridge(route, body) {
       const http = require('http')
-      const cfg = path.join(home, '.config')
-      const dir = fs.readdirSync(cfg).find((d) => fs.existsSync(path.join(cfg, d, 'workbuddy-bridge.json')))
-      const info = JSON.parse(fs.readFileSync(path.join(cfg, dir, 'workbuddy-bridge.json'), 'utf8'))
+      const winBridge = path.join(home, 'userData', 'workbuddy-bridge.json')
+      let bridgeFile = fs.existsSync(winBridge) ? winBridge : null
+      if (!bridgeFile) {
+        const cfg = path.join(home, '.config')
+        const dir = fs.readdirSync(cfg).find((d) => fs.existsSync(path.join(cfg, d, 'workbuddy-bridge.json')))
+        if (dir) bridgeFile = path.join(cfg, dir, 'workbuddy-bridge.json')
+      }
+      if (!bridgeFile) throw new Error('workbuddy-bridge.json not found')
+      const info = JSON.parse(fs.readFileSync(bridgeFile, 'utf8'))
       const data = Buffer.from(JSON.stringify(body || {}), 'utf8')
       return new Promise((resolve, reject) => {
         const req = http.request(

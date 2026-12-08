@@ -7,7 +7,7 @@ module.exports = {
     const newBtn = win.locator('button.home-new')
     await t.shot({
       title: '从首页开始',
-      text: '左侧是“新建教学案”“从 Word 文档新建”“从墨案导入”“打开”，下面是最近文件、教学案库和本机文件夹。点“新建教学案”。',
+      text: '左侧是“新建教学案”“从 Word 文档新建”“从墨案导入”“打开”，下面是最近文件、教学案库、常用目录、文档分组和本机文件夹。点“新建教学案”。',
       highlight: newBtn,
       zoom: 1.7
     })
@@ -94,11 +94,11 @@ module.exports = {
     })
     await win.getByRole('radio', { name: '教师版（教案）' }).click()
     await t.wait(1500)
-    await win.getByRole('button', { name: '导出 Word…' }).click()
+    await win.getByRole('button', { name: '导出…' }).click()
     await t.wait(800)
     await t.shot({
-      title: '导出 Word',
-      text: '点顶栏“导出 Word…”（Ctrl+E），勾选“教案”和“学案”，一次生成两份文档。还可以另外导出“知识点重点难点汇总”。',
+      title: '导出 Word / PDF',
+      text: '点顶栏“导出…”（Ctrl+E），勾选“教案”和“学案”，可同时或分别导出 Word（.docx）与矢量 PDF（.pdf），也可另外导出“知识点重点难点汇总”。',
       highlight: win.locator('dialog[open] .field').first(),
       zoom: 1.5
     })

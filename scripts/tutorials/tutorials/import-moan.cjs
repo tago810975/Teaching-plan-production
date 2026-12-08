@@ -11,8 +11,9 @@ module.exports = {
   prepare({ home, repo }) {
     // 墨案网站在截图环境中无法访问：用仓库中的真实墨案教案样本，经软件自己的转换代码生成迁移结果
     const out = path.join(home, 'Documents', '教学案', '墨案导入', MOAN_FILE)
-    execFileSync('npx', ['vitest', 'run', '--config', 'scripts/tutorials/moan-sample.vitest.mts'], {
+    execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['vitest', 'run', '--config', 'scripts/tutorials/moan-sample.vitest.mts'], {
       cwd: repo,
+      shell: process.platform === 'win32',
       env: { ...process.env, MOAN_SAMPLE_OUT: out },
       stdio: 'ignore'
     })

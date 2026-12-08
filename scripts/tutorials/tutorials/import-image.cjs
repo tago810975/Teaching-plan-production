@@ -39,7 +39,7 @@ module.exports = {
     await t.wait(1500)
     await t.shot({
       title: '插图自动框选并编号',
-      text: '软件在本机自动框出图中的插图，按阅读顺序编号 1、2、3……，与识别结果中的 [图1]、[图2] 对应。框可以拖动、拖四角调整、删除；漏掉的在图上拖一个框，会自动收紧到图的边缘。',
+      text: '软件在本机自动框出图中的插图（支持单栏与左右双栏版式，可拖动调整截图顺序或删除），按顺序编号 1、2、3…… 与 [图1]、[图2] 对应。框可以拖动、改四角、删除；漏掉的在图上拖框会自动收紧。',
       highlight: win.locator('dialog[open] .image-import-left'),
       zoom: 1.35,
       cursor: false
@@ -68,7 +68,7 @@ module.exports = {
     await t.wait(1200)
     await t.shot({
       title: '方式二：交给 AI 识别（不用复制粘贴）',
-      text: '连接 WorkBuddy 或 Antigravity（反重力）后，点“交给 AI 识别”，图片直接交给它们，识别结果自动回到这里。第一次使用时在这里（或首页“设置…”）点连接，只需一次。',
+      text: '连接 WorkBuddy、Antigravity（反重力）、Claude 桌面版或 DeepSeek Harness 后，点“交给 AI 识别”，识别结果自动回到这里。第一次使用时在这里或首页“设置…”中点连接，只需一次。',
       highlight: win.locator('dialog[open] .image-import-right .image-import-wb').first(),
       zoom: 1.6
     })

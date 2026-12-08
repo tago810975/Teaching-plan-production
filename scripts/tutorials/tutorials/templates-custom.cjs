@@ -40,7 +40,7 @@ module.exports = {
     await win.locator('.home-side button', { hasText: '教学案库' }).first().click()
     await t.wait(1000)
     await win.getByText(SAMPLE.replace('.tplan', ''), { exact: false }).last().dblclick()
-    await win.getByRole('button', { name: '导出 Word…' }).waitFor()
+    await win.getByRole('button', { name: '导出…' }).waitFor()
     await t.wait(2500)
     await t.shot({
       title: '“题型整理”的样子',
