@@ -142,7 +142,6 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
             </button>
           </div>
           {libraryError !== null && <p className="field-error">{libraryError}</p>}
-          <p className="field-hint">新建的教学案保存在这里，首页会列出其中的全部教学案。</p>
         </fieldset>
 
         <fieldset className="group">
@@ -185,7 +184,6 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
               ))}
             </select>
           </label>
-          <p className="field-hint">从 Word 文档新建、新建教学案时默认选中它，每次仍可以改。</p>
         </fieldset>
 
         <fieldset className="group">

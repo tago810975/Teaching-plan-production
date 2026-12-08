@@ -4,6 +4,7 @@
  * 支持按名称 / 最后修改时间排序及时间分布展示，右键或拖拽归组、导出 Word / PDF、重命名、删除等。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Pin } from 'lucide-react'
 import type { FolderListing, GroupFileItem, HomeOrganization, LibraryListing, LocalPlace, OpenedProject, ProjectListItem } from '@shared/ipc'
 import {
   addFilesToGroup,
@@ -588,7 +589,7 @@ export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew
 
         {view.kind === 'groups-overview' && (
           <div className="home-group-bar">
-            <span>共 {org.docGroups.length} 个分组 · 单击进入分组，长按分组卡片可拖拽调整顺序</span>
+            <span>共 {org.docGroups.length} 个分组</span>
           </div>
         )}
 
@@ -597,7 +598,7 @@ export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew
             <button type="button" className="link home-group-back" onClick={() => go({ kind: 'groups-overview' })}>
               ← 全部文档分组
             </button>
-            <span>共 {activeGroup.files.length} 个文档 · 虚拟分组（不移动磁盘原文件，可拖拽文档到分组或右键加入）</span>
+            <span>共 {activeGroup.files.length} 个文档</span>
           </div>
         )}
 
@@ -801,7 +802,17 @@ function Breadcrumb({
           onClick={onTogglePin}
           title={pinned ? '点击取消固定到左侧常用目录' : '将此文件夹固定到左侧常用目录，以后一键直达'}
         >
-          {pinned ? '📌 已固定常用目录' : '📌 固定到常用目录'}
+          {pinned ? (
+            <>
+              <Pin size={13} strokeWidth={1.75} />
+              已固定
+            </>
+          ) : (
+            <>
+              <Pin size={13} strokeWidth={1.75} />
+              固定目录
+            </>
+          )}
         </button>
       )}
       <button type="button" className="link breadcrumb-reveal" onClick={() => window.api.revealInFolder(dir)}>

@@ -254,7 +254,7 @@ resources/     Word 模板（templates/<模板 ID>/）
 scripts/       从示例文档生成 Word 模板的脚本
 test/          单元测试（test/renderer 为界面层）
 reference/     用户提供的示例文档及其分析（测试依赖）
-docs/          开发交接、模板制作指南、技术选型
+docs/          开发交接、模板制作指南、图片导入、界面与主题
 ```
 
 ## 核心约定

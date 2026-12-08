@@ -2,7 +2,23 @@
  * 首页左侧栏：新建 / 打开，最近、教学案库（可展开子目录）、常用目录（📌 挂载任意目录）、
  * 文档分组（🗂 虚拟分组，支持拖拽和右键归组），以及可折叠的“本地”磁盘与常用位置。
  */
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Download,
+  FileText,
+  Folder,
+  FolderKanban,
+  HardDrive,
+  Monitor,
+  MoreHorizontal,
+  Pin,
+  Plus,
+  Tag
+} from 'lucide-react'
 import type { LocalPlace } from '@shared/ipc'
 import {
   EMPTY_HOME_ORGANIZATION,
@@ -256,7 +272,7 @@ export function HomeSidebar({
             onClick={() => onView({ kind: 'recent' })}
           >
             <span className="nav-icon" aria-hidden="true">
-              🕘
+              <Clock size={15} strokeWidth={1.75} />
             </span>
             最近
           </button>
@@ -265,7 +281,7 @@ export function HomeSidebar({
           <FolderNode
             name="教学案库"
             path={libraryDir}
-            icon="📚"
+            icon={<BookOpen size={15} strokeWidth={1.75} />}
             depth={0}
             current={activeZone === 'library' ? current : null}
             onOpen={(path, name) =>
@@ -301,7 +317,7 @@ export function HomeSidebar({
         )}
       </ul>
 
-      {/* 📌 常用目录（挂载） */}
+      {/* 常用目录（挂载） */}
       <section
         className={`home-section${dropPinnedSection ? ' is-drop-target' : ''}`}
         aria-label="常用目录"
@@ -317,9 +333,10 @@ export function HomeSidebar({
             onClick={() => setPinnedCollapsed((c) => !c)}
           >
             <span className="home-section-caret" aria-hidden="true">
-              {pinnedCollapsed ? '▸' : '▾'}
+              {pinnedCollapsed ? <ChevronRight size={12} strokeWidth={2} /> : <ChevronDown size={12} strokeWidth={2} />}
             </span>
-            📌 常用目录
+            <Pin size={13} strokeWidth={1.75} />
+            <span>常用目录</span>
           </button>
           <button
             type="button"
@@ -331,13 +348,13 @@ export function HomeSidebar({
               onPinFolder?.()
             }}
           >
-            ＋
+            <Plus size={14} strokeWidth={1.75} />
           </button>
         </div>
 
         {!pinnedCollapsed &&
           (organization.pinnedFolders.length === 0 ? (
-            <p className="home-side-empty">点右上“＋”固定常用目录，或从列表拖入/右键文件夹</p>
+            <p className="home-side-empty">暂无常用目录</p>
           ) : (
             <ul className="folder-tree" role="tree" aria-label="常用目录列表">
               {organization.pinnedFolders.map((pf, idx) => {
@@ -348,7 +365,7 @@ export function HomeSidebar({
                     <li key={pf.id} className="folder-row home-side-edit-row">
                       <span className="folder-toggle" aria-hidden="true" />
                       <span className="nav-icon" aria-hidden="true">
-                        📁
+                        <Folder size={15} strokeWidth={1.75} />
                       </span>
                       <InlineNameInput
                         initial={editing.initial}
@@ -367,7 +384,7 @@ export function HomeSidebar({
                     key={pf.id}
                     name={label}
                     path={pf.path}
-                    icon="📁"
+                    icon={<Folder size={15} strokeWidth={1.75} />}
                     depth={0}
                     current={activeZone === 'pinned' && matchedPinned?.id === pf.id ? current : null}
                     onOpen={(path, nodeName) =>
@@ -398,7 +415,7 @@ export function HomeSidebar({
           ))}
       </section>
 
-      {/* 🗂 自定义虚拟分组 */}
+      {/* 自定义虚拟分组 */}
       <section className="home-section" aria-label="文档分组">
         <div className="home-section-head">
           <button
@@ -409,16 +426,17 @@ export function HomeSidebar({
             onClick={() => setGroupsCollapsed((c) => !c)}
           >
             <span className="home-section-caret" aria-hidden="true">
-              {groupsCollapsed ? '▸' : '▾'}
+              {groupsCollapsed ? <ChevronRight size={12} strokeWidth={2} /> : <ChevronDown size={12} strokeWidth={2} />}
             </span>
           </button>
           <button
             type="button"
             className={`home-section-link${view.kind === 'groups-overview' ? ' is-active' : ''}`}
-            title="点击切换到文档分组总览棋盘视图"
+            title="文档分组总览"
             onClick={() => onView({ kind: 'groups-overview' })}
           >
-            🗂 文档分组
+            <FolderKanban size={13} strokeWidth={1.75} />
+            <span>文档分组</span>
           </button>
           <button
             type="button"
@@ -430,14 +448,14 @@ export function HomeSidebar({
               setCreatingGroup(true)
             }}
           >
-            ＋
+            <Plus size={14} strokeWidth={1.75} />
           </button>
         </div>
 
         {!groupsCollapsed && (
           <>
             {organization.docGroups.length === 0 && !creatingGroup ? (
-              <p className="home-side-empty">点右上“＋”新建分组，拖拽或右键文档可归入分组</p>
+              <p className="home-side-empty">暂无分组</p>
             ) : (
               <ul className="folder-tree" role="list" aria-label="文档分组列表">
                 {organization.docGroups.map((g, idx) => {
@@ -448,7 +466,7 @@ export function HomeSidebar({
                     return (
                       <li key={g.id} className="folder-row home-group-row home-side-edit-row">
                         <span className="nav-icon" aria-hidden="true">
-                          🏷
+                          <Tag size={14} strokeWidth={1.75} />
                         </span>
                         <InlineNameInput
                           initial={editing.initial}
@@ -498,7 +516,7 @@ export function HomeSidebar({
                           onClick={() => onView({ kind: 'group', groupId: g.id })}
                         >
                           <span className="nav-icon" aria-hidden="true">
-                            🏷
+                            <Tag size={14} strokeWidth={1.75} />
                           </span>
                           <span className="home-group-label">{g.name}</span>
                           <span className="home-group-count">{g.files.length}</span>
@@ -514,7 +532,7 @@ export function HomeSidebar({
                             openGroupMenu({ x: r.left, y: r.bottom + 2 }, g, idx)
                           }}
                         >
-                          ⋯
+                          <MoreHorizontal size={14} strokeWidth={1.75} />
                         </button>
                       </div>
                     </li>
@@ -523,7 +541,7 @@ export function HomeSidebar({
                 {creatingGroup && (
                   <li className="folder-row home-group-row home-side-edit-row">
                     <span className="nav-icon" aria-hidden="true">
-                      🏷
+                      <Tag size={14} strokeWidth={1.75} />
                     </span>
                     <InlineNameInput
                       initial=""
@@ -553,9 +571,9 @@ export function HomeSidebar({
             onClick={() => setLocalCollapsed((c) => !c)}
           >
             <span className="home-section-caret" aria-hidden="true">
-              {localCollapsed ? '▸' : '▾'}
+              {localCollapsed ? <ChevronRight size={12} strokeWidth={2} /> : <ChevronDown size={12} strokeWidth={2} />}
             </span>
-            本地
+            <span>本地</span>
           </button>
         </div>
         {!localCollapsed && (
@@ -590,7 +608,12 @@ export function HomeSidebar({
   )
 }
 
-const ICONS: Record<LocalPlace['kind'], string> = { desktop: '🖥', documents: '📄', downloads: '⬇', drive: '💽' }
+const ICONS: Record<LocalPlace['kind'], ReactNode> = {
+  desktop: <Monitor size={15} strokeWidth={1.75} />,
+  documents: <FileText size={15} strokeWidth={1.75} />,
+  downloads: <Download size={15} strokeWidth={1.75} />,
+  drive: <HardDrive size={15} strokeWidth={1.75} />
+}
 
 function InlineNameInput(props: {
   initial: string
@@ -630,7 +653,7 @@ function InlineNameInput(props: {
 function FolderNode(props: {
   name: string
   path: string
-  icon?: string
+  icon?: ReactNode
   depth: number
   current: string | null
   onOpen: (path: string, name: string) => void
@@ -664,11 +687,11 @@ function FolderNode(props: {
           onClick={() => setOpen((o) => !o)}
           disabled={children !== null && children.length === 0}
         >
-          {children !== null && children.length === 0 ? '' : open ? '▾' : '▸'}
+          {children !== null && children.length === 0 ? null : open ? <ChevronDown size={12} strokeWidth={2} /> : <ChevronRight size={12} strokeWidth={2} />}
         </button>
         <button type="button" className="folder-name" title={path} onClick={() => onOpen(path, name)}>
           <span className="nav-icon" aria-hidden="true">
-            {icon ?? '📁'}
+            {icon ?? <Folder size={15} strokeWidth={1.75} />}
           </span>
           {name}
         </button>
@@ -683,7 +706,7 @@ function FolderNode(props: {
               onMore(e)
             }}
           >
-            ⋯
+            <MoreHorizontal size={14} strokeWidth={1.75} />
           </button>
         )}
       </div>

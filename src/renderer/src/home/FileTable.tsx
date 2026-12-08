@@ -5,6 +5,7 @@
  * - F2 重命名，Delete 删除（在虚拟分组视图中按 Delete 仅移出分组，不删原文件）。
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { Folder } from 'lucide-react'
 import type { ExtractMode } from '@core/model/extract-sections'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { prunePathSelection, selectPathRange, togglePathSelection } from './file-selection'
@@ -444,7 +445,9 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
                   >
                     <td>
                       <div className="home-row-main">
-                        <span className={`file-icon file-icon--${item.kind}`} aria-hidden="true" />
+                        <span className={`file-icon file-icon--${item.kind}`} aria-hidden="true">
+                          {item.kind === 'folder' ? <Folder size={15} strokeWidth={1.75} /> : null}
+                        </span>
                         {renaming === item.path ? (
                           <RenameInput
                             item={item}

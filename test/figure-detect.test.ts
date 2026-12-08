@@ -14,7 +14,7 @@ const iou = (a: Box, b: Box): number => {
   return inter / (a.w * a.h + b.w * b.h - inter)
 }
 
-describe('插图自动检测（用户提供的常用题目图片；预期结果来自 tools/figure-detect-prototype.py）', () => {
+describe('插图自动检测（用户提供的常用题目图片）', () => {
   for (const [name, exp] of Object.entries(expected)) {
     it(`${name}：${exp.boxes.length} 张插图，位置与原型一致`, () => {
       const r = detectFigures(readPng(`${DIR}/${name}.png`))

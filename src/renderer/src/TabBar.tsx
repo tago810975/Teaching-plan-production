@@ -4,6 +4,7 @@
  * 键盘：Ctrl+Tab / Ctrl+Shift+Tab 切换，Ctrl+W 关闭当前标签页。
  */
 import { useRef, useState } from 'react'
+import { Home } from 'lucide-react'
 import type { Tab } from './state/workspace'
 
 export interface BackgroundTaskPill {
@@ -42,7 +43,7 @@ export function TabBar({ tabs, active, onActivate, onClose, onMove, onNew, backg
         title="首页"
       >
         <span className="tab-icon" aria-hidden="true">
-          ⌂
+          <Home size={14} strokeWidth={1.75} />
         </span>
         首页
       </button>

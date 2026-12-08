@@ -3,6 +3,7 @@
  * 支持搜索、点击打开分组、长按卡片拖拽调整位置、就地新建、重命名、调序、删除，以及拖入文件。
  */
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { Folder, MoreHorizontal, Plus } from 'lucide-react'
 import type { DocGroup } from '@shared/home-groups'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { hasDraggedFiles, readDraggedFilePaths } from './HomeSidebar'
@@ -316,11 +317,10 @@ export function GroupsGridView({
                   setMenu({ x: r.left, y: r.bottom + 2, group: g, index: origIndex })
                 }}
               >
-                ⋯
+                <MoreHorizontal size={14} strokeWidth={1.75} />
               </button>
               <div className="group-card-icon" aria-hidden="true">
-                <FolderIcon />
-                <span className="group-card-badge">{g.files.length}</span>
+                <Folder size={28} strokeWidth={1.6} />
               </div>
               {isRenaming ? (
                 <GridNameInput
@@ -344,7 +344,7 @@ export function GroupsGridView({
           (creating ? (
             <div className="group-card is-new is-editing" role="listitem">
               <div className="group-card-icon" aria-hidden="true">
-                <FolderIcon dashed />
+                <Folder size={28} strokeWidth={1.5} />
               </div>
               <GridNameInput
                 initial=""
@@ -356,15 +356,15 @@ export function GroupsGridView({
                   if (val !== '') onCreateGroup(val)
                 }}
               />
-              <div className="group-card-meta">回车创建 · Esc 取消</div>
             </div>
           ) : (
             <button type="button" className="group-card is-new" onClick={() => setCreating(true)}>
               <div className="group-card-icon" aria-hidden="true">
-                <span className="group-card-plus">＋</span>
+                <span className="group-card-plus">
+                  <Plus size={20} strokeWidth={1.75} />
+                </span>
               </div>
               <div className="group-card-name">新建分组</div>
-              <div className="group-card-meta">点击创建一个虚拟分组</div>
             </button>
           ))}
       </div>
@@ -381,8 +381,7 @@ export function GroupsGridView({
           }}
         >
           <div className="group-card-icon">
-            <FolderIcon />
-            <span className="group-card-badge">{draggedGroup.files.length}</span>
+            <Folder size={28} strokeWidth={1.6} />
           </div>
           <div className="group-card-name">{draggedGroup.name}</div>
           <div className="group-card-meta">{draggedGroup.files.length === 0 ? '空分组' : `${draggedGroup.files.length} 个文档`}</div>
@@ -399,26 +398,6 @@ export function GroupsGridView({
         />
       )}
     </>
-  )
-}
-
-function FolderIcon({ dashed = false }: { dashed?: boolean }) {
-  return (
-    <svg className="group-folder-svg" viewBox="0 0 64 52" fill="none" aria-hidden="true">
-      <path
-        d="M5 10C5 7.23858 7.23858 5 10 5H24.2C25.9 5 27.5 5.85 28.4 7.26L30.8 11H54C56.7614 11 59 13.2386 59 16V42C59 44.7614 56.7614 47 54 47H10C7.23858 47 5 44.7614 5 42V10Z"
-        fill="var(--star)"
-        fillOpacity={dashed ? 0.16 : 0.24}
-        stroke="var(--star)"
-        strokeWidth="2.4"
-        strokeDasharray={dashed ? '4 3' : undefined}
-      />
-      <path
-        d="M5 18H59V42C59 44.7614 56.7614 47 54 47H10C7.23858 47 5 44.7614 5 42V18Z"
-        fill="var(--star)"
-        fillOpacity={dashed ? 0.1 : 0.18}
-      />
-    </svg>
   )
 }
 
