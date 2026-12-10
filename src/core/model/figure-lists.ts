@@ -8,6 +8,7 @@
 import type { FigureListName, FigureRef, OptionImageRef } from '../document/ir'
 import { plainText } from './factory'
 import { fitWidth } from './option-images'
+import { subQuestionNumber } from './sub-questions'
 import type { Block, ChoiceOption, FigurePlacement, ImageInline, Inline, QuestionBlock, QuestionFigure, RichParagraph, RichText } from './types'
 
 export function figuresOf(b: Block, list?: FigureListName, subQuestionId?: string): QuestionFigure[] {
@@ -504,7 +505,7 @@ export function listFigureTargets(blocks: readonly Block[], questionNumbers?: Re
         blockId: b.id,
         subQuestionId: sq.id,
         kind: 'question',
-        label: `${head} / (${idx + 1})${subText !== '' ? ` · ${subText}` : ''}`,
+        label: `${head} / (${subQuestionNumber(b.question, idx)})${subText !== '' ? ` · ${subText}` : ''}`,
         parentTitle: fullLabel,
         lists: SUB_QUESTION_LISTS,
         options: targetOptionsOf(sq)

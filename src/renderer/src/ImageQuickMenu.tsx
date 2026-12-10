@@ -12,6 +12,7 @@ import type { FigureListName, OptionImageRef } from '@core/document/ir'
 import { figuresOf, withFigures } from '@core/model/figure-lists'
 import { optionFigureRef } from '@core/model/figure-refs'
 import { optionImages, removeOptionImage, resizeOptionImage, scaleOptionImages, unifyOptionImages } from '@core/model/option-images'
+import { subQuestionStartNumber } from '@core/model/sub-questions'
 import type { Block, Question, QuestionFigure } from '@core/model/types'
 import { QuickPopover, Row } from './BlockQuickMenu'
 import { EMU_PER_CM, excerpt, KNOWLEDGE_PLACEMENTS, needsParagraph, placementPatch, QUESTION_PLACEMENTS, swap, toCm, widthPatch } from './panels/figure-options'
@@ -50,6 +51,7 @@ export function FigureQuickMenu(props: {
         ? list === 'answer' ? block.question.answer : list === 'analysis' ? block.question.analysis : block.question.stem
         : block.type === 'knowledge' ? block.content : block.type === 'composite' ? block.background : []
   const subCount = subQuestionId === undefined && block.type === 'question' ? block.question.subQuestions.length : 0
+  const subStart = subQuestionId === undefined && block.type === 'question' ? subQuestionStartNumber(block.question) : 1
   const ref = { blockId: block.id, figureIndex, ...(subQuestionId !== undefined ? { subQuestionId } : {}), ...(list !== undefined ? { list } : {}) }
   const vector = (assetMime(f.assetId) ?? '').includes('svg')
   const name = subQuestionId !== undefined ? '小问插图' : list === 'answer' ? '答案插图' : list === 'analysis' ? '解析插图' : block.type === 'question' ? '题图' : block.type === 'composite' ? '背景配图' : '插图'
@@ -101,7 +103,7 @@ export function FigureQuickMenu(props: {
           <select aria-label="图片所在小问" value={Math.min(f.anchorItem ?? 0, subCount - 1)} onChange={(e) => patch({ anchorItem: Number(e.target.value) })}>
             {Array.from({ length: subCount }, (_, j) => (
               <option key={j} value={j}>
-                第 ({j + 1}) 小问下方
+                第 ({subStart + j}) 小问下方
               </option>
             ))}
           </select>

@@ -29,6 +29,8 @@ export interface MeasuredParagraph {
    * n 行的段落有 n-1 个分界线。不提供则视为不可拆分。
    */
   lineBreaks?: readonly number[]
+  /** 仅在真正需要跨页拆分该段时按需计算分界线，避免对整篇文档做全量行测 */
+  getLineBreaks?: () => readonly number[]
   /** 拆分后每部分至少保留的行数（孤行控制开启时为 2） */
   minLines?: number
 }
@@ -56,6 +58,19 @@ export function paginate(items: readonly MeasuredParagraph[], pageHeight: number
   let used = 0
   /** 当前页最后一段的段后间距（当前页为空时为 null） */
   let lastAfter: number | null = null
+  /** 本次分页中按需计算得到的行/表断行位置缓存（只读作用域，不改动入参） */
+  const breakCache = new Map<number, readonly number[]>()
+  const breaksOf = (index: number): readonly number[] | undefined => {
+    const item = items[index]!
+    if (item.lineBreaks !== undefined) return item.lineBreaks
+    if (item.getLineBreaks === undefined) return undefined
+    let cached = breakCache.get(index)
+    if (cached === undefined) {
+      cached = item.getLineBreaks()
+      breakCache.set(index, cached)
+    }
+    return cached
+  }
   const current = (): PageSlice[] => pages[pages.length - 1]!
   const startPage = (): void => {
     pages.push([])
@@ -100,7 +115,9 @@ export function paginate(items: readonly MeasuredParagraph[], pageHeight: number
         place(index, from)
         return
       }
-      const cut = splitPoint(item, from, pageHeight - used + pull)
+      const avail = pageHeight - used + pull
+      const cut =
+        item.keepLines === true || avail <= 0.5 ? null : splitPoint(item, breaksOf(index), from, avail)
       if (cut !== null) {
         current().push(pull > 0 ? { index, from, to: cut, pullUp: pull } : { index, from, to: cut })
         startPage()
@@ -155,7 +172,10 @@ export function paginate(items: readonly MeasuredParagraph[], pageHeight: number
       empty = false
     }
     if (h > pageHeight) return false
-    return splitPoint(items[last]!, 0, pageHeight - h + overlapAt(last, after, empty)) !== null
+    const lastItem = items[last]!
+    const avail = pageHeight - h + overlapAt(last, after, empty)
+    if (lastItem.keepLines === true || avail <= 0.5) return false
+    return splitPoint(lastItem, breaksOf(last), 0, avail) !== null
   }
 }
 
@@ -163,8 +183,7 @@ export function paginate(items: readonly MeasuredParagraph[], pageHeight: number
  * 在可用高度 available 内，段落从 from 开始最多能放到哪个分界线。
  * 返回分界线位置；不可拆分或放不下最少行数时返回 null。
  */
-function splitPoint(item: MeasuredParagraph, from: number, available: number): number | null {
-  const breaks = item.lineBreaks
+function splitPoint(item: MeasuredParagraph, breaks: readonly number[] | undefined, from: number, available: number): number | null {
   if (item.keepLines === true || breaks === undefined || breaks.length === 0) return null
   const minLines = item.minLines ?? 1
   // 只考虑 from 之后的分界线

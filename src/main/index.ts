@@ -32,7 +32,7 @@ import {
 } from './user-templates'
 import { importDocxFiles } from './import-io'
 import { existingExportFiles, exportWord } from './export-io'
-import { exportPdf } from './pdf-export'
+import { disposePdfWorkers, exportPdf, warmPdfPrinter } from './pdf-export'
 import { defaultExportDir, dialogDir, rememberDialogDir, rememberExportDir } from './dialog-dirs'
 import type { CompileBookRequest, ExportPdfRequest, ExportRequest, PickedFile, SaveExtractedProjectRequest, SavePresetLayoutRequest } from '@shared/ipc'
 import type { ExportFormat } from '@shared/export-name'
@@ -133,6 +133,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })
+
+  app.on('before-quit', () => {
+    disposePdfWorkers()
+  })
 }
 
 // ---------- 窗口 ----------
@@ -202,7 +206,10 @@ async function createWindow(): Promise<void> {
   })
 
   win.on('closed', () => {
-    if (mainWindow === win) mainWindow = null
+    if (mainWindow === win) {
+      mainWindow = null
+      disposePdfWorkers()
+    }
   })
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -395,6 +402,10 @@ function registerIpc(): void {
     } catch (err) {
       return { ok: false, error: `导出 PDF 失败：${describeError(err)}` }
     }
+  })
+
+  ipcMain.on(IPC.warmPdfPrinter, () => {
+    warmPdfPrinter()
   })
 
   // ---- 模板 ----

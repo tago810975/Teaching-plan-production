@@ -518,9 +518,9 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       }
     }
 
-    // 小问（含 Word 自动编号为 (1) 的段落）
+    // 小问（含 Word 自动编号为 (1) 的段落；若样式或正文同时带有“(2)”等手动前缀也一并剥除，避免与编号重复）
     if (role === 'subQuestion' || SUB_QUESTION.test(text) || isAutoSubQuestion(para)) {
-      const inlines = role === 'subQuestion' || isAutoSubQuestion(para) ? para.inlines : stripPrefix(para.inlines, SUB_QUESTION)
+      const inlines = SUB_QUESTION.test(text) ? stripPrefix(para.inlines, SUB_QUESTION) : para.inlines
       const sq: SubQuestion = { id: newId(), content: [clean(inlines)] }
       if (para.floating.length > 0) addFloatingTo((sq.figures ??= []), para.floating, 0, 'right')
       q.subQuestions.push(sq)

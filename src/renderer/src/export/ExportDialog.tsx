@@ -2,7 +2,9 @@
  * 导出文档对话框：选择导出格式（Word / PDF）、版本（教案 / 学案 / 汇总）与保存位置。
  */
 import { useEffect, useRef, useState } from 'react'
-import type { ProjectBundle, Variant } from '@core/model/types'
+import type { Asset, ProjectBundle, Variant } from '@core/model/types'
+import { collectAssetRefs } from '@core/project-file/codec'
+import type { Result } from '@shared/ipc'
 import { rasterizeForWord } from './rasterize'
 import { measureTocPageNumbersForVariants } from './measure-toc-pages'
 import { exportFileName, pointsFileName, type ExportFormat } from '@shared/export-name'
@@ -86,6 +88,7 @@ export function ExportDialog({ bundle, projectPath, initialFormats, onDone, onCa
     dialogRef.current?.showModal()
     void window.api.defaultExportDir(projectPath).then(setDir)
     void window.api.getExportPointsDefault().then(setPoints)
+    window.api.warmPdfPrinter?.()
   }, [projectPath])
 
   const toggleFormat = (fmt: ExportFormat): void => {
@@ -108,10 +111,11 @@ export function ExportDialog({ bundle, projectPath, initialFormats, onDone, onCa
     const name = baseName.trim()
     const existing = await window.api.exportCheck(dir, name, variants, points, formats)
     if (existing.length > 0 && !window.confirm(`以下文件已存在，要覆盖吗？\n\n${existing.join('\n')}`)) return
-    const files: string[] = []
+    const wantWord = formats.includes('docx')
+    const wantPdf = formats.includes('pdf')
+    setBusyLabel(wantWord && wantPdf ? '正在同时导出 Word 与 PDF…' : wantPdf ? '正在导出 PDF…' : '正在导出 Word…')
     try {
-      if (formats.includes('docx')) {
-        setBusyLabel('正在导出 Word…')
+      const runWord = async (): Promise<Result<string[]>> => {
         const [replacementAssets, tocPageNumbers] = await Promise.all([
           rasterizeForWord(bundle),
           measureTocPageNumbersForVariants(bundle, variants)
@@ -126,21 +130,33 @@ export function ExportDialog({ bundle, projectPath, initialFormats, onDone, onCa
           replacementAssets,
           ...(Object.keys(tocPageNumbers).length > 0 ? { tocPageNumbers } : {})
         })
-        if (!result.ok) {
-          setError(result.error)
-          return
-        }
-        files.push(...result.value.files)
+        return result.ok ? { ok: true, value: result.value.files } : result
       }
-      if (formats.includes('pdf')) {
-        setBusyLabel('正在导出 PDF…')
-        const result = await window.api.exportPdf({ bundle, variants, points, dir, projectPath, baseName: name })
-        if (!result.ok) {
-          setError(result.error)
-          return
+      const runPdf = async (): Promise<Result<string[]>> => {
+        const referenced = collectAssetRefs(bundle.project)
+        const trimmedAssets: Record<string, Asset> = {}
+        for (const id of referenced) {
+          const asset = bundle.assets[id]
+          if (asset !== undefined) trimmedAssets[id] = asset
         }
-        files.push(...result.value.files)
+        const pdfBundle: ProjectBundle = { project: bundle.project, assets: trimmedAssets }
+        const result = await window.api.exportPdf({ bundle: pdfBundle, variants, points, dir, projectPath, baseName: name })
+        return result.ok ? { ok: true, value: result.value.files } : result
       }
+
+      const [wordRes, pdfRes] = await Promise.all([
+        wantWord ? runWord() : Promise.resolve<Result<string[]> | null>(null),
+        wantPdf ? runPdf() : Promise.resolve<Result<string[]> | null>(null)
+      ])
+      if (wordRes !== null && !wordRes.ok) {
+        setError(wordRes.error)
+        return
+      }
+      if (pdfRes !== null && !pdfRes.ok) {
+        setError(pdfRes.error)
+        return
+      }
+      const files = [...(wordRes?.value ?? []), ...(pdfRes?.value ?? [])]
       onDone(files)
     } catch (err) {
       setError(`导出失败：${err instanceof Error ? err.message : String(err)}`)

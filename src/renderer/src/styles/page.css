@@ -480,6 +480,13 @@
 }
 
 html.is-print-mode,
+html.is-print-mode *,
+html.is-print-mode *::before,
+html.is-print-mode *::after {
+  box-sizing: border-box;
+}
+
+html.is-print-mode,
 html.is-print-mode body,
 html.is-print-mode #root {
   height: auto;
@@ -573,4 +580,18 @@ html.is-print-mode #root {
   flex: none;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* 预览与 PDF 打印中的加粗、加下划线公式 */
+.math-bold,
+.math-bold math {
+  font-weight: 700;
+}
+
+.math-underline {
+  display: inline-block;
+  text-indent: 0;
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 1px;
+  line-height: 1;
 }

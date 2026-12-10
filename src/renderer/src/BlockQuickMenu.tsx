@@ -13,7 +13,7 @@ import { difficultyOf, type FormatPreset } from '@core/presets'
 import { plainText } from '@core/model/factory'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
 import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, QuestionBlock, QuestionLayout, TocLeader } from '@core/model/types'
-import type { LocatedSubQuestion } from '@core/model/sub-questions'
+import { subQuestionNumber, type LocatedSubQuestion } from '@core/model/sub-questions'
 import type { EditorAction } from './state/store'
 import { useBlockClipboard } from './state/blockClipboard'
 import { useShortcuts } from './state/shortcuts'
@@ -337,7 +337,7 @@ export function SubQuestionQuickMenu({
   const { parent, sub, index } = located
   const hasOptions = (sub.options?.length ?? 0) > 0
   const totalSubs = parent.question.subQuestions.length
-  const titleText = `${parentNumber !== undefined && parentNumber !== '' ? `${parentNumber} ` : ''}小问 (${index + 1})`
+  const titleText = `${parentNumber !== undefined && parentNumber !== '' ? `${parentNumber} ` : ''}小问 (${subQuestionNumber(parent.question, index)})`
   return (
     <QuickPopover x={x} y={y} title={titleText} label="小问快捷菜单" onClose={onClose} stage={stage}>
       {hasOptions && (

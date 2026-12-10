@@ -63,7 +63,7 @@ import type {
   TocBlock,
   TocLeader
 } from '@core/model/types'
-import type { LocatedSubQuestion } from '@core/model/sub-questions'
+import { subQuestionNumber, subQuestionStartNumber, type LocatedSubQuestion } from '@core/model/sub-questions'
 import type { EditorAction } from '../state/store'
 import { HeaderForm } from './HeaderForm'
 import type { LineSpacing, PageHeader, ProjectLayout, QuestionFields, Variant } from '@core/model/types'
@@ -126,7 +126,7 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
     return (
       <aside className="panel inspector" aria-label="属性">
         <h2 className="panel-title">
-          <CollageText text={`小问 (${subQuestion.index + 1})`} />
+          <CollageText text={`小问 (${subQuestionNumber(subQuestion.parent.question, subQuestion.index)})`} />
         </h2>
         <FormatToolbar active={format.active} onApply={format.apply} colors={preset.textColors} />
         <FormatTargetProvider value={format.provider}>
@@ -1619,6 +1619,7 @@ function QuestionForm({
         blockId={block.id}
         paragraphs={q.stem}
         subQuestionCount={q.subQuestions.length}
+        subQuestionStart={subQuestionStartNumber(q)}
         hasItems={q.options.length > 0 || q.subQuestions.length > 0}
         tables={q.tables ?? []}
         onChange={(tables) => set({ tables: tables.length > 0 ? tables : undefined })}
@@ -1629,6 +1630,7 @@ function QuestionForm({
         kind="question"
         paragraphs={q.stem}
         subQuestionCount={q.subQuestions.length}
+        subQuestionStart={subQuestionStartNumber(q)}
         figures={q.figures}
         assetUrls={assetUrls}
         onChange={(figures) => set({ figures })}
@@ -1737,7 +1739,7 @@ function QuestionForm({
           return (
           <div key={sq.id} className="field">
             <div className="field-label-row">
-              <span className="field-label">({i + 1}){meta !== '' ? ` · ${meta}` : ''}</span>
+              <span className="field-label">({subQuestionNumber(q, i)}){meta !== '' ? ` · ${meta}` : ''}</span>
               <div className="subquestion-parent-actions">
                 <button
                   type="button"
@@ -1877,7 +1879,7 @@ function SubQuestionForm({
       </div>
 
       <Field
-        label={`小问 (${index + 1}) 内容`}
+        label={`小问 (${subQuestionNumber(parent.question, index)}) 内容`}
         hint="公式写作 $LaTeX$；填空写作 ______；⟦⟧ 中的标记是导入的公式、图片或带格式文字"
         aside={fontSelect('小问内容', sub.content, STYLE_SPECS.subQuestion.fontRole, (content) => setSub({ content }), dispatch)}
       >

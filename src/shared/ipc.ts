@@ -9,7 +9,7 @@ export type { DocGroup, HomeOrganization, PinnedFolder }
 import type { ShortcutActionId, ShortcutMap } from './shortcuts'
 export type { ShortcutActionId, ShortcutMap }
 import type { ThemeEffectsOff, ThemeId } from './themes'
-import type { Asset, Block, ProjectBundle, RichText, Variant } from '@core/model/types'
+import type { Asset, Block, Project, ProjectBundle, RichText, Variant } from '@core/model/types'
 import type { CompileBookOptions } from '@core/model/compile-book'
 export type { CompileBookOptions }
 import type { SearchMatchStatus } from '@core/import/zujuan-search'
@@ -91,12 +91,14 @@ export const IPC = {
   setDefaultPreviewZoom: 'settings:set-default-preview-zoom',
   exportWord: 'export:word',
   exportPdf: 'export:pdf',
+  warmPdfPrinter: 'export:pdf-warm',
   defaultExportDir: 'export:default-dir',
   pdfPrintReady: 'pdf-print:ready',
   pdfLoadBundle: 'pdf-print:load-bundle',
   pdfRenderJob: 'pdf-print:render-job',
   pdfRenderDone: 'pdf-print:render-done',
   pdfRenderError: 'pdf-print:render-error',
+  pdfClearJob: 'pdf-print:clear-job',
   openPath: 'shell:open-path',
   listTemplates: 'templates:list',
   reloadTemplates: 'templates:reload',
@@ -256,6 +258,14 @@ export interface ExportRequest {
 export type PdfRenderJob =
   | { jobId: number; kind: 'variant'; variant: Variant }
   | { jobId: number; kind: 'points' }
+
+export interface PdfLoadBundlePayload {
+  project: Project
+  /** 增量资源：只传输打印窗口尚未缓存的图片资产 */
+  assets: Record<string, Asset>
+  mathUpright: boolean
+  catalog: TemplateCatalog
+}
 
 export interface ExportPdfRequest {
   bundle: ProjectBundle
@@ -469,12 +479,15 @@ export interface RendererApi {
   setDefaultPreviewZoom(factor: number): Promise<number>
   exportWord(request: ExportRequest): Promise<Result<ExportResult>>
   exportPdf(request: ExportPdfRequest): Promise<Result<ExportResult>>
+  /** 预先唤醒后台 PDF 打印窗口（不阻塞调用方） */
+  warmPdfPrinter(): void
   /** 隐藏 PDF 打印窗口专用通道 */
   notifyPdfPrintReady(): void
   notifyPdfRenderDone(jobId: number): void
   notifyPdfRenderError(jobId: number, error: string): void
-  onPdfLoadBundle(handler: (payload: { bundle: ProjectBundle; mathUpright: boolean }) => void): () => void
+  onPdfLoadBundle(handler: (payload: PdfLoadBundlePayload) => void): () => void
   onPdfRenderJob(handler: (job: PdfRenderJob) => void): () => void
+  onPdfClearJob(handler: () => void): () => void
   /** 用系统默认程序打开文件（如 Word） */
   openPath(path: string): Promise<string | null>
   revealInFolder(filePath: string): void

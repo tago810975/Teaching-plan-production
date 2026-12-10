@@ -3,6 +3,7 @@
  * 供 WorkBuddy / Antigravity MCP 工具及渲染进程对话窗共用。
  */
 import { ommlToLatex } from '../math/omml-to-latex'
+import { subQuestionNumber } from '../model/sub-questions'
 import type { Block, Question, QuestionFigure, RichParagraph, RichText, TableInline } from '../model/types'
 import { parseRichTextWithMath } from './text-import'
 
@@ -161,7 +162,7 @@ export function formatQuestionForPrompt(ref: DocQuestionRef): string {
   }
   if (ref.question.subQuestions.length > 0) {
     ref.question.subQuestions.forEach((sq, i) => {
-      lines.push(`（${i + 1}）${richToPromptText(sq.content)}`)
+      lines.push(`（${subQuestionNumber(ref.question, i)}）${richToPromptText(sq.content)}`)
       for (const opt of sq.options ?? []) {
         const text = richToPromptText(opt.content)
         const hasImage = opt.content.inlines.some((item) => item.type === 'image')

@@ -3,6 +3,8 @@ import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { buildDocument } from '@core/document/build'
 import { writeDocx } from '@core/export/docx-writer'
+import { formatQuestionForPrompt } from '@core/import/ai-analysis'
+import { importDocx } from '@core/import/import-docx'
 import { convertMoanPlan, type MoanPlanShow } from '@core/import/moan/convert'
 import type { ReadParagraph } from '@core/import/docx-reader'
 import { recognize } from '@core/import/recognize'
@@ -10,7 +12,14 @@ import { importText } from '@core/import/text-import'
 import { createEmptyProject, createQuestion, para, plainText } from '@core/model/factory'
 import { listFigureTargets, moveFigure, moveImage } from '@core/model/figure-lists'
 import { listFigures, replaceFigureAssets } from '@core/model/figure-refs'
-import { deleteSubQuestion, findSubQuestion, moveSubQuestion } from '@core/model/sub-questions'
+import {
+  deleteSubQuestion,
+  findSubQuestion,
+  moveSubQuestion,
+  stemIsFirstSubQuestion,
+  subQuestionNumber,
+  subQuestionStartNumber
+} from '@core/model/sub-questions'
 import type { Block, QuestionBlock } from '@core/model/types'
 import { createAsset, decodeBundle, encodeBundle } from '@core/project-file/codec'
 import { CURRENT_FORMAT_VERSION } from '@core/project-file/format'
@@ -292,5 +301,76 @@ describe('排版、导出、.tplan 往返与模型辅助函数', () => {
     const deleted = deleteSubQuestion(reordered, 'sq2')!
     expect(deleted.nextSelectedId).toBe('sq1')
     expect((deleted.blocks[0] as QuestionBlock).question.subQuestions.map((s) => s.id)).toEqual(['sq1'])
+  })
+
+  it('stemIsFirstSubQuestion / subQuestionStartNumber / subQuestionNumber 识别题干本身即第 (1) 小问', () => {
+    expect(stemIsFirstSubQuestion({ stem: [para('（1）在研究空间站围绕地球运动过程中…')] })).toBe(true)
+    expect(stemIsFirstSubQuestion({ stem: [para('(1) 求初速度')] })).toBe(true)
+    expect(stemIsFirstSubQuestion({ stem: [para('⑴ 求速度')] })).toBe(true)
+    expect(stemIsFirstSubQuestion({ stem: [para('（5分）（1）如图所示')] })).toBe(true)
+
+    expect(stemIsFirstSubQuestion({ stem: [para('(10分) 如图所示')] })).toBe(false)
+    expect(stemIsFirstSubQuestion({ stem: [para('(1, 2) 坐标处的粒子')] })).toBe(false)
+    expect(stemIsFirstSubQuestion({ stem: [para('如图所示，已知：'), para('（1）小车速度为 v')] })).toBe(false)
+    expect(stemIsFirstSubQuestion({ stem: [] })).toBe(false)
+
+    const qStemSub = { stem: [para('（1）第一小问')] }
+    const qNormal = { stem: [para('如图所示，求：')] }
+    expect(subQuestionStartNumber(qStemSub)).toBe(2)
+    expect(subQuestionNumber(qStemSub, 0)).toBe(2)
+    expect(subQuestionNumber(qStemSub, 1)).toBe(3)
+    expect(subQuestionStartNumber(qNormal)).toBe(1)
+    expect(subQuestionNumber(qNormal, 0)).toBe(1)
+  })
+
+  it('题干自身为第 (1) 小问时：预览、Word 导出、重新导入与辅助展示均从 (2) 顺延编号且不重复前缀', async () => {
+    const paragraphs: ReadParagraph[] = [
+      rp('6． （1）在研究空间站围绕地球运动过程中，空间站能否看成质点？'),
+      rp('（2）若地球表面重力加速度为 9.8 m/s²，地球半径为 6 400 km，则空间站运动的周期为______。')
+    ]
+    const imported = recognize(paragraphs)
+    const qb = imported.blocks[0] as QuestionBlock
+    expect(plainText(qb.question.stem)).toBe('（1）在研究空间站围绕地球运动过程中，空间站能否看成质点？')
+    expect(qb.question.subQuestions).toHaveLength(1)
+
+    const project = { ...createEmptyProject(), blocks: [qb] }
+    const ir = buildDocument(project, 'student')
+    const subPara = ir.paragraphs.find((p) => p.sourceBlockId === qb.question.subQuestions[0]!.id)!
+    expect(subPara.label).toBe('(2)')
+    expect(subPara.manualLabel).toBe(true)
+
+    // 导出 Word 时取消自动编号，保留次级题目悬挂缩进并写入 (2)
+    const docxBytes = await writeDocx({ ir, assets: {}, title: '顺延编号测试', template: TEMPLATE })
+    const zip = await JSZip.loadAsync(docxBytes)
+    const xml = await zip.file('word/document.xml')!.async('string')
+    expect(xml).toContain('<w:numId w:val="0"/>')
+    expect(xml).toContain('w:hanging="317"')
+    expect(xml).toContain('(2)')
+
+    // 重新导入刚刚导出的 Word：不会产生重复的 (2) (2)，且继续从 (2) 顺延编号
+    const reimported = await importDocx(docxBytes)
+    const reQb = reimported.blocks.find((b): b is QuestionBlock => b.type === 'question')!
+    expect(reQb.question.subQuestions).toHaveLength(1)
+    expect(plainText(reQb.question.subQuestions[0]!.content)).toBe('若地球表面重力加速度为 9.8 m/s²，地球半径为 6 400 km，则空间站运动的周期为______。')
+    const reIr = buildDocument({ ...createEmptyProject(), blocks: [reQb] }, 'student')
+    const reSubPara = reIr.paragraphs.find((p) => p.sourceBlockId === reQb.question.subQuestions[0]!.id)!
+    expect(reSubPara.label).toBe('(2)')
+
+    // 插图目标与 AI 提示词同样显示 (2)
+    const targets = listFigureTargets([qb], new Map([[qb.id, '6.']]))
+    const subTarget = targets.find((t) => t.subQuestionId === qb.question.subQuestions[0]!.id)
+    expect(subTarget?.label).toContain('(2)')
+
+    const promptText = formatQuestionForPrompt({
+      blockId: qb.id,
+      label: '第 6 题',
+      numberText: '6',
+      question: qb.question,
+      hasAnalysis: false,
+      hasAnswer: false,
+      stemPreview: '',
+      answerPreview: ''
+    })
+    expect(promptText).toContain('（2）若地球表面重力加速度')
   })
 })

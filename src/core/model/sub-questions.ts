@@ -2,7 +2,27 @@
  * 题目附属小问（Question.subQuestions）的查找、更新、移动与删除辅助函数。
  * 供状态管理（store）、大纲与属性面板共用，支持顶层题目与综合题内小题。
  */
-import type { Block, CompositeBlock, QuestionBlock, SubQuestion } from './types'
+import { plainText } from './factory'
+import type { Block, CompositeBlock, Question, QuestionBlock, SubQuestion } from './types'
+
+const STEM_FIRST_SUB_PREFIX = /^\s*(?:[（(]\s*\d+\s*分\s*[）)]\s*)?(?:[（(]\s*1\s*[）)]|\u2474)/
+
+/** 题目自身题干首段以“（1）”/“(1)”/“⑴”开头（允许前置“（5分）”类分值标记）时，题干本身即第 1 小问 */
+export function stemIsFirstSubQuestion(q: Pick<Question, 'stem'>): boolean {
+  const first = q.stem[0]
+  if (first === undefined) return false
+  return STEM_FIRST_SUB_PREFIX.test(plainText([first]))
+}
+
+/** 附属小问 subQuestions[0] 的起始编号：题干自身即第 (1) 小问时从 2 开始，否则从 1 开始 */
+export function subQuestionStartNumber(q: Pick<Question, 'stem'>): number {
+  return stemIsFirstSubQuestion(q) ? 2 : 1
+}
+
+/** 第 index 个附属小问（0-based）的显示编号 */
+export function subQuestionNumber(q: Pick<Question, 'stem'>, index: number): number {
+  return subQuestionStartNumber(q) + index
+}
 
 export interface LocatedSubQuestion {
   parent: QuestionBlock

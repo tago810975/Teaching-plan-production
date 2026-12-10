@@ -18,6 +18,8 @@ interface Props {
   /** 题干段落，用于“第 N 段之后 / 第 N 段右侧”选择 */
   paragraphs: RichText
   subQuestionCount: number
+  /** 小问起始编号（题干本身即第 1 小问时为 2，否则默认 1） */
+  subQuestionStart?: number
   hasItems: boolean
   tables: QuestionTable[]
   onChange: (tables: QuestionTable[]) => void
@@ -31,7 +33,7 @@ function summary(t: TableInline): string {
   return `${t.rows.length} 行 × ${cols} 列${text !== '' ? `：${text.length > 10 ? `${text.slice(0, 10)}…` : text}` : ''}`
 }
 
-export function TableList({ blockId, paragraphs, subQuestionCount, hasItems, tables, onChange }: Props) {
+export function TableList({ blockId, paragraphs, subQuestionCount, subQuestionStart = 1, hasItems, tables, onChange }: Props) {
   const update = (i: number, patch: Partial<QuestionTable>): void => onChange(tables.map((t, j) => (j === i ? { ...t, ...patch } : t)))
   // 正在编辑的表格：index 为 null 表示插入新表格
   const [editing, setEditing] = useState<{ index: number | null; table: TableInline } | null>(null)
@@ -118,7 +120,7 @@ export function TableList({ blockId, paragraphs, subQuestionCount, hasItems, tab
                 >
                   {Array.from({ length: subQuestionCount }, (_, j) => (
                     <option key={j} value={j}>
-                      第 ({j + 1}) 小问下方
+                      第 ({subQuestionStart + j}) 小问下方
                     </option>
                   ))}
                 </select>

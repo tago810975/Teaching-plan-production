@@ -52,4 +52,37 @@ describe('分页：WPS 的段距规则', () => {
     const pages = paginate(items, 60, WPS)
     expect(pages[0]![1]).toEqual({ index: 1, from: 0, to: 20, pullUp: 6 })
   })
+
+  it('按需行测（getLineBreaks）：与急切传入一致、不跨页段不调用、多页拆分仅调用一次且不修改入参', () => {
+    let calls0 = 0
+    let calls1 = 0
+    let calls2 = 0
+    const frozenLazy: MeasuredParagraph[] = Object.freeze([
+      Object.freeze(para(30, 0, 0, { keepLines: false, getLineBreaks: () => { calls0 += 1; return [15] } })),
+      Object.freeze(
+        para(130, 0, 0, {
+          keepLines: false,
+          minLines: 1,
+          getLineBreaks: () => {
+            calls1 += 1
+            return [20, 45, 70, 95, 115]
+          }
+        })
+      ),
+      Object.freeze(para(20, 0, 0, { keepLines: false, getLineBreaks: () => { calls2 += 1; return [10] } }))
+    ]) as MeasuredParagraph[]
+
+    const eager: MeasuredParagraph[] = [
+      para(30, 0, 0, { keepLines: false, lineBreaks: [15] }),
+      para(130, 0, 0, { keepLines: false, minLines: 1, lineBreaks: [20, 45, 70, 95, 115] }),
+      para(20, 0, 0, { keepLines: false, lineBreaks: [10] })
+    ]
+
+    const lazyPages = paginate(frozenLazy, 60, WPS)
+    expect(lazyPages).toEqual(paginate(eager, 60, WPS))
+    expect(calls0).toBe(0)
+    expect(calls1).toBe(1)
+    expect(calls2).toBe(0)
+    expect(frozenLazy[1]!.lineBreaks).toBeUndefined()
+  })
 })

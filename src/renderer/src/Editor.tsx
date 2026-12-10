@@ -21,6 +21,7 @@ import { FigureAdjustDialog } from './figures/FigureAdjustDialog'
 import { FigureTransferDialog } from './figures/FigureTransferDialog'
 import { ExtractSectionsDialog } from './ExtractSectionsDialog'
 import { findBlockRecursive, type TransferImageSource } from '@core/model/figure-lists'
+import { subQuestionNumber } from '@core/model/sub-questions'
 import { FigureActionsContext, sharpenAsset, type FigureActions } from './figures/figure-actions'
 import { FigureClickContext } from './preview/image-menu'
 import { figureFieldId, figureRefKey, listFigures, listKeyOf, type EditableFigureRef } from '@core/model/figure-refs'
@@ -1137,7 +1138,7 @@ function EditorBody({
             const qNo = questionNumbers.get(block.id)?.replace(/[．.、\s]+$/, '')
             const optLabel = opt !== undefined && opt.label.trim() !== '' ? opt.label.trim() : String.fromCharCode(65 + transferRef.ref.option)
             const subIdx = sub !== undefined ? block.question.subQuestions.indexOf(sub) : -1
-            sourceLabel = `${qNo !== undefined && qNo !== '' ? `第 ${qNo} 题 ` : ''}${subIdx >= 0 ? `(${subIdx + 1}) ` : ''}选项 ${optLabel} 图片`
+            sourceLabel = `${qNo !== undefined && qNo !== '' ? `第 ${qNo} 题 ` : ''}${subIdx >= 0 ? `(${subQuestionNumber(block.question, subIdx)}) ` : ''}选项 ${optLabel} 图片`
           }
           return (
             <FigureTransferDialog

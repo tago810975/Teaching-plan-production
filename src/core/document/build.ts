@@ -29,6 +29,7 @@ import type { DocIR, DocParagraph, DocRun, DocTable, FigureListName, FloatingIma
 import { columnWidths } from '../model/table'
 import { BODY_LINE_HEIGHT_TWIP, FLOAT_GAP_EMU, STYLE_SPECS, UNNUMBERED_STEM_INDENT_TWIP, type StyleKey } from './styles'
 import { DEFAULT_OPTION_STOPS, isBlockIncludedInToc, tocDisplayText } from '../model/factory'
+import { subQuestionStartNumber } from '../model/sub-questions'
 import { difficultyOf, getPreset, presetStyles, resolveKeepTableTogether, resolveLineSpacing, resolveQuestionFields, starText, type FormatPreset } from '../presets'
 import { A4_PAGE, contentWidthTwip, emuToTwip } from './units'
 
@@ -657,13 +658,14 @@ function buildQuestion(
   }
 
   // 小问（附属小题）：依次排布小问正文、小问插图、小问选项（及兼容旧数据的 below-item 图表）
+  const subStart = subQuestionStartNumber(q)
   q.subQuestions.forEach((sq, i) => {
     const subContent: RichText = sq.content.length > 0 ? sq.content : [{ inlines: [] }]
     const sqParas: DocParagraph[] = subContent.map((p, j) => ({
       key: key(`sub${i}-${j}`),
       sourceBlockId: sq.id,
       style: j === 0 ? 'subQuestion' : 'questionContinued',
-      ...(j === 0 ? { label: `(${i + 1})` } : {}),
+      ...(j === 0 ? { label: `(${subStart + i})`, ...(subStart > 1 ? { manualLabel: true } : {}) } : {}),
       ...fontProp(p),
       anchorIndex: j,
       editTarget: { field: 'content', paragraph: j },

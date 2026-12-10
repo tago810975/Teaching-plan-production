@@ -11,19 +11,23 @@ import type { PageMeta } from '@core/document/toc-pages'
 import { buildPointsDocument } from '@core/document/points'
 import { STYLE_SPECS } from '@core/document/styles'
 import { contentWidthTwip, twipToPt } from '@core/document/units'
-import type { ProjectBundle } from '@core/model/types'
+import type { Asset, Project } from '@core/model/types'
 import type { PdfRenderJob } from '@shared/ipc'
 import { useAssetUrls } from '../preview/assets'
 import { DocParagraphView } from '../preview/DocParagraphView'
 import { measureAndPaginate } from '../preview/layout'
 import { PageHeaderView, PageWatermark } from '../preview/PageHeaderView'
 import { StylesContext } from '../preview/styles-context'
+import { applyTemplateCatalog } from '../state/presetsStore'
 
-async function waitImages(root: HTMLElement): Promise<void> {
+async function waitImages(root: HTMLElement): Promise<boolean> {
   const imgs = Array.from(root.querySelectorAll('img'))
+  if (imgs.length === 0) return false
+  let waited = false
   await Promise.all(
     imgs.map(async (img) => {
       if (!img.complete) {
+        waited = true
         await new Promise<void>((resolve) => {
           img.addEventListener('load', () => resolve(), { once: true })
           img.addEventListener('error', () => resolve(), { once: true })
@@ -34,6 +38,7 @@ async function waitImages(root: HTMLElement): Promise<void> {
       }
     })
   )
+  return waited
 }
 
 function nextFrames(count = 2): Promise<void> {
@@ -47,7 +52,8 @@ function nextFrames(count = 2): Promise<void> {
 }
 
 export function PrintHost() {
-  const [loaded, setLoaded] = useState<{ bundle: ProjectBundle; mathUpright: boolean } | null>(null)
+  const assetsRef = useRef<Record<string, Asset>>({})
+  const [loaded, setLoaded] = useState<{ project: Project; assets: Record<string, Asset>; mathUpright: boolean } | null>(null)
   const [job, setJob] = useState<PdfRenderJob | null>(null)
   const [layout, setLayout] = useState<{
     jobId: number
@@ -60,17 +66,29 @@ export function PrintHost() {
   const measureRef = useRef<HTMLDivElement>(null)
   const pagesRef = useRef<HTMLDivElement>(null)
 
-  const assetUrls = useAssetUrls(loaded?.bundle.assets ?? {})
+  const assetUrls = useAssetUrls(loaded?.assets ?? {})
 
   useEffect(() => {
     const offLoad = window.api.onPdfLoadBundle((payload) => {
+      applyTemplateCatalog(payload.catalog)
+      if (Object.keys(payload.assets).length > 0) {
+        assetsRef.current = { ...assetsRef.current, ...payload.assets }
+      }
       setJob(null)
       setLayout(null)
-      setLoaded(payload)
+      setLoaded({
+        project: payload.project,
+        assets: assetsRef.current,
+        mathUpright: payload.mathUpright
+      })
     })
     const offJob = window.api.onPdfRenderJob((nextJob) => {
       setLayout(null)
       setJob(nextJob)
+    })
+    const offClear = window.api.onPdfClearJob(() => {
+      setJob(null)
+      setLayout(null)
     })
     let alive = true
     void document.fonts.ready.then(() => {
@@ -80,12 +98,13 @@ export function PrintHost() {
       alive = false
       offLoad()
       offJob()
+      offClear()
     }
   }, [])
 
   const ir = useMemo<DocIR | null>(() => {
     if (loaded === null || job === null) return null
-    const { project } = loaded.bundle
+    const { project } = loaded
     return job.kind === 'points' ? buildPointsDocument(project) : buildDocument(project, job.variant)
   }, [loaded, job])
 
@@ -99,8 +118,8 @@ export function PrintHost() {
         await nextFrames(1)
         const root = measureRef.current
         if (cancelled || root === null) return
-        await waitImages(root)
-        await nextFrames(1)
+        const waitedImages = await waitImages(root)
+        if (waitedImages) await nextFrames(1)
         if (cancelled) return
         const bodyHeightTwip = ir.page.heightTwip - ir.bodyTopTwip - bodyBottomTwip(ir.page)
         const measured = measureAndPaginate(root, ir, bodyHeightTwip)
@@ -135,7 +154,7 @@ export function PrintHost() {
         const root = pagesRef.current
         if (cancelled || root === null) return
         await waitImages(root)
-        await nextFrames(2)
+        await nextFrames(1)
         if (!cancelled) window.api.notifyPdfRenderDone(layout.jobId)
       } catch (err) {
         if (!cancelled) {
@@ -172,13 +191,16 @@ export function PrintHost() {
   return (
     <StylesContext.Provider value={ir.styles ?? STYLE_SPECS}>
       <div className={`print-root ${loaded.mathUpright ? 'math-upright' : 'math-italic'}`}>
-        <div className="preview-measure" aria-hidden="true">
-          <div ref={measureRef} style={{ width: bodyStyle.width }}>
-            {ir.paragraphs.map((p) => (
-              <DocParagraphView key={p.key} paragraph={p} assetUrls={assetUrls} selected={false} />
-            ))}
+        {/* 分页结果生成后即卸载测量区，避免 printToPDF 时保留两份完整文档 DOM */}
+        {activeLayout === null && (
+          <div className="preview-measure" aria-hidden="true">
+            <div ref={measureRef} style={{ width: bodyStyle.width }}>
+              {ir.paragraphs.map((p) => (
+                <DocParagraphView key={p.key} paragraph={p} assetUrls={assetUrls} selected={false} />
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="print-pages" ref={pagesRef}>
           {pages.map((indices, pageIndex) => {

@@ -26,6 +26,8 @@ interface Props {
   paragraphs: RichText
   /** 小问数量，用于“第 N 小问下方” */
   subQuestionCount?: number
+  /** 小问起始编号（题干本身即第 1 小问时为 2，否则默认 1） */
+  subQuestionStart?: number
   figures: QuestionFigure[]
   assetUrls: ReadonlyMap<string, string>
   onChange: (figures: QuestionFigure[]) => void
@@ -40,6 +42,7 @@ export function FigureList({
   kind,
   paragraphs,
   subQuestionCount = 0,
+  subQuestionStart = 1,
   figures,
   assetUrls,
   onChange,
@@ -172,7 +175,7 @@ export function FigureList({
               >
                 {Array.from({ length: subQuestionCount }, (_, j) => (
                   <option key={j} value={j}>
-                    第 ({j + 1}) 小问下方
+                    第 ({subQuestionStart + j}) 小问下方
                   </option>
                 ))}
               </select>

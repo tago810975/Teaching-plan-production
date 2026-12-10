@@ -11,7 +11,7 @@ import {
 } from './outline-folding'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
 import { plainText } from '@core/model/factory'
-import { findSubQuestion } from '@core/model/sub-questions'
+import { findSubQuestion, subQuestionNumber } from '@core/model/sub-questions'
 import type { Block, QuestionBlock } from '@core/model/types'
 import { difficultyOf, type FormatPreset } from '@core/presets'
 import { HEADER_SELECTION, LAYOUT_SELECTION, type EditorAction } from '../state/store'
@@ -262,7 +262,7 @@ export function Outline({
                             onReveal?.(sq.id)
                           }}
                         >
-                          <span className="outline-no">({sqIdx + 1})</span>
+                          <span className="outline-no">({subQuestionNumber(qBlock.question, sqIdx)})</span>
                           <span className="outline-text">{subText}</span>
                           {badge !== '' && <span className="outline-fold-count">{badge}</span>}
                         </button>

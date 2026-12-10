@@ -88,18 +88,18 @@ export function measureAndPaginate(
     const standaloneTable =
       p.runs.length === 1 && p.runs[0]!.kind === 'table' && p.label === undefined ? p.runs[0]!.table : null
 
-    let lineBreaks: number[] | undefined
+    let getLineBreaks: (() => readonly number[]) | undefined
     let minLines: number | undefined
     if (baseSplittable && !hasTable) {
-      lineBreaks = measureLineBreaks(el)
+      getLineBreaks = () => measureLineBreaks(el)
       minLines = styles[p.style].widowControl === true ? 2 : 1
     } else if (baseSplittable && standaloneTable !== null && standaloneTable.allowSplit === true) {
-      const entries = measureTableRowBreaks(el, standaloneTable.rows)
-      if (entries.length > 0) {
-        tableBreakMap.set(i, { totalRows: standaloneTable.rows.length, breaks: entries })
-        lineBreaks = entries.map((e) => e.y)
-        minLines = 1
+      getLineBreaks = () => {
+        const entries = measureTableRowBreaks(el, standaloneTable.rows)
+        if (entries.length > 0) tableBreakMap.set(i, { totalRows: standaloneTable.rows.length, breaks: entries })
+        return entries.map((e) => e.y)
       }
+      minLines = 1
     }
     return {
       height: next - top,
@@ -108,7 +108,7 @@ export function measureAndPaginate(
       keepNext: p.keepNext,
       keepLines: p.keepLines,
       pageBreakBefore: p.pageBreakBefore,
-      ...(lineBreaks !== undefined ? { lineBreaks, minLines } : {})
+      ...(getLineBreaks !== undefined ? { getLineBreaks, minLines } : {})
     }
   })
   const bodyHeightPx = twipToPt(bodyHeightTwip) * PT_TO_PX
