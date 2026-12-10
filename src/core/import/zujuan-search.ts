@@ -99,7 +99,9 @@ function normalizeStem(q: Question): string {
 }
 
 function normalizeFull(q: Question): string {
-  const sub = q.subQuestions.map((s) => richToPromptText(s.content)).join('')
+  const sub = q.subQuestions
+    .map((s) => richToPromptText(s.content) + (s.options ?? []).map((o) => richToPromptText(o.content)).join(''))
+    .join('')
   return normalizeStem(q) + normalizeForMatch(sub)
 }
 

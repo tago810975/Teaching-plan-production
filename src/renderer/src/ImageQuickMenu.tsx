@@ -20,6 +20,8 @@ import type { EditorAction } from './state/store'
 export function FigureQuickMenu(props: {
   block: Block
   figureIndex: number
+  /** 属于小问插图时传入小问 ID */
+  subQuestionId?: string
   /** 答案 / 解析中的插图 */
   list?: FigureListName
   x: number
@@ -31,26 +33,29 @@ export function FigureQuickMenu(props: {
   /** 从预览中打开（风格主题可用更张扬的样式） */
   stage?: boolean
 }) {
-  const { block, figureIndex, list, x, y, dispatch, onClose, onIndexChange, stage = false } = props
+  const { block, figureIndex, subQuestionId, list, x, y, dispatch, onClose, onIndexChange, stage = false } = props
   const actions = useContext(FigureActionsContext)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
-  const figures = figuresOf(block, list)
+  const figures = figuresOf(block, list, subQuestionId)
   const f = figures[figureIndex]
   if (f === undefined) return null
+  const subTarget = subQuestionId !== undefined && block.type === 'question' ? block.question.subQuestions.find((sq) => sq.id === subQuestionId) : undefined
   // 答案、解析插图与知识点插图的位置选项相同（某段之后 / 某段右侧 / 自由位置）
   const kind = block.type === 'question' && list === undefined ? 'question' : 'knowledge'
   const paragraphs =
-    block.type === 'question'
-      ? list === 'answer' ? block.question.answer : list === 'analysis' ? block.question.analysis : block.question.stem
-      : block.type === 'knowledge' ? block.content : block.type === 'composite' ? block.background : []
-  const subCount = block.type === 'question' ? block.question.subQuestions.length : 0
-  const ref = { blockId: block.id, figureIndex, ...(list !== undefined ? { list } : {}) }
+    subTarget !== undefined
+      ? subTarget.content
+      : block.type === 'question'
+        ? list === 'answer' ? block.question.answer : list === 'analysis' ? block.question.analysis : block.question.stem
+        : block.type === 'knowledge' ? block.content : block.type === 'composite' ? block.background : []
+  const subCount = subQuestionId === undefined && block.type === 'question' ? block.question.subQuestions.length : 0
+  const ref = { blockId: block.id, figureIndex, ...(subQuestionId !== undefined ? { subQuestionId } : {}), ...(list !== undefined ? { list } : {}) }
   const vector = (assetMime(f.assetId) ?? '').includes('svg')
-  const name = list === 'answer' ? '答案插图' : list === 'analysis' ? '解析插图' : block.type === 'question' ? '题图' : block.type === 'composite' ? '背景配图' : '插图'
+  const name = subQuestionId !== undefined ? '小问插图' : list === 'answer' ? '答案插图' : list === 'analysis' ? '解析插图' : block.type === 'question' ? '题图' : block.type === 'composite' ? '背景配图' : '插图'
 
   const setFigures = (fn: (figs: QuestionFigure[]) => QuestionFigure[]): void =>
-    dispatch({ type: 'update-block', blockId: block.id, update: (b) => withFigures(b, list, fn) })
+    dispatch({ type: 'update-block', blockId: block.id, update: (b) => withFigures(b, list, fn, subQuestionId) })
   const patch = (p: Partial<QuestionFigure>): void => setFigures((figs) => figs.map((g, i) => (i === figureIndex ? { ...g, ...p } : g)))
   const move = (delta: number): void => {
     const to = figureIndex + delta
@@ -227,15 +232,32 @@ export function OptionImageQuickMenu(props: {
   const [note, setNote] = useState<string | null>(null)
   if (block.type !== 'question') return null
   const q = block.question
-  const image = q.options[optionRef.option]?.content.inlines[optionRef.inline]
+  const sub = optionRef.subQuestionId !== undefined ? q.subQuestions.find((sq) => sq.id === optionRef.subQuestionId) : undefined
+  if (optionRef.subQuestionId !== undefined && sub === undefined) return null
+  const opts = sub !== undefined ? (sub.options ?? []) : q.options
+  const image = opts[optionRef.option]?.content.inlines[optionRef.inline]
   if (image?.type !== 'image') return null
-  const label = q.options[optionRef.option]?.label ?? ''
-  const count = optionImages(q).length
+  const label = opts[optionRef.option]?.label ?? ''
+  const count = optionImages(sub !== undefined ? sub : q).length
   const at = { option: optionRef.option, inline: optionRef.inline }
   const ref = optionFigureRef(optionRef)
   const vector = (assetMime(image.assetId) ?? '').includes('svg')
-  const update = (fn: (q: Question) => Question): void =>
-    dispatch({ type: 'update-block', blockId: block.id, update: (b) => (b.type === 'question' ? { ...b, question: fn(b.question) } : b) })
+  const update = (fn: <T extends { options?: Question['options'] }>(target: T) => T): void =>
+    dispatch({
+      type: 'update-block',
+      blockId: block.id,
+      update: (b) => {
+        if (b.type !== 'question') return b
+        if (optionRef.subQuestionId === undefined) return { ...b, question: fn(b.question) }
+        return {
+          ...b,
+          question: {
+            ...b.question,
+            subQuestions: b.question.subQuestions.map((sq) => (sq.id === optionRef.subQuestionId ? fn(sq) : sq))
+          }
+        }
+      }
+    })
   return (
     <QuickPopover x={x} y={y} title={`选项 ${label} 的图片`} label="图片快捷设置" onClose={onClose} stage={stage}>
       <Row label="宽度">

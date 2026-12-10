@@ -14,6 +14,7 @@ import { setColumnWidths } from '@core/model/table'
 import { liftAllTables } from '@core/model/question-tables'
 import { moveQuestion, moveQuestionAt, moveQuestionTo, type QuestionDrop } from '@core/model/move-question'
 import { mergeQuestionsToComposite, splitComposite } from '@core/model/composite-ops'
+import { deleteSubQuestion, findSubQuestion, mapSubQuestionById, moveSubQuestion, type LocatedSubQuestion } from '@core/model/sub-questions'
 import { convertBlocksKind } from '@core/model/block-convert'
 import { figureFieldId, listKeyOf, replaceFigureAssets, type FigureAssetChange } from '@core/model/figure-refs'
 
@@ -439,6 +440,7 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
     }
     case 'move-block':
       return withBlocks(state, (blocks) => {
+        if (findSubQuestion(blocks, action.blockId) !== null) return moveSubQuestion(blocks, action.blockId, action.delta)
         // 题目（含综合题中的小题）：可以移出、移进综合题
         const isQuestion = blocks.some((b) => (b.id === action.blockId && b.type === 'question') || (b.type === 'composite' && b.items.some((it) => it.id === action.blockId)))
         if (isQuestion) return moveQuestion(blocks, action.blockId, action.delta)
@@ -467,6 +469,11 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       return { ...next, selectedBlockId: action.blockId }
     }
     case 'delete-block': {
+      const subDeleted = deleteSubQuestion(state.bundle.project.blocks, action.blockId)
+      if (subDeleted !== null) {
+        const next = withBlocks(state, () => subDeleted.blocks)
+        return next.selectedBlockId === action.blockId ? { ...next, selectedBlockId: subDeleted.nextSelectedId } : next
+      }
       const next = withBlocks(state, (blocks) =>
         blocks
           .filter((b) => b.id !== action.blockId)
@@ -615,7 +622,7 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       const { ref, patch } = action
       const next = withBlocks(state, (blocks) =>
         mapBlockById(blocks, ref.blockId, (b) =>
-          withFigures(b, ref.list, (figs: QuestionFigure[]) => figs.map((f, i) => (i === ref.figureIndex ? { ...f, ...patch } : f)))
+          withFigures(b, ref.list, (figs: QuestionFigure[]) => figs.map((f, i) => (i === ref.figureIndex ? { ...f, ...patch } : f)), ref.subQuestionId)
         )
       )
       // 属性面板中的宽度等数值随之更新
@@ -625,12 +632,13 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       const { blocks, movedRef } = moveFigure(state.bundle.project.blocks, action.from, action.to)
       if (movedRef === null) return state
       const next = withBlocks(state, () => blocks)
+      const targetId = movedRef.subQuestionId ?? movedRef.blockId
       return {
         ...next,
-        selectedBlockId: movedRef.blockId,
+        selectedBlockId: targetId,
         revision: state.revision + 1,
         focusRequest: {
-          blockId: movedRef.blockId,
+          blockId: targetId,
           field: figureFieldId(listKeyOf(movedRef), movedRef.figureIndex),
           paragraph: 0,
           before: '',
@@ -643,7 +651,7 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       const { blocks, moved } = moveImage(state.bundle.project.blocks, action.from, action.to)
       if (moved === null) return state
       const next = withBlocks(state, () => blocks)
-      const targetBlockId = moved.ref.blockId
+      const targetBlockId = moved.ref.subQuestionId ?? moved.ref.blockId
       const field = moved.kind === 'figure' ? figureFieldId(listKeyOf(moved.ref), moved.ref.figureIndex) : `option:${moved.ref.option}`
       return {
         ...next,
@@ -662,7 +670,8 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
     case 'replace-inline': {
       const { ref, inline } = action
       const next = withBlocks(state, (blocks) => mapBlockById(blocks, ref.blockId, (b) => replaceAt(b, ref.path, inline) as Block))
-      return { ...next, selectedBlockId: ref.blockId, revision: state.revision + 1 }
+      const keepSubSelected = findSubQuestion(next.bundle.project.blocks, state.selectedBlockId)?.parent.id === ref.blockId
+      return { ...next, selectedBlockId: keepSubSelected ? state.selectedBlockId : ref.blockId, revision: state.revision + 1 }
     }
     case 'refresh-inspector':
       return { ...state, revision: state.revision + 1 }
@@ -733,6 +742,8 @@ function replaceAt(obj: unknown, path: ReadonlyArray<string | number>, value: un
   const record = obj as Record<string, unknown>
   return { ...record, [head]: replaceAt(record[head as string], rest, value) }
 }
+
+export { findSubQuestion, mapSubQuestionById, type LocatedSubQuestion }
 
 /** 按 ID 修改内容块：顶层的块，或综合题中的小题 */
 export function mapBlockById(blocks: Block[], id: string, fn: (b: Block) => Block): Block[] {

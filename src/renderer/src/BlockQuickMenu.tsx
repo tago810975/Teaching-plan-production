@@ -13,6 +13,7 @@ import { difficultyOf, type FormatPreset } from '@core/presets'
 import { plainText } from '@core/model/factory'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
 import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, QuestionBlock, QuestionLayout, TocLeader } from '@core/model/types'
+import type { LocatedSubQuestion } from '@core/model/sub-questions'
 import type { EditorAction } from './state/store'
 import { useBlockClipboard } from './state/blockClipboard'
 import { useShortcuts } from './state/shortcuts'
@@ -311,6 +312,90 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
           )}
         </div>
       )}
+    </QuickPopover>
+  )
+}
+
+/** 附属小问的右键快捷菜单 */
+export function SubQuestionQuickMenu({
+  located,
+  parentNumber,
+  x,
+  y,
+  dispatch,
+  onClose,
+  stage = false
+}: {
+  located: LocatedSubQuestion
+  parentNumber?: string
+  x: number
+  y: number
+  dispatch: Dispatch<EditorAction>
+  onClose: () => void
+  stage?: boolean
+}) {
+  const { parent, sub, index } = located
+  const hasOptions = (sub.options?.length ?? 0) > 0
+  const totalSubs = parent.question.subQuestions.length
+  const titleText = `${parentNumber !== undefined && parentNumber !== '' ? `${parentNumber} ` : ''}小问 (${index + 1})`
+  return (
+    <QuickPopover x={x} y={y} title={titleText} label="小问快捷菜单" onClose={onClose} stage={stage}>
+      {hasOptions && (
+        <Row label="选项">
+          <Choice<OptionColumns>
+            value={sub.optionColumns ?? 'auto'}
+            options={[
+              ['auto', '自动'],
+              [1, '每行 1 项'],
+              [2, '2 项'],
+              [4, '4 项']
+            ]}
+            onChange={(optionColumns) =>
+              dispatch({
+                type: 'update-block',
+                blockId: parent.id,
+                update: (b) =>
+                  b.type === 'question'
+                    ? {
+                        ...b,
+                        question: {
+                          ...b.question,
+                          subQuestions: b.question.subQuestions.map((s) => (s.id === sub.id ? { ...s, optionColumns } : s))
+                        }
+                      }
+                    : b
+              })
+            }
+          />
+        </Row>
+      )}
+      <div className="quick-menu-actions">
+        <button type="button" disabled={index <= 0} onClick={() => dispatch({ type: 'move-block', blockId: sub.id, delta: -1 })}>
+          ↑ 上移
+        </button>
+        <button type="button" disabled={index >= totalSubs - 1} onClick={() => dispatch({ type: 'move-block', blockId: sub.id, delta: 1 })}>
+          ↓ 下移
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            dispatch({ type: 'select', blockId: parent.id })
+            onClose()
+          }}
+        >
+          进入所属大题
+        </button>
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            dispatch({ type: 'delete-block', blockId: sub.id })
+            onClose()
+          }}
+        >
+          删除
+        </button>
+      </div>
     </QuickPopover>
   )
 }

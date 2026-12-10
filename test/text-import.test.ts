@@ -90,12 +90,12 @@ describe('真实题目图片的转写（test/fixtures/image-import，来自用�
     expect(qs[3]!.kind).toBe('multi-choice')
   })
 
-  it('例题：小问自己的选项跟在小问后面；小问里的①②保留；二维码提示去掉', () => {
+  it('例题：小问自己的选项归入小问 options；小问里的①②保留；二维码提示去掉', () => {
     const r = load('例题-质谱仪回旋加速器.txt')
     const qs = questions(r)
     expect(qs.map((q) => q.subQuestions.length)).toEqual([4, 2])
     expect(qs.every((q) => q.options.length === 0)).toBe(true)
-    expect(plainText(qs[0]!.subQuestions[1]!.content)).toContain('A．电量和质量')
+    expect(qs[0]!.subQuestions[1]!.options?.map((o) => `${o.label}．${plainText([o.content])}`)[0]).toContain('A．电量和质量')
     expect(plainText(qs[1]!.subQuestions[1]!.content)).toMatch(/①它们的最大速度[\s\S]*②加速氘核/)
     expect(count(qs[0]!.subQuestions[0]!.content, 'blank')).toBe(2)
     expect(JSON.stringify(r.blocks)).not.toContain('扫码')

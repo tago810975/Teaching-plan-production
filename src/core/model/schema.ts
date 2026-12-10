@@ -156,7 +156,17 @@ const question = z.object({
   figures: z.array(figure),
   tables: z.array(questionTable).optional(),
   options: z.array(z.object({ label: z.string(), content: richParagraph })),
-  subQuestions: z.array(z.object({ id: z.string(), content: richText })),
+  subQuestions: z.array(
+    z.object({
+      id: z.string(),
+      content: richText,
+      options: z.array(z.object({ label: z.string(), content: richParagraph })).optional(),
+      figures: z.array(figure).optional(),
+      optionColumns: z.union([z.literal('auto'), z.literal(1), z.literal(2), z.literal(4)]).optional(),
+      optionStops: optionStops.optional(),
+      multiChoice: z.boolean().optional()
+    })
+  ),
   answer: richText,
   knowledgePoints: z.array(z.string()),
   keyPoint: z.string().optional(),

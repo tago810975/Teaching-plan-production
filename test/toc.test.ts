@@ -142,8 +142,8 @@ describe('目录（TOC）排版、动态页码与 Word 导出', () => {
     expect(footer1).not.toContain('NUMPAGES')
   })
 
-  it('工程文件编解码保留 TocBlock 与 includeInToc（格式版本 26）', async () => {
-    expect(CURRENT_FORMAT_VERSION).toBe(26)
+  it('工程文件编解码保留 TocBlock 与 includeInToc（格式版本 >= 26）', async () => {
+    expect(CURRENT_FORMAT_VERSION).toBeGreaterThanOrEqual(26)
     const bundle = createEmptyBundle()
     bundle.project.blocks = [
       createToc({ entrySizeHalfPt: 22, leader: 'underscore', separateSection: false }),

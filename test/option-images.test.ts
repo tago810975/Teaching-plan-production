@@ -135,11 +135,12 @@ describe('选项图片：排版与预览', () => {
   it('样例中的图片选项题：统一大小后各图宽高比不变、都放进基准框内', async () => {
     const r = await importDocx(new Uint8Array(readFileSync('reference/samples/2026秋季高二物理东湖_期中试卷分析/教案_T_期中试卷分析.docx')))
     const qs = r.blocks.flatMap((b) => (b.type === 'question' ? [b] : b.type === 'composite' ? b.items : []))
-    const withImages = qs.filter((b) => optionImages(b.question).length > 0)
+    const targets = qs.flatMap((b) => [b.question, ...b.question.subQuestions])
+    const withImages = targets.filter((t) => optionImages(t).length > 0)
     expect(withImages.length).toBe(4)
-    for (const b of withImages) {
-      const next = unifyOptionImages(b.question)
-      const ref = optionImages(b.question)[0]!.image
+    for (const t of withImages) {
+      const next = unifyOptionImages(t)
+      const ref = optionImages(t)[0]!.image
       for (const x of optionImages(next)) {
         expect(x.image.widthEmu).toBeLessThanOrEqual(ref.widthEmu + 1)
         expect(x.image.heightEmu).toBeLessThanOrEqual(ref.heightEmu + 1)

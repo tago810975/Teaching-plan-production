@@ -78,6 +78,8 @@ export interface FloatingTable {
  */
 export interface OptionImageRef {
   blockId: string
+  /** 属于小问选项时为该小问 ID；不写时属于大题 options */
+  subQuestionId?: string
   option: number
   inline: number
 }
@@ -85,6 +87,8 @@ export interface OptionImageRef {
 /** 图片在工程数据中的位置：所在内容（块或综合题中的小题）的 ID 与 figures 中的序号 */
 export interface FigureRef {
   blockId: string
+  /** 属于小问插图时为该小问 ID；不写时属于大题 / 知识点 / 综合题 */
+  subQuestionId?: string
   figureIndex: number
   /** 答案 / 解析中的插图（question.answerFigures / analysisFigures）；不写为 figures */
   list?: FigureListName

@@ -11,7 +11,8 @@ import {
 } from './outline-folding'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
 import { plainText } from '@core/model/factory'
-import type { Block } from '@core/model/types'
+import { findSubQuestion } from '@core/model/sub-questions'
+import type { Block, QuestionBlock } from '@core/model/types'
 import { difficultyOf, type FormatPreset } from '@core/presets'
 import { HEADER_SELECTION, LAYOUT_SELECTION, type EditorAction } from '../state/store'
 import { CollageText } from '../theme/CollageText'
@@ -94,9 +95,11 @@ export function Outline({
     dispatch({ type: 'select', blockId: id })
     onBlockMenu(id, e.clientX, e.clientY)
   }
-  // 上移、下移：顶层块在大纲中移动；综合题中的小题在综合题内移动
-  const parent = blocks.find((b) => b.type === 'composite' && b.items.some((it) => it.id === selectedBlockId))
-  const siblings: Array<{ id: string }> = parent?.type === 'composite' ? parent.items : blocks
+  // 上移、下移：附属小问在所属大题内移动；综合题小题在综合题内移动；顶层块在顶层移动
+  const subLoc = findSubQuestion(blocks, selectedBlockId)
+  const parent = subLoc !== null ? null : blocks.find((b) => b.type === 'composite' && b.items.some((it) => it.id === selectedBlockId))
+  const siblings: Array<{ id: string }> =
+    subLoc !== null ? subLoc.parent.question.subQuestions : parent?.type === 'composite' ? parent.items : blocks
   const selectedIndex = siblings.findIndex((b) => b.id === selectedBlockId)
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set())
   const [settingsCollapsed, setSettingsCollapsed] = useState<boolean>(loadSettingsCollapsed)
@@ -223,6 +226,49 @@ export function Outline({
               }
             }
             const showNested = block.type === 'composite' && !fold.hiddenCompositeItems.has(block.id)
+            const renderSubQuestions = (qBlock: QuestionBlock, insideComposite: boolean) =>
+              qBlock.question.subQuestions.length === 0 || fold.hiddenSubQuestions.has(qBlock.id)
+                ? []
+                : qBlock.question.subQuestions.map((sq, sqIdx) => {
+                    const isSubSel = sq.id === selectedBlockId
+                    const isSubCut = cutBlockIds?.has(qBlock.id) === true
+                    const subText = summary(plainText(sq.content)) || ((sq.options?.length ?? 0) > 0 ? '（选择题小问）' : '（空小问）')
+                    const badge = [
+                      (sq.options?.length ?? 0) > 0 ? `${sq.options!.length}选` : '',
+                      (sq.figures?.length ?? 0) > 0 ? `${sq.figures!.length}图` : ''
+                    ]
+                      .filter(Boolean)
+                      .join('·')
+                    return (
+                      <li
+                        key={sq.id}
+                        data-sub-question-id={sq.id}
+                        className={[
+                          'outline-subquestion',
+                          drag?.blockId === qBlock.id ? 'is-dragging' : '',
+                          isSubCut ? 'is-cut' : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                      >
+                        <button
+                          type="button"
+                          className={`outline-item outline-item--subquestion${insideComposite ? ' outline-item--subquestion-nested' : ''}${isSubSel ? ' is-selected' : ''}`}
+                          title="点击选中编辑小问内容、选项与插图；右键打开小问快捷菜单"
+                          onContextMenu={menu(sq.id)}
+                          onClick={() => {
+                            onClearMultiSelect?.()
+                            dispatch({ type: 'select', blockId: sq.id })
+                            onReveal?.(sq.id)
+                          }}
+                        >
+                          <span className="outline-no">({sqIdx + 1})</span>
+                          <span className="outline-text">{subText}</span>
+                          {badge !== '' && <span className="outline-fold-count">{badge}</span>}
+                        </button>
+                      </li>
+                    )
+                  })
             return [
               <li
                 key={block.id}
@@ -261,7 +307,9 @@ export function Outline({
                       }}
                       onClick={mainClick}
                     >
+                      {isQ && <span className="outline-no">{questionNumbers.get(block.id) ?? ''}</span>}
                       <span className="outline-text">{label}</span>
+                      {isQ && <Difficulty {...difficultyOf(block.question, preset)} />}
                       {(block.type === 'section' || block.type === 'paragraph') && block.onlyIn !== undefined && (
                         <span className="outline-fold-count" title={block.onlyIn === 'teacher' ? '仅在教案中显示' : '仅在学案中显示'}>
                           {block.onlyIn === 'teacher' ? '仅教案' : '仅学案'}
@@ -297,12 +345,17 @@ export function Outline({
                   </button>
                 )}
               </li>,
+              ...(block.type === 'question' ? renderSubQuestions(block, false) : []),
               // 综合题的小题：缩进列在综合题之下；拖综合题时一起移动，也可单独拖进拖出
               ...(showNested
-                ? block.items.map((item, itemIndex) => {
+                ? block.items.flatMap((item, itemIndex) => {
                     const isSubMulti = multiSet?.has(item.id) ?? false
                     const isSubSel = item.id === selectedBlockId || isSubMulti
-                    return (
+                    const itemSubs = item.question.subQuestions.length > 0
+                    const itemFolded = itemSubs && collapsedIds.has(item.id)
+                    const itemCount = fold.childCounts.get(item.id) ?? 0
+                    const itemLabel = describe(item)
+                    return [
                       <li
                         key={item.id}
                         data-drag-id={item.id}
@@ -316,31 +369,81 @@ export function Outline({
                           .filter(Boolean)
                           .join(' ')}
                       >
-                        <button
-                          type="button"
-                          className={`outline-item outline-item--question outline-item--nested${isSubSel ? ' is-selected' : ''}${isSubMulti ? ' is-multi-selected' : ''}`}
-                          title="点击选中（支持 Shift 连选、Ctrl 多选）；长按拖动可移出或移进综合题；右键快捷或批量操作"
-                          onPointerDown={(e) => onItemPointerDown(e, item.id, describe(item), true)}
-                          onMouseDown={(e) => {
-                            if (e.shiftKey) e.preventDefault()
-                          }}
-                          onContextMenu={menu(item.id)}
-                          onClick={(e) => {
-                            if (consumeClick()) return
-                            if (onSelectQuestion !== undefined) {
-                              onSelectQuestion(item.id, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })
-                            } else {
-                              dispatch({ type: 'select', blockId: item.id })
-                              onReveal?.(item.id)
-                            }
-                          }}
-                        >
-                          <span className="outline-no">{questionNumbers.get(item.id) ?? ''}</span>
-                          <span className="outline-text">{describe(item)}</span>
-                          <Difficulty {...difficultyOf(item.question, preset)} />
-                        </button>
-                      </li>
-                    )
+                        {itemSubs ? (
+                          <div
+                            className={`outline-item outline-item--question outline-item--nested outline-item--foldable${isSubSel ? ' is-selected' : ''}${isSubMulti ? ' is-multi-selected' : ''}${itemFolded ? ' is-collapsed' : ''}`}
+                            onContextMenu={menu(item.id)}
+                          >
+                            <button
+                              type="button"
+                              className="outline-toggle"
+                              aria-expanded={!itemFolded}
+                              aria-label={itemFolded ? `展开“${itemLabel}”` : `收起“${itemLabel}”`}
+                              title={itemFolded ? '展开' : '收起'}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setCollapsedIds((prev) => toggleFoldId(prev, item.id))
+                              }}
+                            >
+                              {itemFolded ? '▸' : '▾'}
+                            </button>
+                            <button
+                              type="button"
+                              className="outline-main"
+                              title="点击选中（支持 Shift 连选、Ctrl 多选）；长按拖动可移出或移进综合题；右键快捷或批量操作"
+                              onPointerDown={(e) => onItemPointerDown(e, item.id, itemLabel, true)}
+                              onMouseDown={(e) => {
+                                if (e.shiftKey) e.preventDefault()
+                              }}
+                              onClick={(e) => {
+                                if (consumeClick()) return
+                                if (onSelectQuestion !== undefined) {
+                                  onSelectQuestion(item.id, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })
+                                } else {
+                                  dispatch({ type: 'select', blockId: item.id })
+                                  onReveal?.(item.id)
+                                }
+                              }}
+                            >
+                              <span className="outline-no">{questionNumbers.get(item.id) ?? ''}</span>
+                              <span className="outline-text">{itemLabel}</span>
+                              <Difficulty {...difficultyOf(item.question, preset)} />
+                              {itemFolded && itemCount > 0 && (
+                                <span className="outline-fold-count" title={`已收起 ${itemCount} 项`}>
+                                  {itemCount}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`outline-item outline-item--question outline-item--nested${isSubSel ? ' is-selected' : ''}${isSubMulti ? ' is-multi-selected' : ''}`}
+                            title="点击选中（支持 Shift 连选、Ctrl 多选）；长按拖动可移出或移进综合题；右键快捷或批量操作"
+                            onPointerDown={(e) => onItemPointerDown(e, item.id, itemLabel, true)}
+                            onMouseDown={(e) => {
+                              if (e.shiftKey) e.preventDefault()
+                            }}
+                            onContextMenu={menu(item.id)}
+                            onClick={(e) => {
+                              if (consumeClick()) return
+                              if (onSelectQuestion !== undefined) {
+                                onSelectQuestion(item.id, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })
+                              } else {
+                                dispatch({ type: 'select', blockId: item.id })
+                                onReveal?.(item.id)
+                              }
+                            }}
+                          >
+                            <span className="outline-no">{questionNumbers.get(item.id) ?? ''}</span>
+                            <span className="outline-text">{itemLabel}</span>
+                            <Difficulty {...difficultyOf(item.question, preset)} />
+                          </button>
+                        )}
+                      </li>,
+                      ...renderSubQuestions(item, true)
+                    ]
                   })
                 : [])
             ]

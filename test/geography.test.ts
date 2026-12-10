@@ -239,7 +239,7 @@ describe('Word 导入：图片项目符号与地理讲义结构识别', () => {
     const q = (res.blocks.find((b): b is QuestionBlock => b.type === 'question'))!.question
     expect(q.options).toEqual([])
     expect(q.subQuestions).toHaveLength(2)
-    expect(plainText(q.subQuestions[0]!.content)).toContain('A．植被和土壤')
+    expect(q.subQuestions[0]!.options?.map((o) => `${o.label}．${plainText([o.content])}`)).toContain('A．植被和土壤')
     expect(plainText(q.answer)).toContain('（2）标注如下：')
     expect(q.answerFigures).toHaveLength(1)
     expect(q.origin).toBe('模拟试题')
@@ -292,9 +292,15 @@ describe.skipIf(!existsSync(REAL_GEO_DOCX) || !existsSync(REAL_GEO_TEMPLATE_DIR)
     // 30 道典型例题/课堂练习大题 + 3 道【例1】～【例3】
     expect(imported.questionCount).toBe(33)
 
-    // 第 1 课 典型例题第 1 题的“中国苹果”（课堂练习第 1 题）等小问内嵌选项保持顺序
+    // 第 1 课 典型例题第 1 题的“中国苹果”（课堂练习第 1 题）等小问内嵌选项保持顺序并归入小问自身 options
     const questions = imported.blocks.filter((b): b is QuestionBlock => b.type === 'question')
-    expect(questions.some((q) => q.question.subQuestions.some((sq) => plainText(sq.content).includes('C．气候和地貌')))).toBe(true)
+    expect(
+      questions.some((q) =>
+        q.question.subQuestions.some((sq) =>
+          (sq.options ?? []).some((opt) => opt.label === 'C' && plainText([opt.content]).includes('气候和地貌'))
+        )
+      )
+    ).toBe(true)
 
     const project = createEmptyProject()
     project.blocks = imported.blocks

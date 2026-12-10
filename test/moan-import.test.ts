@@ -364,8 +364,8 @@ describe('知识点、答案、解析中的图片', () => {
   })
 })
 
-describe('题干中间的选项表格与普通数据表格', () => {
-  it('题干小问下的选项表格去掉表格只留选项内容，同时保留实验数据等普通表格', () => {
+describe('题干中间的小问、选项表格与普通数据表格', () => {
+  it('小问拆成附属小问，小问下的选项表格转为小问自身 options，实验数据等普通表格保留', () => {
     const show = {
       teachingPlan: { id: 1, name: '电解质溶液' },
       mainTeachingPlanExtra: [
@@ -386,19 +386,21 @@ describe('题干中间的选项表格与普通数据表格', () => {
     const r = convertMoanPlan(show, new Map(), [])
     const q = r.blocks.find((b) => b.type === 'question')!
     if (q.type !== 'question') throw new Error()
-    // 第一个实验数据表格必须保留
-    const tables = q.question.stem.flatMap((p) => p.inlines).filter((i) => i.type === 'table')
-    expect(tables).toHaveLength(1)
-    // 第二个选项表格已拆成普通段落，且保留顺序
-    expect(q.question.stem.map((p) => plainText([p]))).toEqual([
-      '（1）实验设计如下：',
-      '[表格]',
-      '（2）下列说法正确的是______。',
-      'A. 测其 pH=2',
-      'B. 测其 pH>7',
-      'C. 稀释 100 倍',
-      'D. 收集到 224mL',
-      '（3）继续实验。'
+    expect(q.question.options).toEqual([])
+    expect(q.question.subQuestions).toHaveLength(3)
+    // 第 (1) 小问内的实验数据表格保留
+    const sub0Tables = q.question.subQuestions[0]!.content.flatMap((p) => p.inlines).filter((i) => i.type === 'table')
+    expect(sub0Tables).toHaveLength(1)
+    expect(q.question.subQuestions[0]!.content.map((p) => plainText([p]))).toEqual(['实验设计如下：', '[表格]'])
+    // 第 (2) 小问下的选项表格转为小问独立选项（1 列）
+    expect(plainText(q.question.subQuestions[1]!.content)).toBe('下列说法正确的是______。')
+    expect(q.question.subQuestions[1]!.optionColumns).toBe(1)
+    expect(q.question.subQuestions[1]!.options?.map((o) => `${o.label}:${plainText([o.content])}`)).toEqual([
+      'A:测其 pH=2',
+      'B:测其 pH>7',
+      'C:稀释 100 倍',
+      'D:收集到 224mL'
     ])
+    expect(plainText(q.question.subQuestions[2]!.content)).toBe('继续实验。')
   })
 })

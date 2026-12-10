@@ -44,7 +44,13 @@ function normalizeQuestion(b: QuestionBlock): QuestionBlock {
       ...q,
       stem: text(q.stem, STYLE_SPECS.question.fontRole),
       options: q.options.map((o) => ({ ...o, content: paragraph(o.content, STYLE_SPECS.option.fontRole) })),
-      subQuestions: q.subQuestions.map((s) => ({ ...s, content: text(s.content, STYLE_SPECS.subQuestion.fontRole) })),
+      subQuestions: q.subQuestions.map((s) => ({
+        ...s,
+        content: text(s.content, STYLE_SPECS.subQuestion.fontRole),
+        ...(s.options !== undefined
+          ? { options: s.options.map((o) => ({ ...o, content: paragraph(o.content, STYLE_SPECS.option.fontRole) })) }
+          : {})
+      })),
       answer: text(q.answer, STYLE_SPECS.answer.fontRole),
       analysis: text(q.analysis, STYLE_SPECS.analysis.fontRole)
     }

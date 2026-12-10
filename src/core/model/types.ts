@@ -195,6 +195,16 @@ export interface QuestionTable {
 export interface SubQuestion {
   id: string
   content: RichText
+  /** 小问自带的选项（A/B/C/D），紧跟在本小问正文之后排布 */
+  options?: ChoiceOption[]
+  /** 小问自带的插图（排在本小问正文之后、选项右侧或自由位置） */
+  figures?: QuestionFigure[]
+  /** 小问选项的排列列数；缺省为 'auto' */
+  optionColumns?: OptionColumns
+  /** 小问自定义的选项列位置；缺省跟随所属大题或工程版式设置 */
+  optionStops?: OptionStops
+  /** 小问是否为多选题 */
+  multiChoice?: boolean
 }
 
 export type KeepTogether = 'auto' | 'always' | 'never'

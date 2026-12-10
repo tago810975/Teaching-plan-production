@@ -32,7 +32,12 @@ function reidQuestion(q: Question): Question {
   return {
     ...q,
     id: newId(),
-    subQuestions: q.subQuestions.map((sq) => ({ ...sq, id: newId() }))
+    subQuestions: q.subQuestions.map((sq) => ({
+      ...sq,
+      id: newId(),
+      ...(sq.options !== undefined ? { options: sq.options.map((o) => ({ ...o })) } : {}),
+      ...(sq.figures !== undefined ? { figures: sq.figures.map((f) => ({ ...f })) } : {})
+    }))
   }
 }
 

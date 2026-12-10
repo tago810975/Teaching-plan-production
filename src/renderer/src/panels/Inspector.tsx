@@ -59,9 +59,11 @@ import type {
   QuestionFigure,
   RichParagraph,
   RichText,
+  SubQuestion,
   TocBlock,
   TocLeader
 } from '@core/model/types'
+import type { LocatedSubQuestion } from '@core/model/sub-questions'
 import type { EditorAction } from '../state/store'
 import { HeaderForm } from './HeaderForm'
 import type { LineSpacing, PageHeader, ProjectLayout, QuestionFields, Variant } from '@core/model/types'
@@ -70,6 +72,8 @@ import { useMathUpright } from '../state/mathUpright'
 
 interface Props {
   block: Block | null
+  /** 选中大题的附属小问时传入 */
+  subQuestion?: LocatedSubQuestion | null
   /** 不为 null 时表示正在编辑页眉 */
   header: PageHeader | null
   /** 不为 null 时表示正在编辑版式设置 */
@@ -96,7 +100,7 @@ interface Props {
   onJumpBlock?: (blockId: string) => void
 }
 
-export function Inspector({ block, header, layout, assetUrls, dispatch, revision, linkOptionImages = false, projectLayout, preset = getPreset(undefined), sectionIcon = null, questionNumbers = new Map(), blocks = [], blockPageNumbers, onJumpBlock }: Props) {
+export function Inspector({ block, subQuestion = null, header, layout, assetUrls, dispatch, revision, linkOptionImages = false, projectLayout, preset = getPreset(undefined), sectionIcon = null, questionNumbers = new Map(), blocks = [], blockPageNumbers, onJumpBlock }: Props) {
   const format = useFormatTargets()
   if (layout !== null) {
     return (
@@ -115,6 +119,29 @@ export function Inspector({ block, header, layout, assetUrls, dispatch, revision
         <div className="inspector-body">
           <HeaderForm header={header} assetUrls={assetUrls} dispatch={dispatch} />
         </div>
+      </aside>
+    )
+  }
+  if (subQuestion !== null) {
+    return (
+      <aside className="panel inspector" aria-label="属性">
+        <h2 className="panel-title">
+          <CollageText text={`小问 (${subQuestion.index + 1})`} />
+        </h2>
+        <FormatToolbar active={format.active} onApply={format.apply} colors={preset.textColors} />
+        <FormatTargetProvider value={format.provider}>
+        <PresetContext.Provider value={preset}>
+        <div key={`${subQuestion.sub.id}:${revision}`} className="inspector-body">
+          <SubQuestionForm
+            located={subQuestion}
+            assetUrls={assetUrls}
+            dispatch={dispatch}
+            linkOptionImages={linkOptionImages}
+            projectStops={projectLayout?.optionStops ?? DEFAULT_OPTION_STOPS}
+          />
+        </div>
+        </PresetContext.Provider>
+        </FormatTargetProvider>
       </aside>
     )
   }
@@ -1700,17 +1727,34 @@ function QuestionForm({
             )}
           </div>
         )}
-        {q.subQuestions.map((sq, i) => (
+        {q.subQuestions.map((sq, i) => {
+          const meta = [
+            (sq.options?.length ?? 0) > 0 ? `${sq.options!.length} 个选项` : '',
+            (sq.figures?.length ?? 0) > 0 ? `${sq.figures!.length} 张插图` : ''
+          ]
+            .filter(Boolean)
+            .join(' · ')
+          return (
           <div key={sq.id} className="field">
             <div className="field-label-row">
-              <span className="field-label">({i + 1})</span>
-              <button
-                type="button"
-                className="link danger"
-                onClick={() => set({ subQuestions: q.subQuestions.filter((s) => s.id !== sq.id) })}
-              >
-                删除
-              </button>
+              <span className="field-label">({i + 1}){meta !== '' ? ` · ${meta}` : ''}</span>
+              <div className="subquestion-parent-actions">
+                <button
+                  type="button"
+                  className="link"
+                  title="打开此小问的专属编辑面板，管理小问选项与插图"
+                  onClick={() => dispatch({ type: 'select', blockId: sq.id })}
+                >
+                  选项与插图 →
+                </button>
+                <button
+                  type="button"
+                  className="link danger"
+                  onClick={() => set({ subQuestions: q.subQuestions.filter((s) => s.id !== sq.id) })}
+                >
+                  删除
+                </button>
+              </div>
             </div>
             <RichTextField
               fieldId={`sub:${i}`}
@@ -1721,7 +1765,8 @@ function QuestionForm({
               }
             />
           </div>
-        ))}
+          )
+        })}
         <div className="group-actions">
           <button
             type="button"
@@ -1729,11 +1774,239 @@ function QuestionForm({
           >
             添加小问
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              const id = newId()
+              set({
+                subQuestions: [
+                  ...q.subQuestions,
+                  {
+                    id,
+                    content: [],
+                    options: ['A', 'B', 'C', 'D'].map((label) => ({ label, content: { inlines: [] } }))
+                  }
+                ]
+              })
+              dispatch({ type: 'select', blockId: id })
+            }}
+          >
+            添加选择小问
+          </button>
         </div>
       </fieldset>
 
 
       {layoutSection}
+    </>
+  )
+}
+
+// ---------------- 附属小问表单 ----------------
+
+function SubQuestionForm({
+  located,
+  assetUrls,
+  dispatch,
+  linkOptionImages,
+  projectStops
+}: {
+  located: LocatedSubQuestion
+  assetUrls: ReadonlyMap<string, string>
+  dispatch: Dispatch<EditorAction>
+  linkOptionImages: boolean
+  projectStops: OptionStops
+}) {
+  const { parent, sub, index } = located
+  const totalSubs = parent.question.subQuestions.length
+  const opts = sub.options ?? []
+  const figs = sub.figures ?? []
+  const imageSig = optionImageSignature(sub)
+
+  const updateSub = (fn: (sq: SubQuestion) => SubQuestion): void =>
+    dispatch({
+      type: 'update-block',
+      blockId: parent.id,
+      update: (b) =>
+        b.type === 'question'
+          ? {
+              ...b,
+              question: {
+                ...b.question,
+                subQuestions: b.question.subQuestions.map((s) => (s.id === sub.id ? fn(s) : s))
+              }
+            }
+          : b
+    })
+  const setSub = (patch: Partial<SubQuestion>): void => updateSub((s) => ({ ...s, ...patch }))
+  const effectiveStops = sub.optionStops ?? parent.question.layout.optionStops ?? projectStops
+
+  return (
+    <>
+      <div className="subquestion-parent-bar">
+        <button
+          type="button"
+          className="link"
+          onClick={() => dispatch({ type: 'select', blockId: parent.id })}
+        >
+          ← 返回所属大题
+        </button>
+        <div className="subquestion-parent-actions">
+          <button
+            type="button"
+            disabled={index <= 0}
+            onClick={() => dispatch({ type: 'move-block', blockId: sub.id, delta: -1 })}
+          >
+            上移
+          </button>
+          <button
+            type="button"
+            disabled={index >= totalSubs - 1}
+            onClick={() => dispatch({ type: 'move-block', blockId: sub.id, delta: 1 })}
+          >
+            下移
+          </button>
+          <button
+            type="button"
+            className="link danger"
+            onClick={() => dispatch({ type: 'delete-block', blockId: sub.id })}
+          >
+            删除
+          </button>
+        </div>
+      </div>
+
+      <Field
+        label={`小问 (${index + 1}) 内容`}
+        hint="公式写作 $LaTeX$；填空写作 ______；⟦⟧ 中的标记是导入的公式、图片或带格式文字"
+        aside={fontSelect('小问内容', sub.content, STYLE_SPECS.subQuestion.fontRole, (content) => setSub({ content }), dispatch)}
+      >
+        <RichTextField fieldId="content" value={sub.content} rows={4} onChange={(content) => setSub({ content })} />
+      </Field>
+
+      <FigureList
+        blockId={parent.id}
+        subQuestionId={sub.id}
+        title="小问插图"
+        kind="question"
+        paragraphs={sub.content}
+        figures={figs}
+        assetUrls={assetUrls}
+        onChange={(nextFigs) => setSub({ figures: nextFigs.length > 0 ? nextFigs : undefined })}
+        onAddAsset={(asset) => dispatch({ type: 'add-asset', asset })}
+      />
+
+      <fieldset className="group">
+        <legend>小问选项</legend>
+        {opts.length === 0 && <p className="field-hint">没有选项。选择小问请点击下方“添加选项”。</p>}
+        {opts.length > 0 && (
+          <div className="group-font-row">
+            <span>字体</span>
+            {fontSelect(
+              '小问选项',
+              opts.map((o) => o.content),
+              STYLE_SPECS.option.fontRole,
+              (contents) => setSub({ options: opts.map((o, i) => ({ ...o, content: contents[i]! })) }),
+              dispatch
+            )}
+          </div>
+        )}
+        {opts.map((opt, i) => (
+          <div key={`${sub.id}-${opt.label}-${opts.length}-${imageSig}`} className="option-row">
+            <span className="option-label">{opt.label}</span>
+            <ParagraphField
+              fieldId={`option:${i}`}
+              value={opt.content}
+              onChange={(content) => setSub({ options: opts.map((o, j) => (j === i ? { ...o, content } : o)) })}
+            />
+            <button
+              type="button"
+              className="icon-button"
+              title={`删除选项 ${opt.label}`}
+              aria-label={`删除选项 ${opt.label}`}
+              onClick={() => {
+                const next = relabel(opts.filter((_, j) => j !== i))
+                setSub({ options: next.length > 0 ? next : undefined })
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <div className="group-actions">
+          <button
+            type="button"
+            disabled={opts.length >= 8}
+            onClick={() =>
+              setSub({
+                options: [...opts, { label: String.fromCharCode(65 + opts.length), content: { inlines: [] } }]
+              })
+            }
+          >
+            添加选项
+          </button>
+          {opts.length > 0 && (
+            <label className="checkbox checkbox--inline">
+              <input
+                type="checkbox"
+                checked={sub.multiChoice === true}
+                onChange={(e) => setSub({ multiChoice: e.target.checked ? true : undefined })}
+              />
+              多选题
+            </label>
+          )}
+        </div>
+      </fieldset>
+
+      <OptionImageControls
+        blockId={parent.id}
+        subQuestionId={sub.id}
+        question={sub}
+        assetUrls={assetUrls}
+        onUpdate={updateSub}
+        linked={linkOptionImages}
+        onLinkedChange={(value) => dispatch({ type: 'set-link-option-images', value })}
+      />
+
+      {opts.length > 0 && (
+        <fieldset className="group">
+          <legend>选项排列</legend>
+          <Field label="每行项数">
+            <Segmented<OptionColumns>
+              value={sub.optionColumns ?? 'auto'}
+              options={[
+                ['auto', '自动'],
+                [1, '每行 1 项'],
+                [2, '每行 2 项'],
+                [4, '每行 4 项']
+              ]}
+              onChange={(optionColumns) => setSub({ optionColumns })}
+            />
+          </Field>
+          <Field
+            label="选项位置"
+            hint={(() => {
+              const n = resolveOptionColumns(opts, sub.optionColumns ?? 'auto', effectiveStops)
+              return n === 1 ? '现在每行 1 项，不用设置位置。' : `现在每行 ${n} 项。`
+            })()}
+          >
+            <label className="checkbox checkbox--inline">
+              <input
+                type="checkbox"
+                checked={sub.optionStops !== undefined}
+                onChange={(e) => {
+                  if (e.target.checked) setSub({ optionStops: copyStops(effectiveStops) })
+                  else updateSub(({ optionStops: _drop, ...rest }) => rest)
+                }}
+              />
+              本小问单独设置（否则跟随大题或工程版式）
+            </label>
+            {sub.optionStops !== undefined && (
+              <OptionStopsEditor stops={sub.optionStops} onChange={(optionStops) => setSub({ optionStops })} />
+            )}
+          </Field>
+        </fieldset>
+      )}
     </>
   )
 }

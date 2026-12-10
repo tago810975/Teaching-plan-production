@@ -13,7 +13,7 @@
  */
 import { createKnowledge, createQuestion, newId } from '../../model/factory'
 import { imageParagraphsToFigures } from '../../model/figure-lists'
-import type { Block, ChoiceOption, ImageInline, Inline, OptionColumns, QuestionFigure, QuestionKind, RichParagraph, RichText, TableInline } from '../../model/types'
+import type { Block, ChoiceOption, ImageInline, Inline, OptionColumns, QuestionFigure, QuestionKind, RichParagraph, RichText, SubQuestion, TableInline } from '../../model/types'
 import { htmlPlainText, htmlToRich, parseHtml, type HtmlNode } from './html'
 
 export interface MoanItem {
@@ -202,18 +202,66 @@ export function headingText(html: string, sectionNames: readonly string[]): stri
 }
 
 function questionBlock(item: MoanItem, variant: boolean, rich: (html: string | null | undefined, where: string) => RichText, where: string): Block {
-  let stem = rich(item.name, `${where}题干`)
-  // 只有图片的段落作为题图（排在题干下方）
-  const figures: QuestionFigure[] = []
-  stem = stem.filter((p) => {
-    if (p.inlines.length > 0 && p.inlines.every((i) => i.type === 'image')) {
-      for (const i of p.inlines) if (i.type === 'image') figures.push({ assetId: i.assetId, widthEmu: i.widthEmu, heightEmu: i.heightEmu, placement: 'below' })
-      return false
+  const rawStem = rich(item.name, `${where}题干`)
+  const firstSubIdx = rawStem.findIndex(startsSubQuestion)
+  let body: RichText
+  let options: ChoiceOption[]
+  let optionColumns: OptionColumns | undefined
+  let figures: QuestionFigure[] = []
+  let subQuestions: SubQuestion[] = []
+
+  if (firstSubIdx === -1) {
+    // 无小问：保持原逻辑（独立图片 → 题图，末尾选项 → 大题 options）
+    const extractedImgs = extractStandaloneImages(rawStem)
+    figures = extractedImgs.figures
+    const extracted = extractOptions(extractedImgs.paragraphs)
+    body = unwrapOptionTables(extracted.stem)
+    options = extracted.options
+    optionColumns = extracted.optionColumns
+  } else {
+    const headRaw = rawStem.slice(0, firstSubIdx)
+    const headImgs = extractStandaloneImages(headRaw)
+    figures = headImgs.figures
+    const headExtracted = extractOptions(headImgs.paragraphs)
+    body = unwrapOptionTables(headExtracted.stem)
+    options = headExtracted.options
+    optionColumns = headExtracted.optionColumns
+
+    const subGroups: RichParagraph[][] = []
+    for (let i = firstSubIdx; i < rawStem.length; i++) {
+      const p = rawStem[i]!
+      if (startsSubQuestion(p)) subGroups.push([stripSubQuestionPrefix(p)])
+      else if (subGroups.length > 0) subGroups[subGroups.length - 1]!.push(p)
     }
-    return true
-  })
-  const { stem: extractedBody, options, optionColumns } = extractOptions(stem)
-  const body = unwrapOptionTables(extractedBody)
+    subQuestions = subGroups.map((group): SubQuestion => {
+      const imgs = extractStandaloneImages(group)
+      const extracted = extractOptions(imgs.paragraphs)
+      const content = unwrapOptionTables(extracted.stem)
+      const sqText = content.map(plainParaText).join('')
+      const sqFigures: QuestionFigure[] = imgs.items.map((item): QuestionFigure => {
+        const isAfterOptions = extracted.options.length > 0 && item.textCountAfter > extracted.stem.length
+        if (isAfterOptions) {
+          return { assetId: item.img.assetId, widthEmu: item.img.widthEmu, heightEmu: item.img.heightEmu, placement: 'below-all' }
+        }
+        const anchor = Math.min(Math.max(0, item.textCountAfter - 1), Math.max(0, content.length - 1))
+        return {
+          assetId: item.img.assetId,
+          widthEmu: item.img.widthEmu,
+          heightEmu: item.img.heightEmu,
+          placement: 'below',
+          ...(anchor > 0 ? { anchorParagraph: anchor } : {})
+        }
+      })
+      return {
+        id: newId(),
+        content,
+        ...(extracted.options.length > 0 ? { options: extracted.options } : {}),
+        ...(sqFigures.length > 0 ? { figures: sqFigures } : {}),
+        ...(extracted.optionColumns !== undefined ? { optionColumns: extracted.optionColumns } : {}),
+        ...(extracted.options.length > 0 && /多选|不定项/.test(sqText) ? { multiChoice: true } : {})
+      }
+    })
+  }
   const split = splitReview(rich(item.review_topic, `${where}解析`))
   const review = split.review
   // 答案、解析中单独成段的图片作为答案插图 / 解析插图（先取出图片，再在解析第一段前加【解析】）
@@ -228,6 +276,7 @@ function questionBlock(item: MoanItem, variant: boolean, rich: (html: string | n
     kind: kindOf(body, options),
     stem: body,
     options,
+    ...(subQuestions.length > 0 ? { subQuestions } : {}),
     figures,
     answer,
     analysis,
@@ -248,6 +297,52 @@ function questionBlock(item: MoanItem, variant: boolean, rich: (html: string | n
     layout: { studentSpaceLines: Math.max(0, item.blankArea ?? 0), pageBreakBefore: item.paging === 1, ...(optionColumns !== undefined ? { optionColumns } : {}) }
   })
   return { id: newId(), type: 'question', question: q }
+}
+
+const SUB_QUESTION_START = /^\s*(?:[（(]\s*\d{1,2}\s*[）)]|[\u2474-\u2487])\s*/
+
+function plainParaText(p: RichParagraph): string {
+  return p.inlines.map((i) => (i.type === 'text' ? i.text : '')).join('')
+}
+
+function startsSubQuestion(p: RichParagraph): boolean {
+  return SUB_QUESTION_START.test(plainParaText(p))
+}
+
+function stripSubQuestionPrefix(p: RichParagraph): RichParagraph {
+  const [first, ...rest] = p.inlines
+  if (first?.type !== 'text') return p
+  const text = first.text.replace(SUB_QUESTION_START, '')
+  return { ...p, inlines: text === '' ? rest : [{ ...first, text }, ...rest] }
+}
+
+function extractStandaloneImages(stem: RichText): {
+  paragraphs: RichText
+  figures: QuestionFigure[]
+  items: Array<{ img: ImageInline; textCountAfter: number }>
+} {
+  const figures: QuestionFigure[] = []
+  const items: Array<{ img: ImageInline; textCountAfter: number }> = []
+  const paragraphs: RichText = []
+  for (const p of stem) {
+    if (p.inlines.length > 0 && p.inlines.every((i) => i.type === 'image')) {
+      for (const i of p.inlines) {
+        if (i.type === 'image') {
+          items.push({ img: i, textCountAfter: paragraphs.length })
+          figures.push({
+            assetId: i.assetId,
+            widthEmu: i.widthEmu,
+            heightEmu: i.heightEmu,
+            placement: 'below',
+            ...(paragraphs.length > 1 ? { anchorParagraph: paragraphs.length - 1 } : {})
+          })
+        }
+      }
+    } else {
+      paragraphs.push(p)
+    }
+  }
+  return { paragraphs, figures, items }
 }
 
 const REVIEW_START = /^\s*审题\s*[:：]\s*/

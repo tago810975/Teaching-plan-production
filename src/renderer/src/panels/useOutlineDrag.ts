@@ -86,8 +86,8 @@ export function useOutlineDrag(
           nested: false
         }
       }
-      // 题目：顶层条目与小题都参与；指针落在某行内时统一把插入线显示在该行上方，移出最末行底部后显示在最后
-      const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > li'))
+      // 题目：顶层条目与小题都参与（跳过仅用于大纲展示的附属小问行）；指针落在某行内时统一把插入线显示在该行上方，移出最末行底部后显示在最后
+      const rows = Array.from(list.querySelectorAll<HTMLElement>(':scope > li:not([data-sub-question-id])'))
       const selfIndex = rows.findIndex((row) => row.dataset.dragId === draggedId)
       const selfRow = selfIndex !== -1 ? rows[selfIndex] : undefined
       // 刚进入长按拖拽时，统一将插入线显示在当前被按住的题目上方（无位移原位）

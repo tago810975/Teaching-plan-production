@@ -10,15 +10,17 @@ import { useContext, useState } from 'react'
 import { optionFigureRef } from '@core/model/figure-refs'
 import { optionImages, removeOptionImage, resizeOptionImage, scaleOptionImages, unifyOptionImages } from '@core/model/option-images'
 import type { EnhanceMode, EnhanceOptions } from '@core/image/enhance'
-import type { Question } from '@core/model/types'
+import type { ChoiceOption } from '@core/model/types'
 import { FigureActionsContext } from '../figures/figure-actions'
 import { assetMime } from '../preview/assets'
 
-interface Props {
+interface Props<T extends { options?: ChoiceOption[] }> {
   blockId?: string
-  question: Question
+  /** 属于小问选项时为小问 ID */
+  subQuestionId?: string
+  question: T
   assetUrls: ReadonlyMap<string, string>
-  onUpdate: (fn: (q: Question) => Question) => void
+  onUpdate: (fn: (q: T) => T) => void
   /** 预览中拖动一张时是否全部一起缩放 */
   linked: boolean
   onLinkedChange: (value: boolean) => void
@@ -30,7 +32,15 @@ const STEP = 0.1
 
 const cm = (emu: number): number => Math.round((emu / EMU_PER_CM) * 100) / 100
 
-export function OptionImageControls({ blockId, question, assetUrls, onUpdate, linked, onLinkedChange }: Props) {
+export function OptionImageControls<T extends { options?: ChoiceOption[] }>({
+  blockId,
+  subQuestionId,
+  question,
+  assetUrls,
+  onUpdate,
+  linked,
+  onLinkedChange
+}: Props<T>) {
   const actions = useContext(FigureActionsContext)
   const images = optionImages(question)
   const [reference, setReference] = useState(0)
@@ -38,10 +48,16 @@ export function OptionImageControls({ blockId, question, assetUrls, onUpdate, li
   const [note, setNote] = useState<string | null>(null)
   if (images.length === 0) return null
   const ref = images[Math.min(reference, images.length - 1)]!
+  const makeOptRef = (option: number, inline: number) => ({
+    blockId: blockId ?? '',
+    ...(subQuestionId !== undefined ? { subQuestionId } : {}),
+    option,
+    inline
+  })
   /** 同一选项里有多张图时，在字母后加序号区分 */
   const name = (i: number): string => {
     const x = images[i]!
-    const label = question.options[x.option]?.label ?? '?'
+    const label = (question.options ?? [])[x.option]?.label ?? '?'
     const sameOption = images.filter((y) => y.option === x.option)
     return sameOption.length > 1 ? `${label}${sameOption.indexOf(x) + 1}` : label
   }
@@ -52,7 +68,7 @@ export function OptionImageControls({ blockId, question, assetUrls, onUpdate, li
     setSharpening(key)
     setNote(null)
     try {
-      const r = await actions.sharpen([optionFigureRef({ blockId, option: optIndex, inline: inlineIndex })], mode, options)
+      const r = await actions.sharpen([optionFigureRef(makeOptRef(optIndex, inlineIndex))], mode, options)
       if (r.done === 0 && r.skipped > 0) setNote('矢量图本来就清晰，不需要变清晰或调色。')
     } finally {
       setSharpening(null)
@@ -64,7 +80,7 @@ export function OptionImageControls({ blockId, question, assetUrls, onUpdate, li
       <legend>选项图片</legend>
       {images.map((x, i) => {
         const key = `${x.option}-${x.inline}`
-        const optRef = blockId !== undefined ? optionFigureRef({ blockId, option: x.option, inline: x.inline }) : undefined
+        const optRef = blockId !== undefined ? optionFigureRef(makeOptRef(x.option, x.inline)) : undefined
         const vector = (assetMime(x.image.assetId) ?? '').includes('svg')
         return (
           <div key={key} className="option-image-row">
@@ -152,7 +168,7 @@ export function OptionImageControls({ blockId, question, assetUrls, onUpdate, li
                 className="figure-btn"
                 disabled={actions === null || blockId === undefined}
                 title="把这张选项图片转移到其他题目、题图、答案/解析或其他选项"
-                onClick={() => blockId !== undefined && actions?.openTransfer({ kind: 'option', ref: { blockId, option: x.option, inline: x.inline } })}
+                onClick={() => blockId !== undefined && actions?.openTransfer({ kind: 'option', ref: makeOptRef(x.option, x.inline) })}
               >
                 转移…
               </button>

@@ -118,7 +118,7 @@ export function Preview({
         ? undefined
         : {
             onResize: onOptionImageResize,
-            onDraft: (ref, scale, group) => setGroupDraft(scale !== null && group ? { blockId: ref.blockId, scale } : null),
+            onDraft: (ref, scale, group) => setGroupDraft(scale !== null && group ? { blockId: ref.subQuestionId ?? ref.blockId, scale } : null),
             groupByDefault: linkOptionImages
           },
     [onOptionImageResize, linkOptionImages]

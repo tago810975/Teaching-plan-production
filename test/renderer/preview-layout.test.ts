@@ -22,7 +22,9 @@ import { STYLE_SPECS } from '@core/document/styles'
 import { A4_PAGE } from '@core/document/units'
 import { createEmptyProject, createQuestion, newId, para } from '@core/model/factory'
 import { getPreset, layoutFromPreset } from '@core/presets'
+import { findSubQuestion } from '@core/model/sub-questions'
 import { Inspector } from '../../src/renderer/src/panels/Inspector'
+import { Outline } from '../../src/renderer/src/panels/Outline'
 import { DocParagraphView } from '../../src/renderer/src/preview/DocParagraphView'
 import { validTableSplitRowIndices } from '../../src/renderer/src/preview/layout'
 import { PageHeaderView } from '../../src/renderer/src/preview/PageHeaderView'
@@ -244,5 +246,65 @@ describe('预览段落排版细节与导出一致', () => {
     )
     const splitTableGroup = /<fieldset class="group"><legend>表格<\/legend>[\s\S]*?<\/fieldset>/.exec(splitHtml)?.[0] ?? ''
     expect(splitTableGroup.match(/aria-checked="true"[^>]*>允许跨页（节省纸张）<\/button>/g)).toHaveLength(2)
+  })
+
+  it('大纲显示附属小问层级，选中附属小问时属性面板显示小问选项与插图编辑', () => {
+    const project = createEmptyProject()
+    project.blocks = [
+      {
+        id: 'q1',
+        type: 'question',
+        question: createQuestion({
+          kind: 'solve',
+          stem: [para('风力发电线框问题')],
+          subQuestions: [
+            { id: 'sq1', content: [para('求频率')] },
+            {
+              id: 'sq2',
+              content: [para('此时（多选）')],
+              multiChoice: true,
+              options: [
+                { label: 'A', content: para('磁通量最小') },
+                { label: 'B', content: para('电流方向改变') }
+              ],
+              figures: [{ assetId: 'fig1', widthEmu: 360000, heightEmu: 240000, placement: 'below-all' }]
+            }
+          ]
+        })
+      }
+    ]
+    const preset = getPreset(project.presetId)
+    const outlineHtml = renderToStaticMarkup(
+      createElement(Outline, {
+        blocks: project.blocks,
+        questionNumbers: new Map([['q1', '22.']]),
+        selectedBlockId: 'sq2',
+        dispatch: () => {},
+        preset
+      })
+    )
+    expect(outlineHtml).toContain('outline-item--question outline-item--foldable')
+    expect(outlineHtml).toContain('outline-item--subquestion is-selected')
+    expect(outlineHtml).toContain('(2)')
+    expect(outlineHtml).toContain('2选·1图')
+
+    const located = findSubQuestion(project.blocks, 'sq2')!
+    const inspHtml = renderToStaticMarkup(
+      createElement(Inspector, {
+        block: null,
+        subQuestion: located,
+        header: null,
+        layout: null,
+        assetUrls: new Map([['fig1', 'data:image/png;base64,AAAA']]),
+        dispatch: () => {},
+        revision: 0,
+        preset
+      })
+    )
+    expect(inspHtml).toContain('小问 (2)')
+    expect(inspHtml).toContain('← 返回所属大题')
+    expect(inspHtml).toContain('<legend>小问插图</legend>')
+    expect(inspHtml).toContain('<legend>小问选项</legend>')
+    expect(inspHtml).toContain('<legend>选项排列</legend>')
   })
 })

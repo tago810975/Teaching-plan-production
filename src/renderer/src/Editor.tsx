@@ -14,7 +14,7 @@ import { usePanelWidths } from './layout/usePanelWidths'
 import { ErrorBanner } from './ErrorBanner'
 import { ImportNotice } from './ImportNotice'
 import { ExportDialog, ExportDoneNotice } from './export/ExportDialog'
-import { BatchQuestionQuickMenu, BlockQuickMenu } from './BlockQuickMenu'
+import { BatchQuestionQuickMenu, BlockQuickMenu, SubQuestionQuickMenu } from './BlockQuickMenu'
 import { ContextMenu } from './home/ContextMenu'
 import { figureLabel } from './figures/FigureBatchDialog'
 import { FigureAdjustDialog } from './figures/FigureAdjustDialog'
@@ -47,7 +47,7 @@ import {
 } from './panels/outline-selection'
 import { useAssetUrls } from './preview/assets'
 import { Preview } from './preview/Preview'
-import { findBlock, HEADER_SELECTION, LAYOUT_SELECTION, type EditorAction, type EditorState } from './state/store'
+import { findBlock, findSubQuestion, HEADER_SELECTION, LAYOUT_SELECTION, type EditorAction, type EditorState } from './state/store'
 import { clearBlockClipboard, getBlockClipboard, setBlockClipboard, takeBlocksForPaste, useBlockClipboard } from './state/blockClipboard'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
 import { useMathUpright } from './state/mathUpright'
@@ -237,8 +237,9 @@ function EditorBody({
   }, [ir])
 
   const selectedBlock = findBlock(project.blocks, state.selectedBlockId)
+  const selectedSub = selectedBlock === null ? findSubQuestion(project.blocks, state.selectedBlockId) : null
 
-  // 预览中缩放选项图片：单张等比例缩放，或全部按同一比例缩放
+  // 预览中缩放选项图片：单张等比例缩放，或全部按同一比例缩放（支持大题与附属小问）
   const resizeOptionImageFromPreview = useCallback(
     (ref: OptionImageRef, widthEmu: number, group: boolean) => {
       dispatch({
@@ -246,6 +247,15 @@ function EditorBody({
         blockId: ref.blockId,
         update: (b) => {
           if (b.type !== 'question') return b
+          if (ref.subQuestionId !== undefined) {
+            const sq = b.question.subQuestions.find((s) => s.id === ref.subQuestionId)
+            const image = sq?.options?.[ref.option]?.content.inlines[ref.inline]
+            if (image?.type !== 'image') return b
+            const nextSub = group
+              ? scaleOptionImages(sq!, widthEmu / image.widthEmu)
+              : resizeOptionImage(sq!, { option: ref.option, inline: ref.inline }, widthEmu)
+            return nextSub === sq ? b : { ...b, question: { ...b.question, subQuestions: b.question.subQuestions.map((s) => (s.id === sq!.id ? nextSub : s)) } }
+          }
           const image = b.question.options[ref.option]?.content.inlines[ref.inline]
           if (image?.type !== 'image') return b
           const question = group
@@ -421,7 +431,7 @@ function EditorBody({
   const [quickMenu, setQuickMenu] = useState<
     | { kind: 'block'; blockId: string; x: number; y: number; stage?: boolean }
     | { kind: 'batch-questions'; blockIds: string[]; x: number; y: number }
-    | { kind: 'figure'; blockId: string; figureIndex: number; list?: FigureListName; x: number; y: number }
+    | { kind: 'figure'; blockId: string; subQuestionId?: string; figureIndex: number; list?: FigureListName; x: number; y: number }
     | { kind: 'option'; blockId: string; ref: OptionImageRef; x: number; y: number }
     | null
   >(null)
@@ -450,10 +460,18 @@ function EditorBody({
   const openImageMenu = useCallback(
     (target: ImageTarget, x: number, y: number) => {
       clearMultiSelect()
-      dispatch({ type: 'select', blockId: target.ref.blockId })
+      dispatch({ type: 'select', blockId: target.ref.subQuestionId ?? target.ref.blockId })
       setQuickMenu(
         target.kind === 'figure'
-          ? { kind: 'figure', blockId: target.ref.blockId, figureIndex: target.ref.figureIndex, ...(target.ref.list !== undefined ? { list: target.ref.list } : {}), x, y }
+          ? {
+              kind: 'figure',
+              blockId: target.ref.blockId,
+              ...(target.ref.subQuestionId !== undefined ? { subQuestionId: target.ref.subQuestionId } : {}),
+              figureIndex: target.ref.figureIndex,
+              ...(target.ref.list !== undefined ? { list: target.ref.list } : {}),
+              x,
+              y
+            }
           : { kind: 'option', blockId: target.ref.blockId, ref: target.ref, x, y }
       )
     },
@@ -461,11 +479,12 @@ function EditorBody({
   )
   const closeQuickMenu = useCallback(() => setQuickMenu(null), [])
   const quickBlock = quickMenu !== null && quickMenu.kind !== 'batch-questions' ? findBlock(project.blocks, quickMenu.blockId) : null
+  const quickSub = quickMenu !== null && quickMenu.kind === 'block' && quickBlock === null ? findSubQuestion(project.blocks, quickMenu.blockId) : null
   const canUndo = state.history.past.length > 0
   const canRedo = state.history.future.length > 0
 
-  /** 插入位置：选中内容之后；未选中或选中页眉时放在末尾。插入目录时放到文档开头（已有目录则直接定位） */
-  const insertAfter = selectedBlock?.id ?? null
+  /** 插入位置：选中内容之后；选中附属小问时放在所属大题之后；未选中或选中页眉时放在末尾 */
+  const insertAfter = selectedBlock?.id ?? selectedSub?.parent.id ?? null
   const addBlock = (block: Block | Block[], extraAssets?: Record<string, Asset>): void => {
     if (!Array.isArray(block) && block.type === 'toc') {
       const existing = project.blocks.find((b) => b.type === 'toc')
@@ -732,7 +751,11 @@ function EditorBody({
   )
   const onFigureClick = useCallback(
     (ref: FigureRef) =>
-      dispatch({ type: 'select', blockId: ref.blockId, focus: { field: figureFieldId(listKeyOf(ref), ref.figureIndex), paragraph: 0, before: '', after: '' } }),
+      dispatch({
+        type: 'select',
+        blockId: ref.subQuestionId ?? ref.blockId,
+        focus: { field: figureFieldId(listKeyOf(ref), ref.figureIndex), paragraph: 0, before: '', after: '' }
+      }),
     [dispatch]
   )
 
@@ -904,6 +927,7 @@ function EditorBody({
       {quickMenu?.kind === 'figure' && quickBlock !== null && (
         <FigureQuickMenu
           block={quickBlock}
+          {...(quickMenu.subQuestionId !== undefined ? { subQuestionId: quickMenu.subQuestionId } : {})}
           figureIndex={quickMenu.figureIndex}
           {...(quickMenu.list !== undefined ? { list: quickMenu.list } : {})}
           x={quickMenu.x}
@@ -931,6 +955,18 @@ function EditorBody({
           onCopy={() => void copyBlocksByIds([quickBlock.id], false)}
           onCut={() => void copyBlocksByIds([quickBlock.id], true)}
           onPaste={() => void pasteBlocks(quickBlock.id)}
+          stage={quickMenu.stage === true}
+        />
+      )}
+      {quickMenu?.kind === 'block' && quickSub !== null && (
+        <SubQuestionQuickMenu
+          key={quickMenu.blockId}
+          located={quickSub}
+          {...(questionNumbers.get(quickSub.parent.id) !== undefined ? { parentNumber: questionNumbers.get(quickSub.parent.id)! } : {})}
+          x={quickMenu.x}
+          y={quickMenu.y}
+          dispatch={dispatch}
+          onClose={closeQuickMenu}
           stage={quickMenu.stage === true}
         />
       )}
@@ -1024,6 +1060,7 @@ function EditorBody({
         <FieldFocusContext.Provider value={state.focusRequest}>
         <Inspector
           block={selectedBlock}
+          subQuestion={selectedSub}
           blocks={project.blocks}
           blockPageNumbers={blockPageNumbers}
           onJumpBlock={(id) => {
@@ -1089,13 +1126,18 @@ function EditorBody({
           } else {
             const block = findBlockRecursive(project.blocks, transferRef.ref.blockId)
             if (block?.type !== 'question') return null
-            const opt = block.question.options[transferRef.ref.option]
+            const sub =
+              transferRef.ref.subQuestionId !== undefined
+                ? block.question.subQuestions.find((sq) => sq.id === transferRef.ref.subQuestionId)
+                : undefined
+            const opt = (sub !== undefined ? sub.options : block.question.options)?.[transferRef.ref.option]
             const inline = opt?.content.inlines[transferRef.ref.inline]
             if (inline?.type !== 'image') return null
             assetId = inline.assetId
             const qNo = questionNumbers.get(block.id)?.replace(/[．.、\s]+$/, '')
             const optLabel = opt !== undefined && opt.label.trim() !== '' ? opt.label.trim() : String.fromCharCode(65 + transferRef.ref.option)
-            sourceLabel = `${qNo !== undefined && qNo !== '' ? `第 ${qNo} 题 ` : ''}选项 ${optLabel} 图片`
+            const subIdx = sub !== undefined ? block.question.subQuestions.indexOf(sub) : -1
+            sourceLabel = `${qNo !== undefined && qNo !== '' ? `第 ${qNo} 题 ` : ''}${subIdx >= 0 ? `(${subIdx + 1}) ` : ''}选项 ${optLabel} 图片`
           }
           return (
             <FigureTransferDialog

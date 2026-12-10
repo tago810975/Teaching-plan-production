@@ -17,7 +17,8 @@ import type {
   ParagraphBlock,
   Question,
   QuestionFigure,
-  RichParagraph
+  RichParagraph,
+  SubQuestion
 } from '../model/types'
 import type { DocxImage, ReadComment, ReadParagraph } from './docx-reader'
 import { applyQuestionComments, knowledgeCommentsBlock } from './comments'
@@ -103,7 +104,7 @@ export interface RecognizeOptions {
 export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions = {}): RecognizeResult {
   const usesStyles = paragraphs.some((p) => p.styleName !== undefined && /物理排版\s*题目$/.test(p.styleName))
   const blocks: Block[] = []
-  let current: { q: Question; stage: 'stem' | 'options' | 'answer' | 'teacher'; comments: ReadComment[] } | null = null
+  let current: { q: Question; stage: 'stem' | 'options' | 'sub' | 'sub-options' | 'answer' | 'teacher'; comments: ReadComment[] } | null = null
   let firstTitle: string | undefined
   /** 正在收集内容的知识点 */
   let knowledge: KnowledgeBlock | null = null
@@ -174,18 +175,6 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     if (c !== null) c.items.push(block)
     else blocks.push(block)
     current = null
-  }
-
-  /** 当前小问后面的连续选项行（如 C/D）是否包含图片 */
-  function hasFollowingOptionImage(fromIndex: number): boolean {
-    for (let j = fromIndex + 1; j < paragraphs.length; j++) {
-      const p = paragraphs[j]!
-      if (isBlank(p)) continue
-      const t = textOf(p)
-      if (!OPTION_CONT.test(t)) return false
-      if (p.inlines.some((i) => i.type === 'image') || p.floating.length > 0) return true
-    }
-    return false
   }
 
   /** 从 index 之后到下一道题/标题之前，是否还有【来源】或【分析】/【详解】等标签 */
@@ -403,7 +392,7 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     }
 
     // ---------- 题目内部 ----------
-    const cur: { q: Question; stage: 'stem' | 'options' | 'answer' | 'teacher'; comments: ReadComment[] } = current
+    const cur: { q: Question; stage: 'stem' | 'options' | 'sub' | 'sub-options' | 'answer' | 'teacher'; comments: ReadComment[] } = current
     if ((para.comments?.length ?? 0) > 0) cur.comments.push(...para.comments!)
     const { q } = cur
 
@@ -493,20 +482,27 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
       continue
     }
 
-    // 小问之后的选项属于这个小问（如“（2）……的（　　）”后面的 A～D）：作为小问的内容，保持原来的顺序；
-    // 若选项含图片，Word 导入时仍归到整道题的 options（保留图片选项的统一大小、分列等功能）。
-    const optionHasImage =
-      para.inlines.some((i) => i.type === 'image') ||
-      para.floating.length > 0 ||
-      hasFollowingOptionImage(index)
-    if (
-      q.subQuestions.length > 0 &&
-      (OPTION_START.test(text) || OPTION_CONT.test(text)) &&
-      (options.optionsFollowSubQuestion === true || (q.options.length === 0 && !optionHasImage))
-    ) {
-      q.subQuestions[q.subQuestions.length - 1]!.content.push(clean(para.inlines))
-      addFloating(q, para.floating)
-      continue
+    // 小问之后的选项默认归属到当前小问的 options（支持纯文字、带图选项与 Word 自动编号），不再错误归到大题题干上
+    if (q.subQuestions.length > 0) {
+      const lastSub = q.subQuestions[q.subQuestions.length - 1]!
+      const existingOpts = lastSub.options ?? []
+      const numberedSubOptions =
+        para.numbered &&
+        existingOpts.length === 0 &&
+        !OPTION_START.test(text) &&
+        /[\t\s　](?:B\s*[．.]|[（(]\s*B\s*[）)])/.test(text)
+      if (OPTION_START.test(text) || numberedSubOptions || (cur.stage === 'sub-options' && OPTION_CONT.test(text))) {
+        const optInlines: Inline[] = numberedSubOptions ? [{ type: 'text', text: 'A．' }, ...para.inlines] : para.inlines
+        const subOpts = splitOptions(optInlines, existingOpts.length)
+        if (subOpts.length > 0) {
+          lastSub.options = [...existingOpts, ...subOpts]
+          if (para.floating.length > 0) {
+            addFloatingTo((lastSub.figures ??= []), para.floating, 0, 'right-items')
+          }
+          cur.stage = 'sub-options'
+          continue
+        }
+      }
     }
 
     // 选项。“A．”由 Word 自动编号生成时文字里没有它，只能看到其后的“B．”
@@ -525,34 +521,57 @@ export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions
     // 小问（含 Word 自动编号为 (1) 的段落）
     if (role === 'subQuestion' || SUB_QUESTION.test(text) || isAutoSubQuestion(para)) {
       const inlines = role === 'subQuestion' || isAutoSubQuestion(para) ? para.inlines : stripPrefix(para.inlines, SUB_QUESTION)
-      q.subQuestions.push({ id: newId(), content: [clean(inlines)] })
-      addFloating(q, para.floating, 0, 'right-items')
+      const sq: SubQuestion = { id: newId(), content: [clean(inlines)] }
+      if (para.floating.length > 0) addFloatingTo((sq.figures ??= []), para.floating, 0, 'right')
+      q.subQuestions.push(sq)
+      cur.stage = 'sub'
       continue
     }
 
-    // 单独成段的图片 → 题图
+    // 单独成段的图片 → 题图或小问插图
     if (isImageOnly(para)) {
-      // 题干之后：题干下方；小问之后：该小问下方；选项之后：全部题目文字下方
-      const subCount = q.subQuestions.length
-      const placement: QuestionFigure['placement'] = subCount > 0 ? 'below-item' : cur.stage === 'options' ? 'below-all' : 'below'
+      if (q.subQuestions.length > 0) {
+        const lastSub = q.subQuestions[q.subQuestions.length - 1]!
+        const figs = (lastSub.figures ??= [])
+        const placement: QuestionFigure['placement'] = (lastSub.options?.length ?? 0) > 0 ? 'below-all' : 'below'
+        const anchorParagraph = placement === 'below' && lastSub.content.length > 1 ? lastSub.content.length - 1 : undefined
+        for (const i of para.inlines) {
+          if (i.type !== 'image') continue
+          figs.push({
+            assetId: i.assetId,
+            widthEmu: i.widthEmu,
+            heightEmu: i.heightEmu,
+            placement,
+            ...(anchorParagraph !== undefined ? { anchorParagraph } : {})
+          })
+        }
+        if (para.floating.length > 0) {
+          addFloatingTo(figs, para.floating, Math.max(0, lastSub.content.length - 1), 'right')
+        }
+        continue
+      }
+      // 题干之后：题干下方；选项之后：全部题目文字下方
+      const placement: QuestionFigure['placement'] = cur.stage === 'options' ? 'below-all' : 'below'
       for (const i of para.inlines) {
         if (i.type !== 'image') continue
         q.figures.push({
           assetId: i.assetId,
           widthEmu: i.widthEmu,
           heightEmu: i.heightEmu,
-          placement,
-          ...(placement === 'below-item' ? { anchorItem: subCount - 1 } : {})
+          placement
         })
       }
       addFloating(q, para.floating)
       continue
     }
 
-    // 其余：题干续行（选项之后出现的文字也算题干，如综合题的补充说明）
+    // 其余：题干续行（或当前小问续行）
     if (q.subQuestions.length > 0) {
-      q.subQuestions[q.subQuestions.length - 1]!.content.push(clean(para.inlines))
-      addFloating(q, para.floating)
+      const lastSub = q.subQuestions[q.subQuestions.length - 1]!
+      lastSub.content.push(clean(para.inlines))
+      if (para.floating.length > 0) {
+        addFloatingTo((lastSub.figures ??= []), para.floating, Math.max(0, lastSub.content.length - 1), 'right')
+      }
     } else {
       q.stem.push(clean(para.inlines))
       addFloating(q, para.floating, q.stem.length - 1)
@@ -579,8 +598,17 @@ function finalizeQuestion(q: Question): void {
   } else {
     q.kind = 'solve'
   }
+  for (const sq of q.subQuestions) {
+    if ((sq.options?.length ?? 0) > 0) {
+      const sqText = sq.content.map((p) => textOf({ inlines: p.inlines, numbered: false, floating: [] })).join('')
+      if (/多选|不定项/.test(sqText)) sq.multiChoice = true
+    }
+  }
   // 题库导出的图片替代文字 @@@<uuid> 用作题目来源标识
-  const figures = q.figures as FigureWithDescription[]
+  const figures: FigureWithDescription[] = [...(q.figures as FigureWithDescription[])]
+  for (const sq of q.subQuestions) {
+    if (sq.figures !== undefined) figures.push(...(sq.figures as FigureWithDescription[]))
+  }
   const bankId = figures.map((f) => f.description).find((d) => d !== undefined && /^@@@/.test(d))
   if (bankId !== undefined) q.source = { bankId: bankId.replace(/^@@@/, '') }
   for (const f of figures) delete f.description
@@ -588,23 +616,31 @@ function finalizeQuestion(q: Question): void {
 
 type FigureWithDescription = QuestionFigure & { description?: string }
 
-function addFloating(
-  q: Question,
+function addFloatingTo(
+  target: FigureWithDescription[],
   floating: DocxImage[],
   anchorParagraph = 0,
   placement: QuestionFigure['placement'] = 'right'
 ): void {
   for (const img of floating) {
-    const fig: FigureWithDescription = {
+    target.push({
       assetId: img.assetId,
       widthEmu: img.widthEmu,
       heightEmu: img.heightEmu,
       placement,
       ...(anchorParagraph > 0 ? { anchorParagraph } : {}),
       ...(img.description !== undefined ? { description: img.description } : {})
-    }
-    q.figures.push(fig)
+    })
   }
+}
+
+function addFloating(
+  q: Question,
+  floating: DocxImage[],
+  anchorParagraph = 0,
+  placement: QuestionFigure['placement'] = 'right'
+): void {
+  addFloatingTo(q.figures as FigureWithDescription[], floating, anchorParagraph, placement)
 }
 
 function pushAnalysis(q: Question, para: ReadParagraph): void {

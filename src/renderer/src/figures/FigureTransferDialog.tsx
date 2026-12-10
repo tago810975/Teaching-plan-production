@@ -37,9 +37,15 @@ function defaultListFor(target: FigureTargetBlock, preferred: FigureListName | u
   return target.lists[0]?.list
 }
 
+const targetKey = (t: Pick<FigureTargetBlock, 'blockId' | 'subQuestionId'>): string =>
+  t.subQuestionId !== undefined ? `${t.blockId}:${t.subQuestionId}` : t.blockId
+
+const sourceTargetKey = (ref: { blockId: string; subQuestionId?: string }): string =>
+  ref.subQuestionId !== undefined ? `${ref.blockId}:${ref.subQuestionId}` : ref.blockId
+
 function firstOtherOptionIndex(target: FigureTargetBlock, from: TransferImageSource, current: number): number {
   if (target.options.length === 0) return 0
-  if (from.kind === 'option' && target.blockId === from.ref.blockId && current === from.ref.option) {
+  if (from.kind === 'option' && targetKey(target) === sourceTargetKey(from.ref) && current === from.ref.option) {
     const other = target.options.find((o) => o.optionIndex !== from.ref.option)
     if (other !== undefined) return other.optionIndex
   }
@@ -49,19 +55,20 @@ function firstOtherOptionIndex(target: FigureTargetBlock, from: TransferImageSou
 function initialSelection(
   targets: FigureTargetBlock[],
   from: TransferImageSource
-): { blockId: string; mode: TargetMode; optionIndex: number } {
-  const current = targets.find((t) => t.blockId === from.ref.blockId) ?? targets[0]
+): { key: string; mode: TargetMode; optionIndex: number } {
+  const fromKey = sourceTargetKey(from.ref)
+  const current = targets.find((t) => targetKey(t) === fromKey) ?? targets[0]
   if (current !== undefined) {
     if (from.kind === 'figure') {
       const otherList = current.lists.find((item) => item.list !== from.ref.list)
-      if (otherList !== undefined) return { blockId: current.blockId, mode: listToMode(otherList.list), optionIndex: 0 }
-      if (current.options.length > 0) return { blockId: current.blockId, mode: 'option', optionIndex: 0 }
-      return { blockId: current.blockId, mode: listToMode(current.lists[0]?.list), optionIndex: 0 }
+      if (otherList !== undefined) return { key: targetKey(current), mode: listToMode(otherList.list), optionIndex: 0 }
+      if (current.options.length > 0) return { key: targetKey(current), mode: 'option', optionIndex: 0 }
+      return { key: targetKey(current), mode: listToMode(current.lists[0]?.list), optionIndex: 0 }
     }
-    return { blockId: current.blockId, mode: listToMode(current.lists[0]?.list), optionIndex: 0 }
+    return { key: targetKey(current), mode: listToMode(current.lists[0]?.list), optionIndex: 0 }
   }
   return {
-    blockId: from.ref.blockId,
+    key: fromKey,
     mode: from.kind === 'option' ? 'option' : listToMode(from.ref.list),
     optionIndex: from.kind === 'option' ? from.ref.option : 0
   }
@@ -73,7 +80,7 @@ export function FigureTransferDialog({ blocks, assets, questionNumbers, from, as
   const targets = useMemo(() => listFigureTargets(blocks, questionNumbers), [blocks, questionNumbers])
 
   const initial = useMemo(() => initialSelection(targets, from), [targets, from])
-  const [targetBlockId, setTargetBlockId] = useState<string>(initial.blockId)
+  const [selectedKey, setSelectedKey] = useState<string>(initial.key)
   const [targetMode, setTargetMode] = useState<TargetMode>(initial.mode)
   const [targetOptionIndex, setTargetOptionIndex] = useState<number>(initial.optionIndex)
 
@@ -83,15 +90,16 @@ export function FigureTransferDialog({ blocks, assets, questionNumbers, from, as
   }, [])
 
   useEffect(() => {
-    setTargetBlockId(initial.blockId)
+    setSelectedKey(initial.key)
     setTargetMode(initial.mode)
     setTargetOptionIndex(initial.optionIndex)
   }, [initial])
 
-  const currentIdx = targets.findIndex((t) => t.blockId === from.ref.blockId)
+  const fromKey = sourceTargetKey(from.ref)
+  const currentIdx = targets.findIndex((t) => targetKey(t) === fromKey)
   const prevTarget = currentIdx > 0 ? targets[currentIdx - 1] : undefined
   const nextTarget = currentIdx >= 0 && currentIdx < targets.length - 1 ? targets[currentIdx + 1] : undefined
-  const selectedTarget = targets.find((t) => t.blockId === targetBlockId) ?? targets[0]
+  const selectedTarget = targets.find((t) => targetKey(t) === selectedKey) ?? targets[0]
 
   const effectiveMode: TargetMode =
     selectedTarget === undefined
@@ -111,15 +119,15 @@ export function FigureTransferDialog({ blocks, assets, questionNumbers, from, as
 
   const isSameSlot =
     selectedTarget !== undefined &&
-    selectedTarget.blockId === from.ref.blockId &&
+    targetKey(selectedTarget) === fromKey &&
     ((from.kind === 'figure' && effectiveMode !== 'option' && modeToList(effectiveMode) === from.ref.list) ||
       (from.kind === 'option' && effectiveMode === 'option' && selectedOption?.optionIndex === from.ref.option))
 
   const thumbUrl = urls.get(assetId)
 
-  const handleSelectBlock = (nextId: string) => {
-    setTargetBlockId(nextId)
-    const found = targets.find((t) => t.blockId === nextId)
+  const handleSelectBlock = (nextKey: string) => {
+    setSelectedKey(nextKey)
+    const found = targets.find((t) => targetKey(t) === nextKey)
     if (found === undefined) return
     let nextMode: TargetMode = effectiveMode
     if (nextMode === 'option') {
@@ -145,6 +153,7 @@ export function FigureTransferDialog({ blocks, assets, questionNumbers, from, as
     onConfirm({
       kind: 'figure',
       blockId: target.blockId,
+      ...(target.subQuestionId !== undefined ? { subQuestionId: target.subQuestionId } : {}),
       list: defaultListFor(target, preferred)
     })
   }
@@ -196,13 +205,16 @@ export function FigureTransferDialog({ blocks, assets, questionNumbers, from, as
       <div className="figure-transfer-form">
         <label className="figure-transfer-field">
           <span>目标内容块</span>
-          <select value={selectedTarget?.blockId ?? ''} onChange={(e) => handleSelectBlock(e.target.value)}>
-            {targets.map((t) => (
-              <option key={t.blockId} value={t.blockId}>
-                {t.label}
-                {t.blockId === from.ref.blockId ? '（当前）' : ''}
-              </option>
-            ))}
+          <select value={selectedTarget !== undefined ? targetKey(selectedTarget) : ''} onChange={(e) => handleSelectBlock(e.target.value)}>
+            {targets.map((t) => {
+              const tk = targetKey(t)
+              return (
+                <option key={tk} value={tk}>
+                  {t.label}
+                  {tk === fromKey ? '（当前）' : ''}
+                </option>
+              )
+            })}
           </select>
         </label>
 
@@ -285,9 +297,19 @@ export function FigureTransferDialog({ blocks, assets, questionNumbers, from, as
             if (selectedTarget === undefined) return
             if (effectiveMode === 'option') {
               if (selectedOption === undefined) return
-              onConfirm({ kind: 'option', blockId: selectedTarget.blockId, optionIndex: selectedOption.optionIndex })
+              onConfirm({
+                kind: 'option',
+                blockId: selectedTarget.blockId,
+                ...(selectedTarget.subQuestionId !== undefined ? { subQuestionId: selectedTarget.subQuestionId } : {}),
+                optionIndex: selectedOption.optionIndex
+              })
             } else {
-              onConfirm({ kind: 'figure', blockId: selectedTarget.blockId, list: modeToList(effectiveMode) })
+              onConfirm({
+                kind: 'figure',
+                blockId: selectedTarget.blockId,
+                ...(selectedTarget.subQuestionId !== undefined ? { subQuestionId: selectedTarget.subQuestionId } : {}),
+                list: modeToList(effectiveMode)
+              })
             }
           }}
         >

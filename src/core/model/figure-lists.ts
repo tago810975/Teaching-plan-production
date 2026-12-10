@@ -8,10 +8,14 @@
 import type { FigureListName, FigureRef, OptionImageRef } from '../document/ir'
 import { plainText } from './factory'
 import { fitWidth } from './option-images'
-import type { Block, FigurePlacement, ImageInline, Inline, QuestionBlock, QuestionFigure, RichParagraph, RichText } from './types'
+import type { Block, ChoiceOption, FigurePlacement, ImageInline, Inline, QuestionBlock, QuestionFigure, RichParagraph, RichText } from './types'
 
-export function figuresOf(b: Block, list?: FigureListName): QuestionFigure[] {
+export function figuresOf(b: Block, list?: FigureListName, subQuestionId?: string): QuestionFigure[] {
   if (b.type === 'question') {
+    if (subQuestionId !== undefined) {
+      if (list !== undefined) return []
+      return b.question.subQuestions.find((sq) => sq.id === subQuestionId)?.figures ?? []
+    }
     if (list === 'answer') return b.question.answerFigures ?? []
     if (list === 'analysis') return b.question.analysisFigures ?? []
     return b.question.figures
@@ -21,13 +25,28 @@ export function figuresOf(b: Block, list?: FigureListName): QuestionFigure[] {
     if (list === 'analysis') return b.analysisFigures ?? []
     return b.figures
   }
-  if (b.type === 'knowledge') return list === undefined ? b.figures : []
+  if (b.type === 'knowledge') return list === undefined && subQuestionId === undefined ? b.figures : []
   return []
 }
 
-export function withFigures(b: Block, list: FigureListName | undefined, fn: (figs: QuestionFigure[]) => QuestionFigure[]): Block {
+export function withFigures(
+  b: Block,
+  list: FigureListName | undefined,
+  fn: (figs: QuestionFigure[]) => QuestionFigure[],
+  subQuestionId?: string
+): Block {
   if (b.type === 'question') {
     const q = b.question
+    if (subQuestionId !== undefined) {
+      if (list !== undefined) return b
+      return {
+        ...b,
+        question: {
+          ...q,
+          subQuestions: q.subQuestions.map((sq) => (sq.id === subQuestionId ? { ...sq, figures: fn(sq.figures ?? []) } : sq))
+        }
+      }
+    }
     if (list === 'answer') return { ...b, question: { ...q, answerFigures: fn(q.answerFigures ?? []) } }
     if (list === 'analysis') return { ...b, question: { ...q, analysisFigures: fn(q.analysisFigures ?? []) } }
     return { ...b, question: { ...q, figures: fn(q.figures) } }
@@ -37,7 +56,7 @@ export function withFigures(b: Block, list: FigureListName | undefined, fn: (fig
     if (list === 'analysis') return { ...b, analysisFigures: fn(b.analysisFigures ?? []) }
     return { ...b, figures: fn(b.figures) }
   }
-  if (b.type === 'knowledge' && list === undefined) return { ...b, figures: fn(b.figures) } as Block
+  if (b.type === 'knowledge' && list === undefined && subQuestionId === undefined) return { ...b, figures: fn(b.figures) } as Block
   return b
 }
 
@@ -82,6 +101,7 @@ export function imageParagraphsToFigures(content: RichText, existing: QuestionFi
 /** 转移插图的目标位置（缺省 list = 题图 / 知识点插图 / 综合题背景配图；缺省 index = 追加到末尾） */
 export interface MoveFigureTarget {
   blockId: string
+  subQuestionId?: string
   list?: FigureListName
   index?: number
 }
@@ -102,6 +122,7 @@ export interface FigureTargetOption {
 /** 可接收插图的内容块摘要，供“转移插图”对话框展示 */
 export interface FigureTargetBlock {
   blockId: string
+  subQuestionId?: string
   kind: 'question' | 'knowledge' | 'composite'
   label: string
   parentTitle?: string
@@ -117,7 +138,7 @@ export type TransferImageSource =
 /** 广义图片转移的目标位置：插图列表或选择题的某个选项 */
 export type TransferImageTarget =
   | ({ kind: 'figure' } & MoveFigureTarget)
-  | { kind: 'option'; blockId: string; optionIndex: number }
+  | { kind: 'option'; blockId: string; subQuestionId?: string; optionIndex: number }
 
 export interface MoveImageResult {
   blocks: Block[]
@@ -147,7 +168,10 @@ function mapBlockRecursive(blocks: readonly Block[], id: string, fn: (b: Block) 
   })
 }
 
-function supportsTargetList(block: Block, list: FigureListName | undefined): boolean {
+function supportsTargetList(block: Block, list: FigureListName | undefined, subQuestionId?: string): boolean {
+  if (subQuestionId !== undefined) {
+    return block.type === 'question' && list === undefined && block.question.subQuestions.some((sq) => sq.id === subQuestionId)
+  }
   if (block.type === 'question' || block.type === 'composite') return true
   if (block.type === 'knowledge') return list === undefined
   return false
@@ -195,11 +219,11 @@ export function moveFigure(blocks: readonly Block[], from: FigureRef, to: MoveFi
   if (sourceBlock === undefined || targetBlock === undefined) {
     return { blocks: [...blocks], movedRef: null }
   }
-  if (!supportsTargetList(sourceBlock, from.list) || !supportsTargetList(targetBlock, to.list)) {
+  if (!supportsTargetList(sourceBlock, from.list, from.subQuestionId) || !supportsTargetList(targetBlock, to.list, to.subQuestionId)) {
     return { blocks: [...blocks], movedRef: null }
   }
 
-  const sourceFigs = figuresOf(sourceBlock, from.list)
+  const sourceFigs = figuresOf(sourceBlock, from.list, from.subQuestionId)
   const fig = sourceFigs[from.figureIndex]
   if (fig === undefined) {
     return { blocks: [...blocks], movedRef: null }
@@ -208,37 +232,41 @@ export function moveFigure(blocks: readonly Block[], from: FigureRef, to: MoveFi
   let insertAt = 0
   let nextBlocks: Block[]
 
-  if (from.blockId === to.blockId && from.list === to.list) {
+  if (from.blockId === to.blockId && from.subQuestionId === to.subQuestionId && from.list === to.list) {
     const remaining = sourceFigs.filter((_, i) => i !== from.figureIndex)
     const rawIdx = to.index ?? remaining.length
     insertAt = Math.max(0, Math.min(rawIdx, remaining.length))
     const reordered = [...remaining.slice(0, insertAt), fig, ...remaining.slice(insertAt)]
-    nextBlocks = mapBlockRecursive(blocks, to.blockId, (b) => withFigures(b, to.list, () => reordered))
+    nextBlocks = mapBlockRecursive(blocks, to.blockId, (b) => withFigures(b, to.list, () => reordered, to.subQuestionId))
   } else {
     const normalized = normalizeFigureForTarget(fig, targetBlock, to.list)
     if (from.blockId === to.blockId) {
-      const targetLen = figuresOf(targetBlock, to.list).length
+      const targetLen = figuresOf(targetBlock, to.list, to.subQuestionId).length
       const rawIdx = to.index ?? targetLen
       insertAt = Math.max(0, Math.min(rawIdx, targetLen))
       nextBlocks = mapBlockRecursive(blocks, to.blockId, (b) => {
-        const withoutSource = withFigures(b, from.list, (figs) => figs.filter((_, i) => i !== from.figureIndex))
-        return withFigures(withoutSource, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)])
+        const withoutSource = withFigures(b, from.list, (figs) => figs.filter((_, i) => i !== from.figureIndex), from.subQuestionId)
+        return withFigures(withoutSource, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)], to.subQuestionId)
       })
     } else {
-      const targetLen = figuresOf(targetBlock, to.list).length
+      const targetLen = figuresOf(targetBlock, to.list, to.subQuestionId).length
       const rawIdx = to.index ?? targetLen
       insertAt = Math.max(0, Math.min(rawIdx, targetLen))
       const afterRemove = mapBlockRecursive(blocks, from.blockId, (b) =>
-        withFigures(b, from.list, (figs) => figs.filter((_, i) => i !== from.figureIndex))
+        withFigures(b, from.list, (figs) => figs.filter((_, i) => i !== from.figureIndex), from.subQuestionId)
       )
       nextBlocks = mapBlockRecursive(afterRemove, to.blockId, (b) =>
-        withFigures(b, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)])
+        withFigures(b, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)], to.subQuestionId)
       )
     }
   }
 
-  const movedRef: FigureRef =
-    to.list !== undefined ? { blockId: to.blockId, figureIndex: insertAt, list: to.list } : { blockId: to.blockId, figureIndex: insertAt }
+  const movedRef: FigureRef = {
+    blockId: to.blockId,
+    figureIndex: insertAt,
+    ...(to.subQuestionId !== undefined ? { subQuestionId: to.subQuestionId } : {}),
+    ...(to.list !== undefined ? { list: to.list } : {})
+  }
   return { blocks: nextBlocks, movedRef }
 }
 
@@ -266,10 +294,14 @@ const COMPOSITE_LISTS: Array<{ list: FigureListName | undefined; label: string }
   { list: 'analysis', label: '解析插图' }
 ]
 
+const SUB_QUESTION_LISTS: Array<{ list: FigureListName | undefined; label: string }> = [
+  { list: undefined, label: '小问插图' }
+]
+
 const KNOWLEDGE_LISTS: Array<{ list: FigureListName | undefined; label: string }> = [{ list: undefined, label: '插图' }]
 
-function targetOptionsOf(q: QuestionBlock['question']): FigureTargetOption[] {
-  return q.options.map((opt, optionIndex) => ({
+function targetOptionsOf(q: { options?: readonly ChoiceOption[] }): FigureTargetOption[] {
+  return (q.options ?? []).map((opt, optionIndex) => ({
     optionIndex,
     label: opt.label.trim() !== '' ? opt.label.trim() : String.fromCharCode(65 + optionIndex),
     hasImage: opt.content.inlines.some((x) => x.type === 'image')
@@ -282,29 +314,57 @@ function appendInlineImage(inlines: readonly Inline[], img: ImageInline): { inli
   return { inlines: [...inlines, img], index: inlines.length }
 }
 
-function removeOptionInline(block: QuestionBlock, optionIndex: number, inlineIndex: number): QuestionBlock {
-  const options = block.question.options.map((opt, idx) =>
-    idx === optionIndex
-      ? { ...opt, content: { ...opt.content, inlines: opt.content.inlines.filter((_, j) => j !== inlineIndex) } }
-      : opt
-  )
-  return { ...block, question: { ...block.question, options } }
+function optionsOfQuestion(block: QuestionBlock, subQuestionId?: string): ChoiceOption[] | undefined {
+  if (subQuestionId === undefined) return block.question.options
+  return block.question.subQuestions.find((sq) => sq.id === subQuestionId)?.options
 }
 
-function insertOptionImage(block: QuestionBlock, optionIndex: number, img: ImageInline): { block: QuestionBlock; inlineIndex: number } {
+function mapOptionsOfQuestion(block: QuestionBlock, subQuestionId: string | undefined, fn: (opts: ChoiceOption[]) => ChoiceOption[]): QuestionBlock {
+  if (subQuestionId === undefined) {
+    return { ...block, question: { ...block.question, options: fn(block.question.options) } }
+  }
+  return {
+    ...block,
+    question: {
+      ...block.question,
+      subQuestions: block.question.subQuestions.map((sq) =>
+        sq.id === subQuestionId ? { ...sq, options: fn(sq.options ?? []) } : sq
+      )
+    }
+  }
+}
+
+function removeOptionInline(block: QuestionBlock, optionIndex: number, inlineIndex: number, subQuestionId?: string): QuestionBlock {
+  return mapOptionsOfQuestion(block, subQuestionId, (opts) =>
+    opts.map((opt, idx) =>
+      idx === optionIndex
+        ? { ...opt, content: { ...opt.content, inlines: opt.content.inlines.filter((_, j) => j !== inlineIndex) } }
+        : opt
+    )
+  )
+}
+
+function insertOptionImage(
+  block: QuestionBlock,
+  optionIndex: number,
+  img: ImageInline,
+  subQuestionId?: string
+): { block: QuestionBlock; inlineIndex: number } {
   let inlineIndex = 0
-  const options = block.question.options.map((opt, idx) => {
-    if (idx !== optionIndex) return opt
-    const next = appendInlineImage(opt.content.inlines, img)
-    inlineIndex = next.index
-    return { ...opt, content: { ...opt.content, inlines: next.inlines } }
-  })
-  return { block: { ...block, question: { ...block.question, options } }, inlineIndex }
+  const next = mapOptionsOfQuestion(block, subQuestionId, (opts) =>
+    opts.map((opt, idx) => {
+      if (idx !== optionIndex) return opt
+      const res = appendInlineImage(opt.content.inlines, img)
+      inlineIndex = res.index
+      return { ...opt, content: { ...opt.content, inlines: res.inlines } }
+    })
+  )
+  return { block: next, inlineIndex }
 }
 
 /**
  * 统一转移图片：支持
- * - 插图列表 ↔ 插图列表（题图 / 知识点 / 综合题背景 / 答案 / 解析）
+ * - 插图列表 ↔ 插图列表（题图 / 知识点 / 综合题背景 / 小问插图 / 答案 / 解析）
  * - 插图列表 → 选择题选项（如把误放成题图的图移到选项 A/B/C/D，原选项已有图时保留并追加）
  * - 选择题选项图片 → 插图列表 或 其他选项
  */
@@ -324,23 +384,28 @@ export function moveImage(blocks: readonly Block[], from: TransferImageSource, t
   // 验证并取出源图片
   let image: { assetId: string; widthEmu: number; heightEmu: number } | undefined
   if (from.kind === 'figure') {
-    if (!supportsTargetList(sourceBlock, from.ref.list)) return { blocks: [...blocks], moved: null }
-    const fig = figuresOf(sourceBlock, from.ref.list)[from.ref.figureIndex]
+    if (!supportsTargetList(sourceBlock, from.ref.list, from.ref.subQuestionId)) return { blocks: [...blocks], moved: null }
+    const fig = figuresOf(sourceBlock, from.ref.list, from.ref.subQuestionId)[from.ref.figureIndex]
     if (fig === undefined) return { blocks: [...blocks], moved: null }
     image = fig
   } else {
     if (sourceBlock.type !== 'question') return { blocks: [...blocks], moved: null }
-    const opt = sourceBlock.question.options[from.ref.option]
+    const opt = optionsOfQuestion(sourceBlock, from.ref.subQuestionId)?.[from.ref.option]
     const inline = opt?.content.inlines[from.ref.inline]
     if (inline?.type !== 'image') return { blocks: [...blocks], moved: null }
     image = inline
   }
 
   if (to.kind === 'option') {
-    if (targetBlock.type !== 'question' || targetBlock.question.options[to.optionIndex] === undefined) {
+    if (targetBlock.type !== 'question' || optionsOfQuestion(targetBlock, to.subQuestionId)?.[to.optionIndex] === undefined) {
       return { blocks: [...blocks], moved: null }
     }
-    if (from.kind === 'option' && from.ref.blockId === to.blockId && from.ref.option === to.optionIndex) {
+    if (
+      from.kind === 'option' &&
+      from.ref.blockId === to.blockId &&
+      from.ref.subQuestionId === to.subQuestionId &&
+      from.ref.option === to.optionIndex
+    ) {
       return { blocks: [...blocks], moved: null }
     }
     const inlineImg = fitWidth({ type: 'image', assetId: image.assetId, widthEmu: image.widthEmu, heightEmu: image.heightEmu }, image.widthEmu)
@@ -348,33 +413,41 @@ export function moveImage(blocks: readonly Block[], from: TransferImageSource, t
 
     const removeSource = (b: Block): Block =>
       from.kind === 'figure'
-        ? withFigures(b, from.ref.list, (figs) => figs.filter((_, i) => i !== from.ref.figureIndex))
-        : removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline)
+        ? withFigures(b, from.ref.list, (figs) => figs.filter((_, i) => i !== from.ref.figureIndex), from.ref.subQuestionId)
+        : removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline, from.ref.subQuestionId)
 
     let nextBlocks: Block[]
     if (fromBlockId === to.blockId) {
       nextBlocks = mapBlockRecursive(blocks, to.blockId, (b) => {
         const cleaned = removeSource(b) as QuestionBlock
-        const res = insertOptionImage(cleaned, to.optionIndex, inlineImg)
+        const res = insertOptionImage(cleaned, to.optionIndex, inlineImg, to.subQuestionId)
         insertedInline = res.inlineIndex
         return res.block
       })
     } else {
       const afterRemove = mapBlockRecursive(blocks, fromBlockId, removeSource)
       nextBlocks = mapBlockRecursive(afterRemove, to.blockId, (b) => {
-        const res = insertOptionImage(b as QuestionBlock, to.optionIndex, inlineImg)
+        const res = insertOptionImage(b as QuestionBlock, to.optionIndex, inlineImg, to.subQuestionId)
         insertedInline = res.inlineIndex
         return res.block
       })
     }
     return {
       blocks: nextBlocks,
-      moved: { kind: 'option', ref: { blockId: to.blockId, option: to.optionIndex, inline: insertedInline } }
+      moved: {
+        kind: 'option',
+        ref: {
+          blockId: to.blockId,
+          ...(to.subQuestionId !== undefined ? { subQuestionId: to.subQuestionId } : {}),
+          option: to.optionIndex,
+          inline: insertedInline
+        }
+      }
     }
   }
 
   // from.kind === 'option' && to.kind === 'figure'
-  if (from.kind !== 'option' || !supportsTargetList(targetBlock, to.list)) {
+  if (from.kind !== 'option' || !supportsTargetList(targetBlock, to.list, to.subQuestionId)) {
     return { blocks: [...blocks], moved: null }
   }
   const normalized = normalizeFigureForTarget(
@@ -382,41 +455,65 @@ export function moveImage(blocks: readonly Block[], from: TransferImageSource, t
     targetBlock,
     to.list
   )
-  const targetLen = figuresOf(targetBlock, to.list).length
+  const targetLen = figuresOf(targetBlock, to.list, to.subQuestionId).length
   const insertAt = Math.max(0, Math.min(to.index ?? targetLen, targetLen))
 
   let nextBlocks: Block[]
   if (fromBlockId === to.blockId) {
     nextBlocks = mapBlockRecursive(blocks, to.blockId, (b) => {
-      const cleaned = removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline)
-      return withFigures(cleaned, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)])
+      const cleaned = removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline, from.ref.subQuestionId)
+      return withFigures(cleaned, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)], to.subQuestionId)
     })
   } else {
-    const afterRemove = mapBlockRecursive(blocks, fromBlockId, (b) => removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline))
+    const afterRemove = mapBlockRecursive(blocks, fromBlockId, (b) =>
+      removeOptionInline(b as QuestionBlock, from.ref.option, from.ref.inline, from.ref.subQuestionId)
+    )
     nextBlocks = mapBlockRecursive(afterRemove, to.blockId, (b) =>
-      withFigures(b, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)])
+      withFigures(b, to.list, (figs) => [...figs.slice(0, insertAt), normalized, ...figs.slice(insertAt)], to.subQuestionId)
     )
   }
-  const movedRef: FigureRef =
-    to.list !== undefined ? { blockId: to.blockId, figureIndex: insertAt, list: to.list } : { blockId: to.blockId, figureIndex: insertAt }
+  const movedRef: FigureRef = {
+    blockId: to.blockId,
+    figureIndex: insertAt,
+    ...(to.subQuestionId !== undefined ? { subQuestionId: to.subQuestionId } : {}),
+    ...(to.list !== undefined ? { list: to.list } : {})
+  }
   return { blocks: nextBlocks, moved: { kind: 'figure', ref: movedRef } }
 }
 
-/** 按文档顺序列出所有可接收插图的内容块（含综合题小题） */
+/** 按文档顺序列出所有可接收插图的内容块（含综合题小题与大题附属小问） */
 export function listFigureTargets(blocks: readonly Block[], questionNumbers?: ReadonlyMap<string, string>): FigureTargetBlock[] {
   const targets: FigureTargetBlock[] = []
-  for (const b of blocks) {
-    if (b.type === 'question') {
-      const n = formatNumber(questionNumbers?.get(b.id))
-      const stem = summarize(plainText(b.question.stem))
-      const head = n !== undefined ? `第 ${n} 题` : '题目'
+  const pushQuestionTargets = (b: QuestionBlock, parentTitle?: string): void => {
+    const n = formatNumber(questionNumbers?.get(b.id))
+    const stem = summarize(plainText(b.question.stem))
+    const head = n !== undefined ? `第 ${n} 题` : parentTitle !== undefined ? '小题' : '题目'
+    const baseLabel = stem !== '' ? `${head} · ${stem}` : head
+    const fullLabel = parentTitle !== undefined ? `${parentTitle} / ${baseLabel}` : baseLabel
+    targets.push({
+      blockId: b.id,
+      kind: 'question',
+      label: fullLabel,
+      ...(parentTitle !== undefined ? { parentTitle } : {}),
+      lists: QUESTION_LISTS,
+      options: targetOptionsOf(b.question)
+    })
+    b.question.subQuestions.forEach((sq, idx) => {
+      const subText = summarize(plainText(sq.content))
       targets.push({
         blockId: b.id,
+        subQuestionId: sq.id,
         kind: 'question',
-        label: stem !== '' ? `${head} · ${stem}` : head,
-        lists: QUESTION_LISTS,
-        options: targetOptionsOf(b.question)
+        label: `${head} / (${idx + 1})${subText !== '' ? ` · ${subText}` : ''}`,
+        parentTitle: fullLabel,
+        lists: SUB_QUESTION_LISTS,
+        options: targetOptionsOf(sq)
       })
+    })
+  }
+  for (const b of blocks) {
+    if (b.type === 'question') {
+      pushQuestionTargets(b)
     } else if (b.type === 'knowledge') {
       const title = summarize(b.title) || summarize(plainText(b.content)) || '未命名知识点'
       targets.push({
@@ -435,20 +532,7 @@ export function listFigureTargets(blocks: readonly Block[], questionNumbers?: Re
         lists: COMPOSITE_LISTS,
         options: []
       })
-      for (const item of b.items) {
-        const n = formatNumber(questionNumbers?.get(item.id))
-        const stem = summarize(plainText(item.question.stem))
-        const subHead = n !== undefined ? `第 ${n} 题` : '小题'
-        const subDesc = stem !== '' ? `${subHead} · ${stem}` : subHead
-        targets.push({
-          blockId: item.id,
-          kind: 'question',
-          label: `${compTitle} / ${subDesc}`,
-          parentTitle: compTitle,
-          lists: QUESTION_LISTS,
-          options: targetOptionsOf(item.question)
-        })
-      }
+      for (const item of b.items) pushQuestionTargets(item, compTitle)
     }
   }
   return targets

@@ -29,7 +29,8 @@ export function isOutlineFoldableType(block: Block): boolean {
     block.type === 'worksheet' ||
     block.type === 'section' ||
     block.type === 'topic' ||
-    block.type === 'composite'
+    block.type === 'composite' ||
+    (block.type === 'question' && block.question.subQuestions.length > 0)
   )
 }
 
@@ -40,7 +41,9 @@ export interface OutlineFoldState {
   hiddenTopIds: Set<string>
   /** 小题列表应被隐藏的综合题 ID（自身被收起，或外层标题被收起） */
   hiddenCompositeItems: Set<string>
-  /** 每个可折叠标题 / 综合题下包含的子项数量 */
+  /** 附属小问列表应被隐藏的大题 ID（自身被收起，或外层标题/综合题被收起） */
+  hiddenSubQuestions: Set<string>
+  /** 每个可折叠标题 / 综合题 / 题目下包含的子项数量 */
   childCounts: Map<string, number>
 }
 
@@ -51,6 +54,7 @@ export function computeOutlineFoldState(
   const canFold = new Set<string>()
   const hiddenTopIds = new Set<string>()
   const hiddenCompositeItems = new Set<string>()
+  const hiddenSubQuestions = new Set<string>()
   const childCounts = new Map<string, number>()
 
   const stack: Array<{ id: string; level: HeadingLevel; collapsed: boolean }> = []
@@ -75,21 +79,39 @@ export function computeOutlineFoldState(
       stack.push({ id: b.id, level: lvl, collapsed: collapsedIds.has(b.id) })
     }
 
+    if (b.type === 'question' && b.question.subQuestions.length > 0) {
+      canFold.add(b.id)
+      childCounts.set(b.id, b.question.subQuestions.length)
+      if (collapsedIds.has(b.id) || hiddenTopIds.has(b.id)) {
+        hiddenSubQuestions.add(b.id)
+      }
+    }
+
     if (b.type === 'composite') {
       if (b.items.length > 0) {
         canFold.add(b.id)
         childCounts.set(b.id, b.items.length)
       }
-      if (collapsedIds.has(b.id) || hiddenTopIds.has(b.id)) {
+      const hideItems = collapsedIds.has(b.id) || hiddenTopIds.has(b.id)
+      if (hideItems) {
         hiddenCompositeItems.add(b.id)
+      }
+      for (const it of b.items) {
+        if (it.question.subQuestions.length > 0) {
+          canFold.add(it.id)
+          childCounts.set(it.id, it.question.subQuestions.length)
+          if (hideItems || collapsedIds.has(it.id)) {
+            hiddenSubQuestions.add(it.id)
+          }
+        }
       }
     }
   }
 
-  return { canFold, hiddenTopIds, hiddenCompositeItems, childCounts }
+  return { canFold, hiddenTopIds, hiddenCompositeItems, hiddenSubQuestions, childCounts }
 }
 
-/** 查找包含目标块（顶层块或综合题小题）的所有外层标题与所属综合题 ID（用于从预览点击定位时自动展开） */
+/** 查找包含目标块（顶层块、综合题小题或题目附属小问）的所有外层折叠 ID（用于从预览点击定位时自动展开） */
 export function findAncestorFoldIds(blocks: readonly Block[], targetBlockId: string): string[] {
   const stack: Array<{ id: string; level: HeadingLevel }> = []
   for (const b of blocks) {
@@ -102,8 +124,16 @@ export function findAncestorFoldIds(blocks: readonly Block[], targetBlockId: str
     if (b.id === targetBlockId) {
       return stack.map((h) => h.id)
     }
-    if (b.type === 'composite' && b.items.some((it) => it.id === targetBlockId)) {
+    if (b.type === 'question' && b.question.subQuestions.some((sq) => sq.id === targetBlockId)) {
       return [...stack.map((h) => h.id), b.id]
+    }
+    if (b.type === 'composite') {
+      for (const it of b.items) {
+        if (it.id === targetBlockId) return [...stack.map((h) => h.id), b.id]
+        if (it.question.subQuestions.some((sq) => sq.id === targetBlockId)) {
+          return [...stack.map((h) => h.id), b.id, it.id]
+        }
+      }
     }
     if (lvl !== null) {
       stack.push({ id: b.id, level: lvl })

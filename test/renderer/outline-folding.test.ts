@@ -104,4 +104,57 @@ describe('大纲标题收起 / 展开折叠逻辑', () => {
     const f = computeOutlineFoldState(b, new Set())
     expect(f.canFold.has('only-t')).toBe(true)
   })
+
+  it('带附属小问的题目与综合题小题可折叠，findAncestorFoldIds 可自动展开到附属小问', () => {
+    const b: Block[] = [
+      { id: 't1', type: 'title', text: '电磁感应' },
+      {
+        id: 'q1',
+        type: 'question',
+        question: createQuestion({
+          kind: 'solve',
+          stem: [para('大题干')],
+          subQuestions: [
+            { id: 'sq1', content: [para('第一问')] },
+            { id: 'sq2', content: [para('第二问')] }
+          ]
+        })
+      },
+      {
+        ...createComposite({
+          title: '材料题',
+          items: [
+            {
+              id: 'cq1',
+              type: 'question',
+              question: createQuestion({
+                kind: 'solve',
+                stem: [para('综合小题')],
+                subQuestions: [{ id: 'csq1', content: [para('子小问')] }]
+              })
+            }
+          ]
+        }),
+        id: 'c1'
+      }
+    ]
+
+    const open = computeOutlineFoldState(b, new Set())
+    expect(open.canFold.has('q1')).toBe(true)
+    expect(open.canFold.has('cq1')).toBe(true)
+    expect(open.childCounts.get('q1')).toBe(2)
+    expect(open.childCounts.get('cq1')).toBe(1)
+    expect(open.hiddenSubQuestions.size).toBe(0)
+
+    const collapsedQ = computeOutlineFoldState(b, new Set(['q1']))
+    expect(collapsedQ.hiddenSubQuestions.has('sq1')).toBe(false) // hiddenSubQuestions 存所属大题 ID
+    expect(collapsedQ.hiddenSubQuestions.has('q1')).toBe(true)
+    expect(collapsedQ.hiddenSubQuestions.has('cq1')).toBe(false)
+
+    const collapsedComp = computeOutlineFoldState(b, new Set(['c1']))
+    expect(collapsedComp.hiddenSubQuestions.has('cq1')).toBe(true)
+
+    expect(findAncestorFoldIds(b, 'sq2')).toEqual(['t1', 'q1'])
+    expect(findAncestorFoldIds(b, 'csq1')).toEqual(['t1', 'c1', 'cq1'])
+  })
 })

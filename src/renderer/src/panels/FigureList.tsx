@@ -14,6 +14,8 @@ import type { FigureListName, FigureRef } from '@core/document/ir'
 interface Props {
   /** 所在内容（题目、知识点、综合题）的 ID：用于定位、变清晰、WorkBuddy 重绘 */
   blockId?: string
+  /** 属于小问插图时的所属小问 ID */
+  subQuestionId?: string
   /** 答案 / 解析插图 */
   list?: FigureListName
   /** 分组标题，默认“题图” */
@@ -32,6 +34,7 @@ interface Props {
 
 export function FigureList({
   blockId,
+  subQuestionId,
   list,
   title = '题图',
   kind,
@@ -56,7 +59,12 @@ export function FigureList({
   // 变清晰、WorkBuddy 重绘（与右键快捷栏、“批量处理插图”共用）；矢量图（SVG）本来就清晰，不处理
   const actions = useContext(FigureActionsContext)
   const [sharpening, setSharpening] = useState<number | null>(null)
-  const refOf = (i: number): FigureRef => ({ blockId: blockId ?? '', figureIndex: i, ...(list !== undefined ? { list } : {}) })
+  const refOf = (i: number): FigureRef => ({
+    blockId: blockId ?? '',
+    figureIndex: i,
+    ...(subQuestionId !== undefined ? { subQuestionId } : {}),
+    ...(list !== undefined ? { list } : {})
+  })
   const sharpen = async (i: number, mode: 'normal' | 'none' = 'normal', options: EnhanceOptions = {}): Promise<void> => {
     if (actions === null || blockId === undefined) return
     setError(null)
@@ -76,7 +84,8 @@ export function FigureList({
   const rowRefs = useRef<Array<HTMLDivElement | null>>([])
   const handled = useRef(0)
   useEffect(() => {
-    if (focus === null || blockId === undefined || focus.blockId !== blockId || focus.nonce === handled.current) return
+    const targetId = subQuestionId ?? blockId
+    if (focus === null || targetId === undefined || focus.blockId !== targetId || focus.nonce === handled.current) return
     const m = /^figure:(\w+):(\d+)$/.exec(focus.field)
     if (m === null || m[1] !== (list ?? 'figures')) return
     handled.current = focus.nonce
@@ -86,7 +95,7 @@ export function FigureList({
     row.classList.remove('is-located')
     void row.offsetWidth
     row.classList.add('is-located')
-  }, [focus, blockId, list])
+  }, [focus, blockId, subQuestionId, list])
 
   // 添加插图：与“从图片导入”同一个窗口（选择、粘贴截图或拖入，自动框选，变清晰、去白底、一键加深）
   const [adding, setAdding] = useState(false)

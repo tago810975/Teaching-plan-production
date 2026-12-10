@@ -575,61 +575,167 @@ function buildQuestion(
     }
   }
 
-  // 选项：右侧有图时根据图片宽度自适应缩小选项间距，使 2 列/4 列选项与右侧图同行排列
-  if (q.options.length > 0) {
-    const setting = (rightItems.length > 0 || rightItemTables.length > 0) && q.layout.optionColumns === 'auto' ? 1 : q.layout.optionColumns
-    const rawStops = q.layout.optionStops ?? projectStops
+  // 选项与小问共用的分列段落生成器：选项右侧有图时自适应缩小制表位间距
+  const buildOptionParagraphs = (opts: {
+    options: ChoiceOption[]
+    setting: OptionColumns
+    rawStops: OptionStops
+    hasRightFloat: boolean
+    rightWidthEmu: number
+    pathBase: Array<string | number>
+    keyPrefix: string
+    sourceBlockId: string
+    subQuestionId?: string
+  }): DocParagraph[] => {
+    const outParas: DocParagraph[] = []
+    const effectiveSetting = opts.hasRightFloat && opts.setting === 'auto' ? 1 : opts.setting
     const rightEdgeTwip =
-      rightSideFigWidthEmu > 0
+      opts.rightWidthEmu > 0
         ? Math.max(
             STYLE_SPECS.option.indentLeftTwip + 4 * CHAR_TWIP,
-            contentWidthTwip(A4_PAGE) - Math.ceil(emuToTwip(rightSideFigWidthEmu + FLOAT_GAP_EMU))
+            contentWidthTwip(A4_PAGE) - Math.ceil(emuToTwip(opts.rightWidthEmu + FLOAT_GAP_EMU))
           )
         : contentWidthTwip(A4_PAGE)
-    const stops = fitOptionStops(rawStops, rightEdgeTwip)
-    const columns = resolveOptionColumns(q.options, setting, stops, rightEdgeTwip)
-    chunk(q.options, columns).forEach((row, i) => {
+    const stops = fitOptionStops(opts.rawStops, rightEdgeTwip)
+    const columns = resolveOptionColumns(opts.options, effectiveSetting, stops, rightEdgeTwip)
+    chunk(opts.options, columns).forEach((row, rowIndex) => {
       const runs: DocRun[] = []
       row.forEach((opt, j) => {
         if (j > 0) runs.push({ kind: 'tab' })
-        const option = q.options.indexOf(opt)
-        // 选项中的图片记下位置，预览中可单独或整体缩放
-        // 一行中可能有几个选项，选项的整段字体落到各自的文字上
+        const option = opts.options.indexOf(opt)
         const optFont = opt.content.format?.font
-        const optRuns = toRuns(opt.content, at('options', option, 'content'), contentWidthTwip(A4_PAGE) - STYLE_SPECS.option.indentLeftTwip, tableSpacing).map((r, inline): DocRun =>
+        const optRuns = toRuns(
+          opt.content,
+          { blockId, path: [...opts.pathBase, option, 'content'] },
+          contentWidthTwip(A4_PAGE) - STYLE_SPECS.option.indentLeftTwip,
+          tableSpacing
+        ).map((r, inline): DocRun =>
           r.kind === 'image'
-            ? { ...r, optionRef: { blockId, option, inline } }
+            ? {
+                ...r,
+                optionRef: {
+                  blockId,
+                  ...(opts.subQuestionId !== undefined ? { subQuestionId: opts.subQuestionId } : {}),
+                  option,
+                  inline
+                }
+              }
             : r.kind === 'text' && optFont !== undefined && r.marks?.font === undefined
               ? { ...r, marks: { ...r.marks, font: optFont } }
               : r
         )
         runs.push({ kind: 'text', text: `${opt.label}．` }, ...optRuns)
       })
-      push({
-        key: key(`opt${i}`),
+      outParas.push({
+        key: key(`${opts.keyPrefix}${rowIndex}`),
+        sourceBlockId: opts.sourceBlockId,
         style: 'option',
-        // 选项行：paragraph 为本行第一个选项的序号，点击时再加上所在列
-        editTarget: { field: 'option', paragraph: q.options.indexOf(row[0]!) },
+        editTarget: { field: 'option', paragraph: opts.options.indexOf(row[0]!) },
         runs,
         ...(columns > 1 ? { tabStopsTwip: columns === 2 ? stops.two : stops.four } : {})
       })
-      attachRightItems(paras[paras.length - 1]!)
     })
+    return outParas
   }
 
-  // 小问，及排在各小问之后的图
-  q.subQuestions.forEach((sq, i) => {
-    sq.content.forEach((p, j) => {
-      push({
-        key: key(`sub${i}-${j}`),
-        style: j === 0 ? 'subQuestion' : 'questionContinued',
-        ...(j === 0 ? { label: `(${i + 1})` } : {}),
-        ...fontProp(p),
-        editTarget: { field: `sub:${i}`, paragraph: j },
-        runs: toRuns(p, at('subQuestions', i, 'content', j), contentWidthTwip(A4_PAGE) - STYLE_SPECS.subQuestion.indentLeftTwip, tableSpacing)
-      })
-      attachRightItems(paras[paras.length - 1]!)
+  // 选项：右侧有图时根据图片宽度自适应缩小选项间距，使 2 列/4 列选项与右侧图同行排列
+  if (q.options.length > 0) {
+    const optParas = buildOptionParagraphs({
+      options: q.options,
+      setting: q.layout.optionColumns,
+      rawStops: q.layout.optionStops ?? projectStops,
+      hasRightFloat: rightItems.length > 0 || rightItemTables.length > 0,
+      rightWidthEmu: rightSideFigWidthEmu,
+      pathBase: ['question', 'options'],
+      keyPrefix: 'opt',
+      sourceBlockId: blockId
     })
+    for (const op of optParas) {
+      paras.push(op)
+      attachRightItems(op)
+    }
+  }
+
+  // 小问（附属小题）：依次排布小问正文、小问插图、小问选项（及兼容旧数据的 below-item 图表）
+  q.subQuestions.forEach((sq, i) => {
+    const subContent: RichText = sq.content.length > 0 ? sq.content : [{ inlines: [] }]
+    const sqParas: DocParagraph[] = subContent.map((p, j) => ({
+      key: key(`sub${i}-${j}`),
+      sourceBlockId: sq.id,
+      style: j === 0 ? 'subQuestion' : 'questionContinued',
+      ...(j === 0 ? { label: `(${i + 1})` } : {}),
+      ...fontProp(p),
+      anchorIndex: j,
+      editTarget: { field: 'content', paragraph: j },
+      runs: toRuns(
+        p,
+        sq.content.length > 0 ? at('subQuestions', i, 'content', j) : undefined,
+        contentWidthTwip(A4_PAGE) - STYLE_SPECS.subQuestion.indentLeftTwip,
+        tableSpacing
+      )
+    }))
+
+    const sqBelowAfter = new Map<number, FigItem[]>()
+    const sqCenterAfter = new Map<number, FigItem[]>()
+    const sqRightItems: FigItem[] = []
+    const sqBelowAll: FigItem[] = []
+    let sqRightWidthEmu = 0
+    const sqHasOptions = (sq.options?.length ?? 0) > 0
+    const sqLastIdx = Math.max(0, sqParas.length - 1)
+
+    ;(sq.figures ?? []).forEach((fig, fIdx) => {
+      const item: FigItem = { fig, index: fIdx }
+      const host = sqParas[Math.min(fig.anchorParagraph ?? 0, sqLastIdx)]
+      if (fig.placement === 'right' && host !== undefined && !hasRightAligned(host)) {
+        addFloating(host, rightFloating(fig, blockId, fIdx, 'vertical', undefined, sq.id))
+        sqRightWidthEmu = Math.max(sqRightWidthEmu, fig.widthEmu)
+      } else if (fig.placement === 'free' && host !== undefined) {
+        addFloating(host, freeFloating(fig, blockId, fIdx, undefined, sq.id))
+      } else if (fig.placement === 'right-items' && sqHasOptions) {
+        sqRightItems.push(item)
+        if (sqRightItems.length === 1) sqRightWidthEmu = Math.max(sqRightWidthEmu, fig.widthEmu)
+      } else if (fig.placement === 'below-all') {
+        sqBelowAll.push(item)
+      } else {
+        const anchor = Math.min(fig.anchorParagraph ?? sqLastIdx, sqLastIdx)
+        const targetMap = fig.placement === 'center' ? sqCenterAfter : sqBelowAfter
+        targetMap.set(anchor, [...(targetMap.get(anchor) ?? []), item])
+      }
+    })
+
+    sqParas.forEach((sp, pIdx) => {
+      paras.push(sp)
+      attachRightItems(sp)
+      const belowList = sqBelowAfter.get(pIdx)
+      if (belowList !== undefined) paras.push(...imageParagraphs(key(`sub${i}-fig${pIdx}`), belowList, blockId, undefined, undefined, sq.id))
+      const centerList = sqCenterAfter.get(pIdx)
+      if (centerList !== undefined) paras.push(...imageParagraphs(key(`sub${i}-figc${pIdx}`), centerList, blockId, undefined, 'center', sq.id))
+    })
+
+    if (sq.options !== undefined && sq.options.length > 0) {
+      const sqOptParas = buildOptionParagraphs({
+        options: sq.options,
+        setting: sq.optionColumns ?? 'auto',
+        rawStops: sq.optionStops ?? q.layout.optionStops ?? projectStops,
+        hasRightFloat: sqRightItems.length > 0,
+        rightWidthEmu: sqRightWidthEmu,
+        pathBase: ['question', 'subQuestions', i, 'options'],
+        keyPrefix: `sub${i}-opt`,
+        sourceBlockId: sq.id,
+        subQuestionId: sq.id
+      })
+      sqOptParas.forEach((op, rowIdx) => {
+        if (rowIdx === 0 && sqRightItems.length > 0) {
+          const [firstFig, ...rest] = sqRightItems
+          addFloating(op, rightFloating(firstFig!.fig, blockId, firstFig!.index, 'vertical', undefined, sq.id))
+          sqBelowAll.unshift(...rest)
+        }
+        paras.push(op)
+      })
+    }
+
+    if (sqBelowAll.length > 0) paras.push(...imageParagraphs(key(`sub${i}-fig-all`), sqBelowAll, blockId, undefined, undefined, sq.id))
+
     const list = belowItem.get(i)
     if (list !== undefined) for (const ip of imageParagraphs(key(`fig-sub${i}`), list, blockId)) push(ip)
     for (const k of belowItemTables.get(i) ?? []) push(tablePara(k, `tbl-sub${i}-`, false))
@@ -1138,7 +1244,14 @@ interface FigItem {
 const COLUMN_EMU = contentWidthTwip(A4_PAGE) * 635
 
 /** 靠右的图（题干右侧、选项/小问右侧）：贴栏右边，可上下移动 */
-function rightFloating(fig: QuestionFigure, blockId: string, figureIndex: number, movable: FloatingImage['movable'], list?: FigureListName): FloatingImage {
+function rightFloating(
+  fig: QuestionFigure,
+  blockId: string,
+  figureIndex: number,
+  movable: FloatingImage['movable'],
+  list?: FigureListName,
+  subQuestionId?: string
+): FloatingImage {
   return {
     assetId: fig.assetId,
     widthEmu: fig.widthEmu,
@@ -1147,7 +1260,7 @@ function rightFloating(fig: QuestionFigure, blockId: string, figureIndex: number
     edgeEmu: 0,
     offsetYEmu: Math.max(0, fig.offsetYEmu ?? 0),
     movable,
-    ref: { blockId, figureIndex, ...(list !== undefined ? { list } : {}) }
+    ref: { blockId, figureIndex, ...(list !== undefined ? { list } : {}), ...(subQuestionId !== undefined ? { subQuestionId } : {}) }
   }
 }
 
@@ -1155,7 +1268,13 @@ function rightFloating(fig: QuestionFigure, blockId: string, figureIndex: number
  * 自由位置的图：文字绕开图片。图片中心在栏的右半边时靠右（文字在左），否则靠左（文字在右），
  * 与 Word“四周型环绕、文字只在较宽一侧”的效果一致。
  */
-function freeFloating(fig: QuestionFigure, blockId: string, figureIndex: number, list?: FigureListName): FloatingImage {
+function freeFloating(
+  fig: QuestionFigure,
+  blockId: string,
+  figureIndex: number,
+  list?: FigureListName,
+  subQuestionId?: string
+): FloatingImage {
   const x = Math.max(0, Math.min(fig.offsetXEmu ?? 0, COLUMN_EMU - fig.widthEmu))
   const right = x + fig.widthEmu / 2 > COLUMN_EMU / 2
   return {
@@ -1166,7 +1285,7 @@ function freeFloating(fig: QuestionFigure, blockId: string, figureIndex: number,
     edgeEmu: Math.round(right ? Math.max(0, COLUMN_EMU - x - fig.widthEmu) : x),
     offsetYEmu: Math.max(0, fig.offsetYEmu ?? 0),
     movable: 'free',
-    ref: { blockId, figureIndex, ...(list !== undefined ? { list } : {}) }
+    ref: { blockId, figureIndex, ...(list !== undefined ? { list } : {}), ...(subQuestionId !== undefined ? { subQuestionId } : {}) }
   }
 }
 
@@ -1198,7 +1317,8 @@ function imageParagraphs(
   items: FigItem[],
   blockId: string,
   list?: FigureListName,
-  align?: 'center'
+  align?: 'center',
+  subQuestionId?: string
 ): Array<Omit<DocParagraph, 'sourceBlockId'> & { sourceBlockId: string }> {
   const rows: FigItem[][] = []
   let row: FigItem[] = []
@@ -1221,11 +1341,22 @@ function imageParagraphs(
     const runs: DocRun[] = []
     r.forEach(({ fig, index }, j) => {
       if (j > 0) runs.push({ kind: 'text', text: '\u3000' })
-      runs.push({ kind: 'image', assetId: fig.assetId, widthEmu: fig.widthEmu, heightEmu: fig.heightEmu, ref: { blockId, figureIndex: index, ...(list !== undefined ? { list } : {}) } })
+      runs.push({
+        kind: 'image',
+        assetId: fig.assetId,
+        widthEmu: fig.widthEmu,
+        heightEmu: fig.heightEmu,
+        ref: {
+          blockId,
+          figureIndex: index,
+          ...(list !== undefined ? { list } : {}),
+          ...(subQuestionId !== undefined ? { subQuestionId } : {})
+        }
+      })
     })
     return {
       key: rowIndex === 0 ? key : `${key}-r${rowIndex}`,
-      sourceBlockId: blockId,
+      sourceBlockId: subQuestionId ?? blockId,
       style: 'body',
       ...(align !== undefined ? { align } : {}),
       // 首行上下各 120 twip；后续换行图片段紧接其后，只留段后 120 twip，保证图与图间距也是 120 twip

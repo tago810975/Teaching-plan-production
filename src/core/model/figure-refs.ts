@@ -34,8 +34,9 @@ export const listKeyOf = (ref: EditableFigureRef): FigureListKey =>
 
 /** 预览中插图元素的标识（data-figure）：属性栏中单击插图时据此找到它 */
 export function figureRefKey(ref: EditableFigureRef): string {
-  if (isOptionFigureRef(ref)) return `${ref.blockId}|option:${ref.option}|${ref.inline}`
-  return `${ref.blockId}|${listKeyOf(ref)}|${ref.figureIndex}`
+  const sub = ref.subQuestionId !== undefined ? `:sub:${ref.subQuestionId}` : ''
+  if (isOptionFigureRef(ref)) return `${ref.blockId}${sub}|option:${ref.option}|${ref.inline}`
+  return `${ref.blockId}${sub}|${listKeyOf(ref)}|${ref.figureIndex}`
 }
 
 /** 属性栏中插图行的标识（预览中点击插图时据此定位） */
@@ -74,6 +75,28 @@ export function listFigures(blocks: readonly Block[]): FigureEntry[] {
       figs.forEach((figure, figureIndex) =>
         out.push({ ref: { blockId: id, figureIndex, list }, list, figure, owner: 'question' })
       )
+    }
+    for (const sq of q.subQuestions) {
+      ;(sq.figures ?? []).forEach((figure, figureIndex) =>
+        out.push({ ref: { blockId: id, subQuestionId: sq.id, figureIndex }, list: 'figures', figure, owner: 'question' })
+      )
+      ;(sq.options ?? []).forEach((opt, option) => {
+        const imgs = opt.content.inlines
+          .map((inline, inlineIndex) => ({ inline, inlineIndex }))
+          .filter((x): x is { inline: ImageInline; inlineIndex: number } => x.inline.type === 'image')
+        const label = opt.label.trim() !== '' ? opt.label.trim() : String.fromCharCode(65 + option)
+        imgs.forEach((x, idx) => {
+          out.push({
+            ref: { kind: 'option', blockId: id, subQuestionId: sq.id, option, inline: x.inlineIndex },
+            list: 'option',
+            figure: x.inline,
+            owner: 'question',
+            optionLabel: label,
+            optionImageIndex: idx,
+            optionImageCount: imgs.length
+          })
+        })
+      })
     }
   }
   for (const b of blocks) {
@@ -131,13 +154,29 @@ export function replaceFigureAssets(blocks: Block[], changes: readonly FigureAss
       return changed ? { ...opt, content: { ...opt.content, inlines } } : opt
     })
   }
-  const fixQuestion = (q: Question, cs: FigureAssetChange[]): Question => ({
-    ...q,
-    figures: apply(q.figures, 'figures', cs),
-    options: applyOptions(q.options, cs),
-    ...(q.answerFigures !== undefined ? { answerFigures: apply(q.answerFigures, 'answer', cs) } : {}),
-    ...(q.analysisFigures !== undefined ? { analysisFigures: apply(q.analysisFigures, 'analysis', cs) } : {})
-  })
+  const fixQuestion = (q: Question, cs: FigureAssetChange[]): Question => {
+    const rootCs = cs.filter((c) => c.ref.subQuestionId === undefined)
+    const subCs = cs.filter((c) => c.ref.subQuestionId !== undefined)
+    return {
+      ...q,
+      figures: rootCs.length > 0 ? apply(q.figures, 'figures', rootCs) : q.figures,
+      options: rootCs.length > 0 ? applyOptions(q.options, rootCs) : q.options,
+      ...(q.answerFigures !== undefined ? { answerFigures: rootCs.length > 0 ? apply(q.answerFigures, 'answer', rootCs) : q.answerFigures } : {}),
+      ...(q.analysisFigures !== undefined ? { analysisFigures: rootCs.length > 0 ? apply(q.analysisFigures, 'analysis', rootCs) : q.analysisFigures } : {}),
+      subQuestions:
+        subCs.length === 0
+          ? q.subQuestions
+          : q.subQuestions.map((sq) => {
+              const sc = subCs.filter((c) => c.ref.subQuestionId === sq.id)
+              if (sc.length === 0) return sq
+              return {
+                ...sq,
+                ...(sq.figures !== undefined ? { figures: apply(sq.figures, 'figures', sc) } : {}),
+                ...(sq.options !== undefined ? { options: applyOptions(sq.options, sc) } : {})
+              }
+            })
+    }
+  }
   return blocks.map((b) => {
     if (b.type === 'question') {
       const cs = byBlock.get(b.id)
