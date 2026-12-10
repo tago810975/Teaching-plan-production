@@ -4,6 +4,7 @@
  * 覆盖与 omml-to-mathml.ts 相同的结构。输出面向 MathLive 与 temml 都能解析的常用 LaTeX。
  */
 import { attr, child, children, NS, parseXml, type Element } from '../xml/dom'
+import { escapeTextModeContent } from './latex-normalize'
 
 const M = NS.m
 
@@ -235,7 +236,7 @@ function run(r: Element): string {
 }
 
 export function textCmd(s: string): string {
-  return s === '' ? '' : `\\text{${s.replace(/[{}\\]/g, (c) => `\\${c === '\\' ? 'backslash ' : c}`)}}`
+  return s === '' ? '' : `\\text{${escapeTextModeContent(s)}}`
 }
 
 const SYMBOLS: Record<string, string> = {

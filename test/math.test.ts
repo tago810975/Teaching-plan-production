@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import temml from 'temml'
 import { describe, expect, it } from 'vitest'
 import { readDocx } from '@core/import/docx-reader'
+import { escapeTextModeContent, normalizeLatex } from '@core/math/latex-normalize'
 import { latexToOmml } from '@core/math/mathml-to-omml'
 import { ommlToLatex } from '@core/math/omml-to-latex'
 import { ommlToMathml } from '@core/math/omml-to-mathml'
@@ -60,6 +61,46 @@ describe('LaTeX → OMML', () => {
   it('上划线与下划线', () => {
     expect(latexToOmml('\\overline{AB}')).toContain('<m:pos m:val="top"/>')
     expect(latexToOmml('\\underline{AB}')).toContain('<m:pos m:val="bot"/>')
+  })
+})
+
+describe('百分号与 \\text{...} 特殊字符转义/规范化', () => {
+  it('normalizeLatex 修复未转义百分号（含答案与解析失败案例），保留已转义 \\%', () => {
+    const answerRaw = '\\eta\\approx 83\\text{%}'
+    const analysisRaw = '\\eta=\\frac{U_{{M}}I-I^{2}r_{M}}{U_{{M}}I}\\times 100\\text{%}\\approx 83\\text{%}'
+
+    expect(normalizeLatex(answerRaw)).toBe('\\eta\\approx 83\\text{\\%}')
+    expect(normalizeLatex(analysisRaw)).toBe('\\eta=\\frac{U_{{M}}I-I^{2}r_{M}}{U_{{M}}I}\\times 100\\text{\\%}\\approx 83\\text{\\%}')
+
+    for (const raw of [answerRaw, analysisRaw]) {
+      const normalized = normalizeLatex(raw)
+      const mml = temml.renderToString(normalized, { throwOnError: true })
+      expect(mml).toContain('<mtext>%</mtext>')
+      const omml = latexToOmml(raw)
+      expect(omml).toContain('%')
+    }
+
+    expect(normalizeLatex('83%')).toBe('83\\%')
+    expect(normalizeLatex('83\\%')).toBe('83\\%')
+    expect(normalizeLatex('a\\\\\\%b')).toBe('a\\\\\\%b')
+    expect(normalizeLatex('a\\\\%b')).toBe('a\\\\\\%b')
+  })
+
+  it('ommlToLatex 与 escapeTextModeContent 安全转义 \\text{...} 特殊字符并可往返渲染与导出', () => {
+    const om = (inner: string): string =>
+      `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${inner}</m:oMath>`
+    expect(ommlToLatex(om('<m:r><m:rPr><m:nor/></m:rPr><m:t>83%</m:t></m:r>')).latex).toBe('\\text{83\\%}')
+
+    const rawSpecial = '#$%&_^{}~\\'
+    const escaped = escapeTextModeContent(rawSpecial)
+    expect(escaped).toBe('\\#\\$\\%\\&\\_\\textasciicircum{}\\{\\}\\textasciitilde{}\\textbackslash{}')
+    expect(() => temml.renderToString(`\\text{${escaped}}`, { throwOnError: true })).not.toThrow()
+
+    const ommlWithSpecial = om('<m:r><m:rPr><m:nor/></m:rPr><m:t>a#b$c%d&amp;e_f^g~h\\i{j}</m:t></m:r>')
+    const converted = ommlToLatex(ommlWithSpecial).latex
+    expect(() => temml.renderToString(converted, { throwOnError: true })).not.toThrow()
+    const reexported = latexToOmml(converted)
+    expect(visible(reexported)).toBe('a#b$c%d&amp;e_f^g~h\\i{j}'.replace(/&amp;/g, '&amp;'))
   })
 })
 

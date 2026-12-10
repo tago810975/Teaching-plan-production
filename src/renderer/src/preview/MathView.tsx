@@ -3,6 +3,7 @@ import temml from 'temml'
 import { ommlToMathml } from '@core/math/omml-to-mathml'
 import { fixOmmlPrescripts } from '@core/math/omml-prescripts'
 import { markItalicLetters } from '@core/math/mathml-italic'
+import { normalizeLatex } from '@core/math/latex-normalize'
 
 interface Props {
   latex?: string
@@ -43,7 +44,7 @@ export const MathView = memo(function MathView({ latex, omml, display, onEdit }:
     let html = latexCache.get(key)
     try {
       if (html === undefined) {
-        html = markItalicLetters(temml.renderToString(latex, { displayMode: display === true, throwOnError: true }))
+        html = markItalicLetters(temml.renderToString(normalizeLatex(latex), { displayMode: display === true, throwOnError: true }))
         if (latexCache.size > 5000) latexCache.clear()
         latexCache.set(key, html)
       }

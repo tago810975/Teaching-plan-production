@@ -9,6 +9,7 @@
  * 无法解析时返回 null，调用方退回使用公式的预览图。
  */
 import CFB from 'cfb'
+import { escapeTextModeContent } from '../math/latex-normalize'
 import { escapeLatexText } from './latex-text'
 
 // ---------------- OLE 复合文件 ----------------
@@ -670,8 +671,7 @@ function embellish(s: string, e: number): string {
 }
 
 function textChar(code: number): string {
-  const ch = String.fromCodePoint(code)
-  return ch === '{' || ch === '}' ? `\\${ch}` : ch === '\\' ? '\\backslash ' : ch
+  return escapeTextModeContent(String.fromCodePoint(code))
 }
 
 function isCjk(code: number): boolean {

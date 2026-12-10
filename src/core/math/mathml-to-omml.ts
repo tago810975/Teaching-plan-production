@@ -7,6 +7,7 @@
  */
 import temml from 'temml'
 import { children, escapeXml, parseXml, type Element } from '../xml/dom'
+import { normalizeLatex } from './latex-normalize'
 
 const MML = 'http://www.w3.org/1998/Math/MathML'
 const M_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math'
@@ -16,7 +17,7 @@ const NARY = new Set(['∑', '∏', '∐', '∫', '∬', '∭', '∮', '⋃', '�
 
 /** LaTeX → OMML（<m:oMath> 元素的 XML，带命名空间声明） */
 export function latexToOmml(latex: string): string {
-  const mathml = temml.renderToString(latex, { throwOnError: true })
+  const mathml = temml.renderToString(normalizeLatex(latex), { throwOnError: true })
   return mathmlToOmml(mathml)
 }
 

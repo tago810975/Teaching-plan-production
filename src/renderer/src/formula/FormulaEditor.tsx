@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MathfieldElement } from 'mathlive'
 import 'mathlive/fonts.css'
+import { normalizeLatex } from '@core/math/latex-normalize'
 import { FormulaToolbar } from './FormulaToolbar'
 import { CollageText } from '../theme/CollageText'
 
@@ -31,7 +32,8 @@ export function FormulaEditor({ initialLatex, initialDisplay, mode, onSave, onDe
   const hostRef = useRef<HTMLDivElement>(null)
   const keyboardHostRef = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<MathfieldElement | null>(null)
-  const [latex, setLatex] = useState(initialLatex)
+  const initial = normalizeLatex(initialLatex)
+  const [latex, setLatex] = useState(initial)
   const [display, setDisplay] = useState(initialDisplay)
   const [showSource, setShowSource] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
@@ -42,7 +44,7 @@ export function FormulaEditor({ initialLatex, initialDisplay, mode, onSave, onDe
   useEffect(() => {
     dialogRef.current?.showModal()
     const mf = new MathfieldElement()
-    mf.value = initialLatex
+    mf.value = initial
     mf.mathVirtualKeyboardPolicy = 'manual'
     mf.smartMode = false
     mf.className = 'formula-field'
@@ -65,7 +67,7 @@ export function FormulaEditor({ initialLatex, initialDisplay, mode, onSave, onDe
       mf.remove()
       fieldRef.current = null
     }
-  }, [initialLatex])
+  }, [initial])
 
   const insert = (tex: string): void => {
     const mf = fieldRef.current
@@ -160,7 +162,7 @@ export function FormulaEditor({ initialLatex, initialDisplay, mode, onSave, onDe
         <button type="button" onClick={onCancel}>
           取消
         </button>
-        <button type="button" className="primary" disabled={empty} onClick={() => onSave(latex.trim(), display)}>
+        <button type="button" className="primary" disabled={empty} onClick={() => onSave(normalizeLatex(latex.trim()), display)}>
           确定
         </button>
       </div>
