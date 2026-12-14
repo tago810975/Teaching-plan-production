@@ -3,7 +3,10 @@ import { IPC } from '@shared/ipc'
 
 // 运行实际的启动注册流程，在读取模板处停下，避免创建窗口或连接外部客户端。
 const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
-const events: string[] = []
+const events = new Map<string, (event: unknown, ...args: unknown[]) => void>()
+const appEvents = new Map<string, (...args: unknown[]) => void>()
+const fromWebContents = vi.fn()
+const promptSave = vi.fn()
 const pick = vi.fn()
 const remember = vi.fn()
 const importFiles = vi.fn()
@@ -13,16 +16,20 @@ const pdf = vi.fn()
 vi.mock('electron', () => ({
   app: {
     requestSingleInstanceLock: () => true, commandLine: { appendSwitch: vi.fn() },
-    on: vi.fn(), whenReady: async () => undefined
+    on: (name: string, fn: (...args: unknown[]) => void) => appEvents.set(name, fn),
+    whenReady: async () => undefined
   },
-  BrowserWindow: { fromWebContents: () => null },
-  dialog: { showOpenDialog: pick, showSaveDialog: pick },
+  BrowserWindow: { fromWebContents },
+  dialog: { showOpenDialog: pick, showSaveDialog: pick, showMessageBox: promptSave },
   ipcMain: {
     handle: (name: string, fn: (event: unknown, ...args: unknown[]) => unknown) => {
       if (handlers.has(name)) throw new Error('重复注册 ' + name)
       handlers.set(name, fn)
     },
-    on: (name: string) => events.push(name)
+    on: (name: string, fn: (event: unknown, ...args: unknown[]) => void) => {
+      if (events.has(name)) throw new Error('重复注册 ' + name)
+      events.set(name, fn)
+    }
   }
 }))
 vi.mock('../../src/main/dev-lifecycle', () => ({ quitWithDevServer: vi.fn() }))
@@ -38,10 +45,39 @@ vi.mock('../../src/main/dialog-dirs', () => ({
 await import('../../src/main/index')
 
 const invoke = async (name: string, ...args: unknown[]) => handlers.get(name)!({ sender: {} }, ...args)
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  fromWebContents.mockReturnValue(null)
+})
 
 it('主窗口请求和单向事件的名称及注册方式保持一致', () => {
-  expect({ requests: [...handlers.keys()].sort(), events: events.sort() }).toMatchSnapshot()
+  expect({ requests: [...handlers.keys()].sort(), events: [...events.keys()].sort() }).toMatchSnapshot()
+})
+
+it('窗口创建前收到的工程只交给界面一次', async () => {
+  const preventDefault = vi.fn()
+  appEvents.get('open-file')!({ preventDefault }, '开学.tplan')
+  expect(preventDefault).toHaveBeenCalledOnce()
+  expect(await invoke(IPC.getStartupFile)).toBe('开学.tplan')
+  expect(await invoke(IPC.getStartupFile)).toBeNull()
+})
+
+it('标题只显示当前标签页的修改状态，确认后关闭请求所属窗口', () => {
+  const win = { setTitle: vi.fn(), setDocumentEdited: vi.fn(), close: vi.fn() }
+  fromWebContents.mockReturnValue(win)
+  const event = { sender: {} }
+  for (const dirty of [true, false]) {
+    events.get(IPC.setWindowState)!(event, { title: '当前', dirty, dirtyTitles: ['另一份'] })
+    expect(win.setTitle).toHaveBeenLastCalledWith((dirty ? '● ' : '') + '当前 - 教学案制作')
+  }
+  expect(win.close).not.toHaveBeenCalled()
+  events.get(IPC.confirmClose)!(event)
+  expect(win.close).toHaveBeenCalledOnce()
+})
+
+it.each(['save', 'discard', 'cancel'])('关闭标签时返回 %s', async decision => {
+  promptSave.mockResolvedValue({ response: ['save', 'discard', 'cancel'].indexOf(decision) })
+  expect(await invoke(IPC.askSaveChanges, '当前')).toBe(decision)
 })
 
 it('取消选择不产生读写，也不返回失败', async () => {
