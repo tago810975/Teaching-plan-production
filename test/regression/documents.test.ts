@@ -5,9 +5,10 @@ import { basename, join } from 'node:path'
 import JSZip from 'jszip'
 import { expect, it, vi } from 'vitest'
 import { buildDocument } from '@core/document/build'
+import { writeDocx } from '@core/export/docx-writer'
 import { readDocx } from '@core/import/docx-reader'
 import { createEmptyBundle, createQuestion, para } from '@core/model/factory'
-import { decodeBundle, encodeBundle } from '@core/project-file/codec'
+import { createAsset, decodeBundle, encodeBundle } from '@core/project-file/codec'
 import { importDocxFiles } from '../../src/main/import-io'
 import { exportWord } from '../../src/main/export-io'
 import { createTypeSummarySample } from '../fixtures/type-summary-sample'
@@ -56,6 +57,38 @@ it.each([
     questionCount: imported.report.questionCount,
     blocks: fingerprint(imported.blocks)
   }).toMatchSnapshot()
+})
+
+it('并行读写不同 Word 时各自维护题号、图片关系与段落', async () => {
+  const template = await readFile('resources/templates/physics-default/template.docx')
+  const icon = await createAsset(await readFile('resources/templates/physics-default/header/phone-icon.png'), 'image/png')
+  async function render(title: string, withImage: boolean) {
+    const { project, assets } = createEmptyBundle()
+    if (withImage) assets[icon.id] = icon
+    project.blocks = []
+    for (let i = 0; i < (withImage ? 2 : 1); i++) {
+      const question = createQuestion({ stem: [para(title)] })
+      if (withImage) question.figures.push({ assetId: icon.id, widthEmu: 100000, heightEmu: 100000, placement: 'below' })
+      project.blocks.push(
+        { id: 'title' + i, type: 'title', text: title, restartNumbering: true },
+        { id: 'q' + i, type: 'question', question }
+      )
+    }
+    return writeDocx({ template, title, assets, ir: buildDocument(project, 'teacher') })
+  }
+  const files = await Promise.all([render('图文试卷', true), render('纯文字试卷', false)])
+  const [illustrated, plain] = await Promise.all(files.map(bytes => readDocx(bytes)))
+  expect(Object.keys(illustrated!.assets)).toEqual([icon.id])
+  expect(Object.keys(plain!.assets)).toEqual([])
+  expect(illustrated!.paragraphs.filter(p => p.numbered)).toHaveLength(2)
+  expect(plain!.paragraphs.filter(p => p.numbered)).toHaveLength(1)
+  const [first, second] = await Promise.all(files.map(async bytes => {
+    const zip = await JSZip.loadAsync(bytes)
+    return zip.file('word/document.xml')!.async('string')
+  }))
+  expect(first).toContain('w:numId w:val="9001"')
+  expect(second).toContain('w:numId w:val="9000"')
+  expect(second).not.toContain('w:numId w:val="9001"')
 })
 
 it('放缩圆双版及知识点汇总逐项比较 Word 内容，排除 ZIP 时间戳与压缩差异', async () => {

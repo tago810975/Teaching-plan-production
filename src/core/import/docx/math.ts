@@ -38,7 +38,7 @@ export function pushEq(ctx: ReadContext, instr: string, para: ReadParagraph, mar
 }
 
 /** 文字格式中公式也支持的部分：加粗、下划线、颜色 */
-export function mathMarks(m: TextMarks): Pick<Extract<Inline, { type: 'math' }>, 'bold' | 'underline' | 'color'> {
+function mathMarks(m: TextMarks): Pick<Extract<Inline, { type: 'math' }>, 'bold' | 'underline' | 'color'> {
   return {
     ...(m.bold === true ? { bold: true } : {}),
     ...(m.underline === true ? { underline: true } : {}),

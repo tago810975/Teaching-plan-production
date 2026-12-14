@@ -45,12 +45,9 @@ export interface ReadResult {
   warnings: string[]
 }
 
-/** 每次导入单独创建。读取批注和单元格时临时切换段落缓冲区。 */
+/** 每次导入单独创建。正文与批注共用资源缓存、样式和统计。 */
 export class ReadContext {
-  paragraphs: ReadParagraph[] = []
   readonly assets: Record<string, Asset> = {}
-  rels = new Map<string, string>()
-  readonly commentRels = new Map<string, string>()
   readonly commentsById = new Map<string, ReadParagraph[]>()
   readonly referencedComments = new Set<string>()
   readonly styles = new Map<string, string>()
@@ -74,9 +71,9 @@ export class ReadContext {
    * 正在读取的域（可嵌套）。phase 为 instr 时正在读域代码；
    * skip 为 true 时跳过域结果（EQ 域的结果是 Word 缓存的显示效果，已按代码转成公式）。
    */
-  fields: Array<{ instr: string; phase: 'instr' | 'result'; skip: boolean; marks: TextMarks }> = []
+  readonly fields: Array<{ instr: string; phase: 'instr' | 'result'; skip: boolean; marks: TextMarks }> = []
 
-  constructor(readonly zip: JSZip) {}
+  constructor(readonly zip: JSZip, readonly rels: ReadonlyMap<string, string>) {}
 }
 
 export function warningList(ctx: ReadContext): string[] {

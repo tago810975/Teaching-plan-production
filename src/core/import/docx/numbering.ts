@@ -1,19 +1,12 @@
 import { attr, child, children, descendants, NS, parseXml, type Element } from '../../xml/dom'
 import type { DocxImage, ReadContext } from './context'
+import { readRelationships } from './relationships'
 import { loadBulletImage } from './media'
 
 const { w: W, r: R, a: A, v: V } = NS
 
 export async function loadNumbering(ctx: ReadContext): Promise<void> {
-  const numberingRels = new Map<string, string>()
-  const numberingRelsXml = await ctx.zip.file('word/_rels/numbering.xml.rels')?.async('string')
-  if (numberingRelsXml !== undefined) {
-    for (const rel of descendants(parseXml(numberingRelsXml).documentElement as Element, NS.rel, 'Relationship')) {
-      const id = rel.getAttribute('Id')
-      const target = rel.getAttribute('Target')
-      if (id !== null && target !== null) numberingRels.set(id, target)
-    }
-  }
+  const numberingRels = await readRelationships(ctx.zip, 'numbering')
   const numXml = await ctx.zip.file('word/numbering.xml')?.async('string')
   if (numXml !== undefined) {
     const numDoc = parseXml(numXml).documentElement as Element

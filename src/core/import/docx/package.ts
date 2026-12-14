@@ -1,54 +1,31 @@
-import { attr, children, descendants, NS, parseXml, type Element } from '../../xml/dom'
-import type { ReadContext } from './context'
+import type JSZip from 'jszip'
+import { attr, children, NS, parseXml, type Element } from '../../xml/dom'
+import { ReadContext } from './context'
 import { loadNumbering } from './numbering'
 import { loadStyles } from './styles'
 import { readContainer } from './paragraphs'
+import { readRelationships } from './relationships'
 
 const { w: W } = NS
 
-export async function loadPackage(ctx: ReadContext): Promise<void> {
-  const relsXml = await ctx.zip.file('word/_rels/document.xml.rels')?.async('string')
-  if (relsXml !== undefined) {
-    for (const rel of descendants(parseXml(relsXml).documentElement as Element, NS.rel, 'Relationship')) {
-      const id = rel.getAttribute('Id')
-      const target = rel.getAttribute('Target')
-      if (id !== null && target !== null) ctx.rels.set(id, target)
-    }
-  }
+export async function loadPackage(zip: JSZip): Promise<ReadContext> {
+  const ctx = new ReadContext(zip, await readRelationships(zip, 'document'))
   await loadStyles(ctx)
   await loadNumbering(ctx)
   await loadComments(ctx)
+  return ctx
 }
 
 async function loadComments(ctx: ReadContext): Promise<void> {
-  const commentRelsXml = await ctx.zip.file('word/_rels/comments.xml.rels')?.async('string')
-  if (commentRelsXml !== undefined) {
-    for (const rel of descendants(parseXml(commentRelsXml).documentElement as Element, NS.rel, 'Relationship')) {
-      const id = rel.getAttribute('Id')
-      const target = rel.getAttribute('Target')
-      if (id !== null && target !== null) ctx.commentRels.set(id, target)
-    }
-  }
-  const commentsXml = await ctx.zip.file('word/comments.xml')?.async('string')
-  if (commentsXml !== undefined) {
-    const commentsDoc = parseXml(commentsXml).documentElement as Element
-    const savedRels = ctx.rels
-    const savedParagraphs = ctx.paragraphs
-    const savedFields = ctx.fields
-    try {
-      ctx.rels = ctx.commentRels
-      for (const comment of children(commentsDoc, W, 'comment')) {
-        const id = attr(comment, W, 'id')
-        if (id === undefined) continue
-        ctx.paragraphs = []
-        ctx.fields = []
-        await readContainer(ctx, comment)
-        ctx.commentsById.set(id, ctx.paragraphs)
-      }
-    } finally {
-      ctx.rels = savedRels
-      ctx.paragraphs = savedParagraphs
-      ctx.fields = savedFields
-    }
+  const rels = await readRelationships(ctx.zip, 'comments')
+  const xml = await ctx.zip.file('word/comments.xml')?.async('string')
+  if (xml === undefined) return
+  const root = parseXml(xml).documentElement as Element
+  for (const comment of children(root, W, 'comment')) {
+    const id = attr(comment, W, 'id')
+    if (id === undefined) continue
+    // 批注中的域和图片关系独立，图片资源仍按文档去重。
+    const paragraphs = await readContainer({ ...ctx, rels, fields: [] }, comment)
+    ctx.commentsById.set(id, paragraphs)
   }
 }

@@ -8,29 +8,26 @@ import { readInlines } from './inlines'
 const { w: W } = NS
 
 /** 读取 body、表格单元格、文本框等容器中的段落 */
-export async function readContainer(ctx: ReadContext, container: Element): Promise<void> {
+export async function readContainer(ctx: ReadContext, container: Element, paragraphs: ReadParagraph[] = []): Promise<ReadParagraph[]> {
   for (const el of children(container)) {
     if (el.namespaceURI !== W) continue
-    if (el.localName === 'p') await readParagraph(ctx, el)
+    if (el.localName === 'p') await readParagraph(ctx, el, paragraphs)
     else if (el.localName === 'tbl') {
       ctx.counts.tables += 1
       // 表格独占一段（单元格内附带的批注一并挂到表格段落上）
       const { table, comments } = await readTable(el, (tc) => readCell(ctx, tc))
-      ctx.paragraphs.push({ numbered: false, inlines: [table], floating: [], ...(comments.length > 0 ? { comments } : {}) })
+      paragraphs.push({ numbered: false, inlines: [table], floating: [], ...(comments.length > 0 ? { comments } : {}) })
     } else if (el.localName === 'sdt') {
       const content = child(el, W, 'sdtContent')
-      if (content !== undefined) await readContainer(ctx, content)
+      if (content !== undefined) await readContainer(ctx, content, paragraphs)
     }
   }
+  return paragraphs
 }
 
 /** 单元格中的段落 → 富文本（只保留对齐；浮动图片改为行内图片），并收集单元格内的批注 */
 async function readCell(ctx: ReadContext, tc: Element): Promise<{ content: RichText; comments: ReadComment[] }> {
-  const saved = ctx.paragraphs
-  ctx.paragraphs = []
-  await readContainer(ctx, tc)
-  const read = ctx.paragraphs
-  ctx.paragraphs = saved
+  const read = await readContainer(ctx, tc)
   const out: RichText = []
   const comments: ReadComment[] = []
   const seen = new Set<string>()
@@ -56,7 +53,7 @@ async function readCell(ctx: ReadContext, tc: Element): Promise<{ content: RichT
   return { content: out.length > 0 ? out : [{ inlines: [] }], comments }
 }
 
-async function readParagraph(ctx: ReadContext, p: Element): Promise<void> {
+async function readParagraph(ctx: ReadContext, p: Element, paragraphs: ReadParagraph[]): Promise<void> {
   const pPr = child(p, W, 'pPr')
   const styleId = attr(pPr && child(pPr, W, 'pStyle'), W, 'val')
   const format = { ...styleFormat(ctx, styleId), ...paragraphFormat(pPr) }
@@ -83,7 +80,7 @@ async function readParagraph(ctx: ReadContext, p: Element): Promise<void> {
   if (para.inlines.some((i) => (i.type === 'text' && i.text.trim() !== '') || i.type === 'image' || i.type === 'blank')) {
     para.inlines = para.inlines.map((i) => (i.type === 'math' && i.display === true ? (({ display: _d, ...rest }) => rest)(i) : i))
   }
-  ctx.paragraphs.push(para)
+  paragraphs.push(para)
   // 文本框里的段落排在所在段落之后
-  for (const tb of textBoxes) await readContainer(ctx, tb)
+  for (const tb of textBoxes) await readContainer(ctx, tb, paragraphs)
 }

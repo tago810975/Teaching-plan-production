@@ -4,7 +4,7 @@
  */
 import JSZip from 'jszip'
 import { child, NS, parseXml, type Element } from '../xml/dom'
-import { type ReadResult, ReadContext, warningList } from './docx/context'
+import { type ReadResult, warningList } from './docx/context'
 import { loadPackage } from './docx/package'
 import { readContainer } from './docx/paragraphs'
 
@@ -26,10 +26,9 @@ export async function readDocx(bytes: Uint8Array): Promise<ReadResult> {
   const docXml = await zip.file('word/document.xml')?.async('string')
   if (docXml === undefined) throw new DocxReadError('这不是有效的 Word 文档（缺少 word/document.xml）。')
 
-  const ctx = new ReadContext(zip)
-  await loadPackage(ctx)
+  const ctx = await loadPackage(zip)
   const body = child(parseXml(docXml).documentElement as Element, W, 'body')
   if (body === undefined) throw new DocxReadError('Word 文档没有正文内容。')
-  await readContainer(ctx, body)
-  return { paragraphs: ctx.paragraphs, assets: ctx.assets, warnings: warningList(ctx) }
+  const paragraphs = await readContainer(ctx, body)
+  return { paragraphs, assets: ctx.assets, warnings: warningList(ctx) }
 }
