@@ -1,0 +1,97 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { IPC } from '@shared/ipc'
+
+// 运行实际的启动注册流程，在读取模板处停下，避免创建窗口或连接外部客户端。
+const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+const events: string[] = []
+const pick = vi.fn()
+const remember = vi.fn()
+const importFiles = vi.fn()
+const create = vi.fn()
+const word = vi.fn()
+const pdf = vi.fn()
+vi.mock('electron', () => ({
+  app: {
+    requestSingleInstanceLock: () => true, commandLine: { appendSwitch: vi.fn() },
+    on: vi.fn(), whenReady: async () => undefined
+  },
+  BrowserWindow: { fromWebContents: () => null },
+  dialog: { showOpenDialog: pick, showSaveDialog: pick },
+  ipcMain: {
+    handle: (name: string, fn: (event: unknown, ...args: unknown[]) => unknown) => {
+      if (handlers.has(name)) throw new Error('重复注册 ' + name)
+      handlers.set(name, fn)
+    },
+    on: (name: string) => events.push(name)
+  }
+}))
+vi.mock('../../src/main/dev-lifecycle', () => ({ quitWithDevServer: vi.fn() }))
+vi.mock('../../src/main/workbuddy', () => ({ registerWorkBuddyIpc: vi.fn(), startWorkBuddy: async () => {} }))
+vi.mock('../../src/main/user-templates', () => ({ loadUserTemplates: () => new Promise(() => {}) }))
+vi.mock('../../src/main/library', () => ({ createProject: create }))
+vi.mock('../../src/main/import-io', () => ({ importDocxFiles: importFiles }))
+vi.mock('../../src/main/export-io', () => ({ exportWord: word }))
+vi.mock('../../src/main/pdf-export', () => ({ exportPdf: pdf }))
+vi.mock('../../src/main/dialog-dirs', () => ({
+  dialogDir: async () => '.', rememberDialogDir: vi.fn(), rememberExportDir: remember
+}))
+await import('../../src/main/index')
+
+const invoke = async (name: string, ...args: unknown[]) => handlers.get(name)!({ sender: {} }, ...args)
+beforeEach(() => vi.resetAllMocks())
+
+it('主窗口请求和单向事件的名称及注册方式保持一致', () => {
+  expect({ requests: [...handlers.keys()].sort(), events: events.sort() }).toMatchSnapshot()
+})
+
+it('取消选择不产生读写，也不返回失败', async () => {
+  pick.mockResolvedValue({ canceled: true, filePaths: [] })
+  for (const name of [IPC.createFromDocx, IPC.importDocx, IPC.openProject, IPC.saveProject]) {
+    expect(await invoke(name, { filePath: null, suggestedName: '取消' })).toEqual({ ok: true, value: null })
+  }
+  expect(importFiles).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+})
+
+it.each([['首标题', '首标题'], [undefined, '试卷.01']])('两个 Word 新建入口使用相同标题和报告（%s）', async (firstTitle, title) => {
+  const path = '试卷.01.DOCX'
+  const imported = { firstTitle, blocks: [], assets: {}, report: { questionCount: 0 } }
+  const opened = { filePath: '新建.tplan' }
+  pick.mockResolvedValue({ canceled: false, filePaths: [path] })
+  importFiles.mockResolvedValue(imported)
+  create.mockResolvedValue(opened)
+  const expected = { ok: true, value: { opened, report: imported.report } }
+  expect(await invoke(IPC.createFromDocx, 'tpl', 'preset')).toEqual(expected)
+  expect(await invoke(IPC.createFromDocxAt, path, 'tpl', 'preset')).toEqual(expected)
+  expect(pick).toHaveBeenCalledTimes(1)
+  for (const i of [1, 2]) {
+    expect(importFiles).toHaveBeenNthCalledWith(i, [path], 'preset')
+    expect(create).toHaveBeenNthCalledWith(i, title, null, 'tpl', imported, 'preset')
+  }
+})
+
+it('指定 Word 不存在时返回原提示', async () => {
+  importFiles.mockRejectedValue({ code: 'ENOENT' })
+  expect(await invoke(IPC.createFromDocxAt, 'missing.docx')).toEqual({ ok: false, error: '文件不存在，可能已被移动或删除。' })
+  expect(create).not.toHaveBeenCalled()
+})
+
+for (const [channel, run, prefix] of [[IPC.exportWord, word, '导出失败'], [IPC.exportPdf, pdf, '导出 PDF 失败']] as const) {
+  it(channel + ' 成功后记录路径，记忆失败不影响导出结果', async () => {
+    const value = { files: ['file'] }
+    run.mockResolvedValue(value)
+    remember.mockRejectedValue(new Error('只读'))
+    for (const projectPath of ['a.tplan', undefined]) {
+      const req = { dir: 'out', projectPath }
+      expect(await invoke(channel, req)).toEqual({ ok: true, value })
+      expect(run).toHaveBeenLastCalledWith(req)
+      expect(remember).toHaveBeenLastCalledWith(projectPath ?? null, 'out')
+    }
+  })
+
+  it(channel + ' 失败保留提示且不记忆路径', async () => {
+    run.mockRejectedValue({ code: 'ENOSPC' })
+    expect(await invoke(channel, { dir: 'out' })).toEqual({ ok: false, error: prefix + '：磁盘空间不足。' })
+    expect(remember).not.toHaveBeenCalled()
+  })
+}

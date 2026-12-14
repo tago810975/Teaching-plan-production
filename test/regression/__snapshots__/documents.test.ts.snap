@@ -1,0 +1,73 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`动态圆专题通过主进程导入后保留题目、公式、图片引用、报告及双版排版 1`] = `
+{
+  "source": "c5b6f29d193f4cc11b4b24607c30b542008a7114e7d2ff8de1bb0ed27ffacfa0",
+  "student": "d6c5ee3446fae7f37e551302ecbdd6c31a6cf9956cc2d83f50e2157c965586ec",
+  "teacher": "01f96ba2cabdf3ad084abef6e69f34c2e66a6ba8e6b99132c1f0525b0adabfe4",
+}
+`;
+
+exports[`放缩圆双版及知识点汇总逐项比较 Word 内容，排除 ZIP 时间戳与压缩差异 1`] = `
+{
+  "[Content_Types].xml": "cea7c1f1174a3a938d0c92c72ee88dd1104b27fd0079e42d6efddccc51b13904",
+  "_rels/.rels": "383487682a9c0dcbf6efc3ce0777ba3f2d02bdbcb5c0a21944611e1ad80c731d",
+  "docProps/app.xml": "a7a0ca47cd6281365b87258e1a020afbc4219baf6e0c3c64f54b5e1ef364246b",
+  "docProps/core.xml": "80b5bb6c31e3a629ca7d7d9808292eb8c96ce6b69b0a9b07f79f027713c46039",
+  "word/_rels/document.xml.rels": "7c1487d362f742a211ffdcd3178176c890381b2d49ca091dc155995907cd6efa",
+  "word/_rels/header1.xml.rels": "36aea7c8f724c95d88d112f6e75443e25d5fa55fcc0ca45c0f10637a88261a2c",
+  "word/document.xml": "d8923a7f99f4d3b1a417808b897dcc2380557dd9e80e6d5ca0b36b7b45c02c7a",
+  "word/fontTable.xml": "a6ebd1066006ebfddcf067940591ba9e57cc109a5bffa00d1c69788a45a3101b",
+  "word/footer1.xml": "b157fbfd59bf55849178130d5a8ab9bdda4e9391f28710b186f1923ad7d615f3",
+  "word/header1.xml": "1dd75d1b4a225a691f8dfc668b6e8f941fec9c2ad9d673d50dbb6118aca40a7e",
+  "word/media/tp-0357836862cecf58.png": "0357836862cecf584389ef584de23198a61cb81259c37153c33eaf8e103deaff",
+  "word/media/tp-7de31a4c309439c3.png": "7de31a4c309439c39f56f8ea4ec8eb248c3fd24c1ff857aed9bc6957fd65bfb1",
+  "word/media/tp-header-phone-icon.png": "1e9123a991a0abec326821594a8e27dad8cd4457dbcc02b6a4f1e9f7d64c904a",
+  "word/numbering.xml": "36c0329977658868fe66d7ec78167b45333135ea1e5405ed5ef20f488e716883",
+  "word/settings.xml": "1a5432bbcdff7518dbbb2d73837919b7a0fac4f311581dbdf37da7dfd953fd1d",
+  "word/styles.xml": "76748671d01925e07fd69951ecf60b0c480da98d407eadea0b75038c2f93dec5",
+  "word/theme/theme1.xml": "51ae041ddfe2099423d0ee653b139c6236c3048fce172525e97d1b1087277901",
+}
+`;
+
+exports[`放缩圆双版及知识点汇总逐项比较 Word 内容，排除 ZIP 时间戳与压缩差异 2`] = `
+{
+  "[Content_Types].xml": "cea7c1f1174a3a938d0c92c72ee88dd1104b27fd0079e42d6efddccc51b13904",
+  "_rels/.rels": "383487682a9c0dcbf6efc3ce0777ba3f2d02bdbcb5c0a21944611e1ad80c731d",
+  "docProps/app.xml": "a7a0ca47cd6281365b87258e1a020afbc4219baf6e0c3c64f54b5e1ef364246b",
+  "docProps/core.xml": "80b5bb6c31e3a629ca7d7d9808292eb8c96ce6b69b0a9b07f79f027713c46039",
+  "word/_rels/document.xml.rels": "7c1487d362f742a211ffdcd3178176c890381b2d49ca091dc155995907cd6efa",
+  "word/_rels/header1.xml.rels": "36aea7c8f724c95d88d112f6e75443e25d5fa55fcc0ca45c0f10637a88261a2c",
+  "word/document.xml": "9d695dcd6b288ac9d533eb9f3bd3608912b50941ba44f6ca938eddaea9bdb9d9",
+  "word/fontTable.xml": "a6ebd1066006ebfddcf067940591ba9e57cc109a5bffa00d1c69788a45a3101b",
+  "word/footer1.xml": "b157fbfd59bf55849178130d5a8ab9bdda4e9391f28710b186f1923ad7d615f3",
+  "word/header1.xml": "1dd75d1b4a225a691f8dfc668b6e8f941fec9c2ad9d673d50dbb6118aca40a7e",
+  "word/media/tp-0357836862cecf58.png": "0357836862cecf584389ef584de23198a61cb81259c37153c33eaf8e103deaff",
+  "word/media/tp-7de31a4c309439c3.png": "7de31a4c309439c39f56f8ea4ec8eb248c3fd24c1ff857aed9bc6957fd65bfb1",
+  "word/media/tp-header-phone-icon.png": "1e9123a991a0abec326821594a8e27dad8cd4457dbcc02b6a4f1e9f7d64c904a",
+  "word/numbering.xml": "36c0329977658868fe66d7ec78167b45333135ea1e5405ed5ef20f488e716883",
+  "word/settings.xml": "1a5432bbcdff7518dbbb2d73837919b7a0fac4f311581dbdf37da7dfd953fd1d",
+  "word/styles.xml": "76748671d01925e07fd69951ecf60b0c480da98d407eadea0b75038c2f93dec5",
+  "word/theme/theme1.xml": "51ae041ddfe2099423d0ee653b139c6236c3048fce172525e97d1b1087277901",
+}
+`;
+
+exports[`放缩圆双版及知识点汇总逐项比较 Word 内容，排除 ZIP 时间戳与压缩差异 3`] = `
+{
+  "[Content_Types].xml": "cea7c1f1174a3a938d0c92c72ee88dd1104b27fd0079e42d6efddccc51b13904",
+  "_rels/.rels": "383487682a9c0dcbf6efc3ce0777ba3f2d02bdbcb5c0a21944611e1ad80c731d",
+  "docProps/app.xml": "a7a0ca47cd6281365b87258e1a020afbc4219baf6e0c3c64f54b5e1ef364246b",
+  "docProps/core.xml": "80b5bb6c31e3a629ca7d7d9808292eb8c96ce6b69b0a9b07f79f027713c46039",
+  "word/_rels/document.xml.rels": "05d16a1a6b437fd4c473645809f782dbe76d6894bc96497065ce0872e7f2f1b3",
+  "word/_rels/header1.xml.rels": "7f24d41c6941626c663353921b59d1efe78d955fcc26a50b95341cbdec5806a0",
+  "word/document.xml": "ce62f7adf489e2542376164dda74f4e5f448991f85fc99eb5b96d6badb63933f",
+  "word/fontTable.xml": "a6ebd1066006ebfddcf067940591ba9e57cc109a5bffa00d1c69788a45a3101b",
+  "word/footer1.xml": "b157fbfd59bf55849178130d5a8ab9bdda4e9391f28710b186f1923ad7d615f3",
+  "word/header1.xml": "aab380ea023ba96258e3ac4c043bd3972ea15efdf3652abfe53744b1e6ba12b4",
+  "word/media/tp-header-phone-icon.png": "1e9123a991a0abec326821594a8e27dad8cd4457dbcc02b6a4f1e9f7d64c904a",
+  "word/numbering.xml": "36c0329977658868fe66d7ec78167b45333135ea1e5405ed5ef20f488e716883",
+  "word/settings.xml": "1a5432bbcdff7518dbbb2d73837919b7a0fac4f311581dbdf37da7dfd953fd1d",
+  "word/styles.xml": "76748671d01925e07fd69951ecf60b0c480da98d407eadea0b75038c2f93dec5",
+  "word/theme/theme1.xml": "51ae041ddfe2099423d0ee653b139c6236c3048fce172525e97d1b1087277901",
+}
+`;
