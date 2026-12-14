@@ -1,5 +1,42 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`Word 分段与题目识别分别保持一致 2026秋季高二物理东湖_期中试卷分析/教案_T_期中试卷分析.docx 1`] = `
+{
+  "blocks": "a3de0d3a5f85fb8fb31dc3818366071071e51a9f1a14d3211e912003c5cd845f",
+  "images": "81705d95301ea87d5c9c0fe03a9de3ef02990c7a363b5989bdc7af8e29cbe117",
+  "paragraphs": "952a2216c1d96d662ccbf2b6db9f6330f3bb6be6b5b3594f6e0760d60fa966f7",
+  "questionCount": 21,
+  "title": "高二东湖期中试卷分析",
+  "warnings": [],
+}
+`;
+
+exports[`Word 分段与题目识别分别保持一致 物理知识点手册_光/教案_T_知识点清单-光.docx 1`] = `
+{
+  "blocks": "584bf31c396dfcfe22ab96ee721dabd363c14d2aade9691d8b62851d162b844c",
+  "images": "d4791b1b7945105e358517a09f07e8475c6c9c063de0a638bfd34cceec777624",
+  "paragraphs": "ea64c6db3625dbacb3ef82140bdeda7817ffc84710373768f0083ae79fff0f79",
+  "questionCount": 25,
+  "title": "光的折射 全反射",
+  "warnings": [
+    "已将2 个 MathType 公式、14 个 EQ 域公式转换为可编辑的公式，导出时为 Word 公式。",
+    "8 幅用形状绘制的示意图已转换为图片，请核对显示效果。",
+    "导入了 3 个表格，请核对合并单元格与列宽。",
+  ],
+}
+`;
+
+exports[`Word 分段与题目识别分别保持一致 组卷网_高中物理作业/组卷网_2026年11月6日高中物理作业.docx 1`] = `
+{
+  "blocks": "b05a20ecd644fb698ea75f0d86d284e093673b9a1dadce691a743b61c1568d92",
+  "images": "ea3f313199f5f96bf799bbc606044708129c944313dd30c3edc2004078356959",
+  "paragraphs": "0934566d50d4d94acec9e77a2ba0ccb3f2ec5b17e655a8179128528488c3cec8",
+  "questionCount": 47,
+  "title": "2026年11月6日高中物理作业",
+  "warnings": [],
+}
+`;
+
 exports[`动态圆专题通过主进程导入后保留题目、公式、图片引用、报告及双版排版 1`] = `
 {
   "source": "c5b6f29d193f4cc11b4b24607c30b542008a7114e7d2ff8de1bb0ed27ffacfa0",

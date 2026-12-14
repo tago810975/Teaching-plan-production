@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import JSZip from 'jszip'
 import { expect, it, vi } from 'vitest'
 import { buildDocument } from '@core/document/build'
+import { readDocx } from '@core/import/docx-reader'
 import { createEmptyBundle, createQuestion, para } from '@core/model/factory'
 import { decodeBundle, encodeBundle } from '@core/project-file/codec'
 import { importDocxFiles } from '../../src/main/import-io'
@@ -34,6 +35,26 @@ it('动态圆专题通过主进程导入后保留题目、公式、图片引用�
     source: fingerprint({ blocks, report, assets: Object.keys(assets).sort() }),
     teacher: fingerprint(buildDocument(project, 'teacher')),
     student: fingerprint(buildDocument(project, 'student'))
+  }).toMatchSnapshot()
+})
+
+it.each([
+  '2026秋季高二物理东湖_期中试卷分析/教案_T_期中试卷分析.docx',
+  '物理知识点手册_光/教案_T_知识点清单-光.docx',
+  '组卷网_高中物理作业/组卷网_2026年11月6日高中物理作业.docx'
+])('Word 分段与题目识别分别保持一致 %s', async sample => {
+  const path = join('reference/samples', sample)
+  const [raw, imported] = await Promise.all([
+    readFile(path).then(bytes => readDocx(bytes)),
+    importDocxFiles([path], 'lesson-v1')
+  ])
+  expect({
+    paragraphs: fingerprint(raw.paragraphs),
+    images: fingerprint(Object.keys(raw.assets).sort()),
+    warnings: raw.warnings,
+    title: imported.firstTitle,
+    questionCount: imported.report.questionCount,
+    blocks: fingerprint(imported.blocks)
   }).toMatchSnapshot()
 })
 
