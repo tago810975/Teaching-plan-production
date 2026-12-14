@@ -49,6 +49,7 @@ export async function getBuiltinPresetOverrides(): Promise<Record<string, Preset
   const settings = await readSettings()
   return sanitizeBuiltinOverrides(settings.builtinPresetOverrides)
 }
+
 export async function setBuiltinPresetOverride(presetId: string, layout: PresetLayoutDefaults): Promise<Record<string, PresetLayoutDefaults>> {
   if (!isBuiltinPreset(presetId)) throw new Error(`“${presetId}”不是内置预设`)
   const parsed = presetLayoutDefaultsSchema.parse(layout)

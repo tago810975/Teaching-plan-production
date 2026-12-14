@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { createJsonStore } from './json-store'
 
-interface Settings extends Record<string, unknown> {
+interface Settings {
   libraryDir?: string
   /** 安装程序写入的教学案库路径（用于区分“在软件设置中修改”与“重新安装时改选”） */
   installedLibraryDir?: string
@@ -26,9 +26,12 @@ interface Settings extends Record<string, unknown> {
   shortcuts?: unknown
   /** 默认预览缩放倍数 */
   defaultPreviewZoom?: number
+  /** 对话框与工程导出位置，读取时由 dialog-dirs 校验。 */
+  dialogDirs?: unknown
+  exportDirs?: unknown
 }
 
-const store = createJsonStore<Settings>(() => join(app.getPath('userData'), 'settings.json'), () => ({}))
+const store = createJsonStore<Settings & Record<string, unknown>>(() => join(app.getPath('userData'), 'settings.json'), () => ({}))
 export const readSettings = store.read
 export const updateSettings = store.update
 
@@ -36,6 +39,6 @@ export async function readSettingsField(key: string): Promise<unknown> {
   return (await readSettings())[key]
 }
 
-export async function writeSettingsField(key: string, value: unknown): Promise<void> {
+export async function writeSettingsField<K extends string>(key: K, value: K extends keyof Settings ? Settings[K] : unknown): Promise<void> {
   await updateSettings(current => ({ ...current, [key]: value }))
 }
