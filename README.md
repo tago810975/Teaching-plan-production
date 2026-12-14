@@ -241,7 +241,7 @@ src/
   core/        纯逻辑，不依赖界面，可单独测试
     model/         数据模型、校验、工厂函数
     project-file/  工程文件 .tplan 的读写
-    document/      排版规则（build.ts）、文档中间表示（ir.ts）、样式表、分页
+    document/      排版入口（build.ts）与规则（layout/）、文档中间表示（ir.ts）、样式表、分页
     presets/       格式预设（内置通用预设 JSON：教学案、题型整理）
     import/        Word 导入（读取、识别、组卷网预处理、按预设整理）；moan/ 为墨案导入（HTML 富文本、教案转换、会话）
     export/        Word 导出
@@ -259,7 +259,7 @@ docs/          开发交接、模板制作指南、图片导入、界面与主�
 
 ## 核心约定
 
-**预览与导出一致**：工程数据先由 `core/document/build.ts` 生成文档中间表示（DocIR），预览和 Word 导出都只读取 DocIR。所有排版规则（题号、选项分列、教师版/学生版取舍、留白、防跨页）只能写在 `build.ts` 中。
+**预览与导出一致**：工程数据先由 `core/document/build.ts` 生成文档中间表示（DocIR），预览和 Word 导出都只读取 DocIR。所有排版规则（题号、选项分列、教师版/学生版取舍、留白、防跨页）集中在 `build.ts` 与同目录的 `layout/` 中。
 
 **工程文件**：`.tplan` 是 ZIP 容器，改扩展名为 `.zip` 即可解压查看。格式说明见 `src/core/project-file/format.ts`。
 
