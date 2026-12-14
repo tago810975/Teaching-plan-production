@@ -7,7 +7,7 @@ import { formatQuestionForPrompt } from '@core/import/ai-analysis'
 import { importDocx } from '@core/import/import-docx'
 import { convertMoanPlan, type MoanPlanShow } from '@core/import/moan/convert'
 import type { ReadParagraph } from '@core/import/docx-reader'
-import { recognize } from '@core/import/recognize'
+import { recognize, type RecognizeOptions } from '@core/import/recognize'
 import { importText } from '@core/import/text-import'
 import { createEmptyProject, createQuestion, para, plainText } from '@core/model/factory'
 import { listFigureTargets, moveFigure, moveImage } from '@core/model/figure-lists'
@@ -34,6 +34,14 @@ const rp = (text: string, extra: Partial<ReadParagraph> = {}): ReadParagraph => 
 })
 
 describe('Word / 文字识别：小问附属选项与插图', () => {
+  it.each([true, false])('兼容旧参数 optionsFollowSubQuestion=%s，选项仍属于小问', value => {
+    const options: RecognizeOptions = { optionsFollowSubQuestion: value }
+    const { blocks } = recognize([rp('1．题干'), rp('（1）选择'), rp('A．甲\tB．乙')], options)
+    const block = blocks.find((b): b is QuestionBlock => b.type === 'question')!
+    expect(block.question.options).toEqual([])
+    expect(block.question.subQuestions[0]?.options?.map(o => o.label)).toEqual(['A', 'B'])
+  })
+
   it('Q22 风格：小问 (3) 后的选项与插图归属小问 (3)，不再污染题干选项', () => {
     const paragraphs: ReadParagraph[] = [
       rp('22．风力发电可简化为叶片带动线框 abcd 在水平的匀强磁场中顺时针匀速转动。'),

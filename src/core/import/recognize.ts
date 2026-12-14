@@ -42,7 +42,12 @@ export interface RecognizeResult {
   firstTitle?: string
 }
 
-export function recognize(paragraphs: ReadParagraph[]): RecognizeResult {
+export interface RecognizeOptions {
+  /** @deprecated 仅为旧调用保留。小问后面的选项统一写入 SubQuestion.options。 */
+  optionsFollowSubQuestion?: boolean
+}
+
+export function recognize(paragraphs: ReadParagraph[], _options: RecognizeOptions = {}): RecognizeResult {
   const { questionStart, effectiveHeadingRole, isHeading } = createClassifier(paragraphs)
   const blocks: Block[] = []
   let current: QuestionState | null = null
