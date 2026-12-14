@@ -1,5 +1,5 @@
 import type { Asset } from '../../model/types'
-import { createAsset } from '../../project-file/codec'
+import { createAsset } from '../../project-file/asset'
 import { mimeForExt } from '../../project-file/format'
 import { descendants, NS, type Element } from '../../xml/dom'
 import { mathTypeToLatex } from '../mathtype'

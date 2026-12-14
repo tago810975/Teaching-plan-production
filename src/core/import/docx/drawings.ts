@@ -1,4 +1,4 @@
-import { createAsset } from '../../project-file/codec'
+import { createAsset } from '../../project-file/asset'
 import { mimeForExt } from '../../project-file/format'
 import { child, children, descendants, NS, type Element } from '../../xml/dom'
 import { drawingToSvg, isPlainTextBox, isShapeDrawing, type ResolvedImage } from '../drawing-svg'

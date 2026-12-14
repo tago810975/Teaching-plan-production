@@ -1,3 +1,4 @@
+/// <reference types="electron-vite/node" />
 /** 启动应用，处理文件关联、主窗口和退出确认。 */
 import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
 import { join } from 'node:path'
@@ -12,6 +13,8 @@ import { disposePdfWorkers } from './pdf-export'
 import { isProjectFilePath } from './project-io'
 import { getTheme, getThemeEffectsOff } from './library'
 import { registerIpc } from './ipc/register'
+import wordWorkerPath from './word-worker?modulePath'
+import { closeWordWorker, setWordWorkerPath } from './word-reader'
 
 const APP_DISPLAY_NAME = '教学案制作'
 
@@ -49,6 +52,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     quitWithDevServer()
+    setWordWorkerPath(wordWorkerPath)
     registerIpc({
       displayName: APP_DISPLAY_NAME,
       openMoan,
@@ -85,6 +89,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', () => {
+    closeWordWorker()
     disposePdfWorkers()
   })
 }

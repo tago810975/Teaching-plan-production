@@ -5,7 +5,7 @@ import { ommlToMathml } from '../math/omml-to-mathml'
 import { createEmptyProject } from '../model/factory'
 import type { Asset, Block } from '../model/types'
 import { collectAssetRefs } from '../project-file/codec'
-import { readDocx } from './docx-reader'
+import { readDocx, type ReadResult } from './docx-reader'
 import { normalizeFonts } from './normalize-fonts'
 import { applyPresetRules } from './preset-rules'
 import { getPreset } from '../presets'
@@ -34,7 +34,10 @@ export interface DocxImportOptions {
 }
 
 export async function importDocx(bytes: Uint8Array, options: DocxImportOptions = {}): Promise<DocxImportResult> {
-  const read = await readDocx(bytes)
+  return importReadDocument(await readDocx(bytes), options)
+}
+
+export function importReadDocument(read: ReadResult, options: DocxImportOptions): DocxImportResult {
   const preset = getPreset(options.presetId)
   // 组卷网下载的题目：先按题组整理（见 zujuan.ts）
   const asKnowledge = options.asKnowledge === true && preset.kind !== 'handbook'
@@ -62,7 +65,13 @@ export async function importDocx(bytes: Uint8Array, options: DocxImportOptions =
     warnings.unshift(`识别为组卷网下载的题目：${zujuan.groups} 组，带材料或多道小题的组做成综合题（共用答案与解析）；难度按组卷网难度系数换算（0.7 以上为 A，0.5～0.7 为 B，低于 0.5 为 C）。`)
   }
   const unknown = new Set<string>()
-  visitMath(blocks, (omml) => ommlToMathml(omml).unknown.forEach((u) => unknown.add(u)))
+  // 提示只关心未支持元素的首次出现，同一文档的相同公式只检查一次。
+  const checked = new Set<string>()
+  visitMath(blocks, (omml) => {
+    if (checked.has(omml)) return
+    checked.add(omml)
+    ommlToMathml(omml).unknown.forEach((u) => unknown.add(u))
+  })
   if (unknown.size > 0) warnings.push(`部分公式含有暂不支持的结构（${[...unknown].join('、')}），预览中只显示其中的文字。`)
   const knowledgeCount = asKnowledge ? blocks.filter((b) => b.type === 'knowledge').length : undefined
   if (asKnowledge) {

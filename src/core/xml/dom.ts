@@ -38,7 +38,10 @@ export function children(el: Element, ns?: string, local?: string): Element[] {
 }
 
 export function child(el: Element, ns: string, local: string): Element | undefined {
-  return children(el, ns, local)[0]
+  for (let n = el.firstChild; n !== null; n = n.nextSibling) {
+    if (n.nodeType === 1 && n.namespaceURI === ns && n.localName === local) return n as Element
+  }
+  return undefined
 }
 
 /** 所有后代元素（文档顺序） */

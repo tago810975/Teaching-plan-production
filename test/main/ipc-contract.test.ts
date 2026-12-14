@@ -37,6 +37,8 @@ vi.mock('../../src/main/workbuddy', () => ({ registerWorkBuddyIpc: vi.fn(), star
 vi.mock('../../src/main/user-templates', () => ({ loadUserTemplates: () => new Promise(() => {}) }))
 vi.mock('../../src/main/library', () => ({ createProject: create }))
 vi.mock('../../src/main/import-io', () => ({ importDocxFiles: importFiles }))
+// ?modulePath 由 electron-vite 构建时替换成路径，Vitest 不执行线程入口。
+vi.mock('../../src/main/word-worker?modulePath', () => ({ default: 'word-worker.js' }))
 vi.mock('../../src/main/export-io', () => ({ exportWord: word }))
 vi.mock('../../src/main/pdf-export', () => ({ exportPdf: pdf }))
 vi.mock('../../src/main/dialog-dirs', () => ({

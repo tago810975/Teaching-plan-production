@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { isFileBusy } from './errors'
 import { DocxReadError } from '@core/import/docx-reader'
-import { importDocx } from '@core/import/import-docx'
+import { importReadDocument } from '@core/import/import-docx'
+import { readWord } from './word-reader'
 import type { Asset, Block } from '@core/model/types'
 import type { ImportedContent } from '@shared/ipc'
 
@@ -22,7 +23,8 @@ export async function importDocxFiles(paths: string[], presetId?: string, asKnow
     let result
     try {
       const bytes = await readFile(path)
-      result = await importDocx(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), { ...(presetId !== undefined ? { presetId } : {}), asKnowledge })
+      const read = await readWord(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+      result = importReadDocument(read, { ...(presetId !== undefined ? { presetId } : {}), asKnowledge })
     } catch (err) {
       if (err instanceof DocxReadError) throw new DocxReadError(`“${name}”：${err.message}`)
       if (isFileBusy(err)) {

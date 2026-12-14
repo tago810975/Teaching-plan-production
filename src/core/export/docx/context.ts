@@ -16,6 +16,7 @@ export class ExportContext {
   readonly docRels: string[] = []
   relCounter = 0
   readonly mediaByAsset = new Map<string, string>()
+  readonly latexFormulas = new Map<string, string>()
   readonly usedExtensions = new Set<string>()
   drawingId = 1000
   bookmarkCounter = 1000

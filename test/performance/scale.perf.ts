@@ -9,6 +9,7 @@ import { createAsset } from '@core/project-file/codec'
 import { listFolder } from '../../src/main/files'
 import { readProjectFile, writeProjectFile } from '../../src/main/project-io'
 import { importDocxFiles } from '../../src/main/import-io'
+import { closeWordWorker, setWordWorkerPath } from '../../src/main/word-reader'
 import { exportWord } from '../../src/main/export-io'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd() } }))
@@ -16,6 +17,11 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process
 const root = await mkdtemp(join(tmpdir(), 'tp-scale-'))
 afterAll(() => rm(root, { recursive: true, force: true }))
 const MiB = 1024 * 1024
+const worker = process.env.TP_BENCH_WORD_WORKER
+if (worker) {
+  setWordWorkerPath(worker)
+  afterAll(closeWordWorker)
+}
 
 // 单次操作的采样峰值，包含事件循环恢复后的最后一次采样。同步计算期间无法采样 RSS。
 async function measure<T>(name: string, run: () => Promise<T>): Promise<T> {
@@ -94,8 +100,16 @@ it.each([50, 200, 500])('Word 双版导出与教师版导入 %i', async n => {
     bundle, variants: ['teacher', 'student'], dir: root, baseName: '试题' + n, replacementAssets: {}
   }))
   expect(files).toHaveLength(2)
+  console.info('后台线程入口', worker ?? '未启用')
   const result = await measure('导入' + n, () => importDocxFiles([files[0]!]))
   expect(result.report.questionCount).toBe(n)
+  if (n === 500) {
+    for (let i = 1; i <= 3; i++) {
+      const next = await measure('连续导入500-' + i, () => importDocxFiles([files[0]!]))
+      expect(next.report).toEqual(result.report)
+    }
+    closeWordWorker()
+  }
 })
 
 it.each([100, 500, 1000])('双版排版 %i', async n => {

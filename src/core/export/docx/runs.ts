@@ -36,7 +36,11 @@ export function renderRun(ctx: ExportContext, run: DocRun, paraFont: FontFamily 
       let omml = run.omml
       if (omml === undefined && run.latex !== undefined) {
         try {
-          omml = latexToOmml(run.latex)
+          omml = ctx.latexFormulas.get(run.latex)
+          if (omml === undefined) {
+            omml = latexToOmml(run.latex)
+            ctx.latexFormulas.set(run.latex, omml)
+          }
         } catch {
           // LaTeX 有误时按文字写出，老师在 Word 中能看到并修改
           return textRun(run.latex, { italic: true, color: 'C00000' })

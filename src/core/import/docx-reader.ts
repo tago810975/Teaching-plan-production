@@ -17,6 +17,11 @@ export class DocxReadError extends Error {
 }
 
 export async function readDocx(bytes: Uint8Array): Promise<ReadResult> {
+  const { zip, docXml } = await openDocx(bytes)
+  return readDocxParts(zip, docXml)
+}
+
+export async function openDocx(bytes: Uint8Array): Promise<{ zip: JSZip; docXml: string }> {
   let zip: JSZip
   try {
     zip = await JSZip.loadAsync(bytes)
@@ -25,7 +30,10 @@ export async function readDocx(bytes: Uint8Array): Promise<ReadResult> {
   }
   const docXml = await zip.file('word/document.xml')?.async('string')
   if (docXml === undefined) throw new DocxReadError('这不是有效的 Word 文档（缺少 word/document.xml）。')
+  return { zip, docXml }
+}
 
+export async function readDocxParts(zip: JSZip, docXml: string): Promise<ReadResult> {
   const ctx = await loadPackage(zip)
   const body = child(parseXml(docXml).documentElement as Element, W, 'body')
   if (body === undefined) throw new DocxReadError('Word 文档没有正文内容。')
