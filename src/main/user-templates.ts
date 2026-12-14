@@ -13,6 +13,7 @@
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import JSZip from 'jszip'
+import { readJsonFile } from './file-io'
 import {
   allPresets,
   getPreset,
@@ -120,7 +121,7 @@ type FolderResult = { ok: true; preset: FormatPreset; hasWordTemplate: boolean }
 async function readTemplateFolder(full: string): Promise<FolderResult> {
   let json: unknown
   try {
-    json = JSON.parse(await readFile(join(full, 'preset.json'), 'utf8'))
+    json = await readJsonFile(join(full, 'preset.json'))
   } catch (err) {
     const missing = (err as NodeJS.ErrnoException).code === 'ENOENT'
     return { ok: false, error: missing ? '缺少 preset.json' : `preset.json 不是有效的 JSON：${(err as Error).message}` }
@@ -237,7 +238,7 @@ export async function savePresetLayout(req: SavePresetLayoutRequest): Promise<Sa
     const user = catalog.user.find((u) => u.id === req.targetPresetId)
     if (user === undefined) throw new Error('找不到要覆盖的格式预设，可能已被删除')
     const jsonPath = join(user.dir, 'preset.json')
-    const raw = JSON.parse(await readFile(jsonPath, 'utf8')) as Record<string, unknown>
+    const raw = await readJsonFile<Record<string, unknown>>(jsonPath)
     const next = applyLayoutToJson(raw, parsedLayout.data)
     const checked = parsePreset(next)
     if (!checked.ok) throw new Error(checked.error)

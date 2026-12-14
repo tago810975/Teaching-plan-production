@@ -6,14 +6,23 @@
  */
 import { open, readFile, rename, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { decodeBundle, encodeBundle } from '@core/project-file/codec'
+import { decodeBundle, decodeSummary, encodeBundle, type ProjectSummary } from '@core/project-file/codec'
 import { PROJECT_FILE_EXTENSION } from '@core/project-file/format'
 import type { ProjectBundle } from '@core/model/types'
 import { sanitizeFileName } from '@shared/export-name'
+import { isFileBusy } from './errors'
+
+async function readProjectBytes(filePath: string): Promise<Uint8Array> {
+  const bytes = await readFile(filePath)
+  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+}
 
 export async function readProjectFile(filePath: string): Promise<ProjectBundle> {
-  const bytes = await readFile(filePath)
-  return decodeBundle(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+  return decodeBundle(await readProjectBytes(filePath))
+}
+
+export async function readProjectSummary(filePath: string): Promise<ProjectSummary> {
+  return decodeSummary(await readProjectBytes(filePath))
 }
 
 export async function writeProjectFile(
@@ -50,8 +59,7 @@ async function renameWithRetry(from: string, to: string, attempts = 5): Promise<
       await rename(from, to)
       return
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      if (i >= attempts || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err
+      if (i >= attempts || (!isFileBusy(err) && (err as NodeJS.ErrnoException).code !== 'EACCES')) throw err
       await new Promise((r) => setTimeout(r, 100 * i))
     }
   }

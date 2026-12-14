@@ -2,11 +2,12 @@
  * 首页的本地文件浏览与文件操作：列出文件夹（子文件夹、教学案、Word 文档）、磁盘、重命名。
  * 不依赖 Electron，便于测试；删除（移到回收站）在 index.ts 中用 shell.trashItem 完成。
  */
-import { access, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, parse, relative, resolve } from 'node:path'
-import { decodeSummary } from '@core/project-file/codec'
-import type { FolderEntry, FolderListing, GroupFileItem } from '@shared/ipc'
-import { readProjectFile, writeProjectFile } from './project-io'
+import { access, readdir, rename, rm, stat } from 'node:fs/promises'
+import { basename, dirname, extname, join, parse, resolve } from 'node:path'
+import { isInsideDir } from './file-io'
+import { errorMessage } from './errors'
+import type { FolderEntry, FolderListing, GroupFileItem, ProjectListItem } from '@shared/ipc'
+import { readProjectFile, readProjectSummary, writeProjectFile } from './project-io'
 
 /** 不显示的系统文件夹 */
 const HIDDEN = new Set(['$recycle.bin', 'system volume information', '$windows.~bt', '$windows.~ws', 'recovery', 'config.msi', 'msocache', 'node_modules'])
@@ -43,10 +44,9 @@ export async function listFolder(dir: string): Promise<FolderListing> {
       const base: FolderEntry = { name, path, kind, modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
       if (kind === 'project') {
         try {
-          const bytes = await readFile(path)
-          base.summary = await decodeSummary(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+          base.summary = await readProjectSummary(path)
         } catch (err) {
-          base.error = err instanceof Error ? err.message : String(err)
+          base.error = errorMessage(err)
         }
       }
       entries.push(base)
@@ -138,59 +138,38 @@ async function exists(p: string): Promise<boolean> {
   }
 }
 
-function normalizeFsPath(p: string): string {
-  const r = resolve(p)
-  return process.platform === 'win32' ? r.toLowerCase() : r
+/** 教学案库与虚拟分组均保留缺失记录。本地目录浏览则跳过 stat 失败的条目。 */
+export async function describeProjectFile(filePath: string, libraryDir: string): Promise<ProjectListItem> {
+  const base = { filePath, inLibrary: isInsideDir(filePath, libraryDir) }
+  let info
+  try {
+    info = await stat(filePath)
+  } catch {
+    return { ...base, status: 'missing' }
+  }
+  const modifiedAt = info.mtime.toISOString()
+  try {
+    const summary = await readProjectSummary(filePath)
+    return { ...base, status: 'ok', summary, modifiedAt, sizeBytes: info.size }
+  } catch (err) {
+    return { ...base, status: 'error', error: errorMessage(err), modifiedAt }
+  }
 }
 
-function isInsideDir(filePath: string, dir: string): boolean {
-  const rel = relative(normalizeFsPath(dir), normalizeFsPath(filePath))
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
-}
-
-/** 批量读取虚拟分组中文档的摘要、修改时间与存在状态（不依赖 Electron，便于测试） */
+/** 按分组原顺序返回。Word 只读取文件属性。 */
 export async function describeGroupFiles(filePaths: string[], libraryDir: string): Promise<GroupFileItem[]> {
   return Promise.all(
     filePaths.map(async (filePath): Promise<GroupFileItem> => {
-      const kind: GroupFileItem['kind'] = kindOf(basename(filePath)) === 'docx' ? 'docx' : 'project'
-      const inLibrary = isInsideDir(filePath, libraryDir)
-      let info
+      if (kindOf(basename(filePath)) !== 'docx') {
+        const item = await describeProjectFile(filePath, libraryDir)
+        return { ...item, kind: 'project' }
+      }
+      const base = { filePath, kind: 'docx' as const, inLibrary: isInsideDir(filePath, libraryDir) }
       try {
-        info = await stat(filePath)
+        const info = await stat(filePath)
+        return { ...base, status: 'ok', modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
       } catch {
-        return { filePath, kind, inLibrary, status: 'missing' }
-      }
-      if (kind === 'docx') {
-        return {
-          filePath,
-          kind,
-          inLibrary,
-          status: 'ok',
-          modifiedAt: info.mtime.toISOString(),
-          sizeBytes: info.size
-        }
-      }
-      try {
-        const bytes = await readFile(filePath)
-        const summary = await decodeSummary(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
-        return {
-          filePath,
-          kind,
-          inLibrary,
-          status: 'ok',
-          summary,
-          modifiedAt: info.mtime.toISOString(),
-          sizeBytes: info.size
-        }
-      } catch (err) {
-        return {
-          filePath,
-          kind,
-          inLibrary,
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-          modifiedAt: info.mtime.toISOString()
-        }
+        return { ...base, status: 'missing' }
       }
     })
   )

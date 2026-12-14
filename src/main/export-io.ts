@@ -3,6 +3,7 @@
  */
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isFileBusy } from './errors'
 import { buildDocument } from '@core/document/build'
 import { writeDocx } from '@core/export/docx-writer'
 import type { Variant } from '@core/model/types'
@@ -67,8 +68,7 @@ export async function exportWord(req: ExportRequest): Promise<ExportResult> {
     try {
       await writeFile(path, bytes)
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      if (code === 'EBUSY' || code === 'EPERM') {
+      if (isFileBusy(err)) {
         throw new Error(`“${job.name}”正在 Word 中打开，请先关闭它再导出。`)
       }
       throw err

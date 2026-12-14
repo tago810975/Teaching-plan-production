@@ -5,6 +5,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isFileBusy } from './errors'
 import type { Asset, Project, Variant } from '@core/model/types'
 import { collectAssetRefs } from '@core/project-file/codec'
 import { exportFileName, pointsFileName } from '@shared/export-name'
@@ -336,8 +337,7 @@ async function runPrintJob(
   try {
     await writeFile(outPath, pdfBytes)
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    if (code === 'EBUSY' || code === 'EPERM') {
+    if (isFileBusy(err)) {
       throw new Error(`“${jobName}”正在其他程序中打开，请先关闭它再导出。`)
     }
     throw err

@@ -11,6 +11,7 @@
  * （凭证已隐去，见 capture-log.ts）。不保存就不写任何文件。
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { errorMessage } from './errors'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { CaptureRecorder, MOAN_START_URL, captureFileName, type PageRequest } from '@core/import/moan/capture-log'
@@ -333,7 +334,7 @@ async function importCurrent(st: WindowState, hooks: MoanWindowHooks): Promise<v
       type: 'error',
       buttons: ['好'],
       message: '导入失败',
-      detail: `${err instanceof Error ? err.message : String(err)}\n\n如果一直失败，可以点“导入 → 保存诊断文件”发给开发者。`
+      detail: `${errorMessage(err)}\n\n如果一直失败，可以点“导入 → 保存诊断文件”发给开发者。`
     })
     return
   }
@@ -403,7 +404,7 @@ async function importFolder(st: WindowState): Promise<void> {
           })
         )
       } catch (err) {
-        failed.push(`${plan.name}：${err instanceof Error ? err.message : String(err)}`)
+        failed.push(`${plan.name}：${errorMessage(err)}`)
       }
     }
     st.busy = false
@@ -423,7 +424,7 @@ async function importFolder(st: WindowState): Promise<void> {
   } catch (err) {
     st.busy = false
     st.setStatus('')
-    await dialog.showMessageBox(st.win, { type: 'error', buttons: ['好'], message: '导入失败', detail: err instanceof Error ? err.message : String(err) })
+    await dialog.showMessageBox(st.win, { type: 'error', buttons: ['好'], message: '导入失败', detail: errorMessage(err) })
   }
 }
 

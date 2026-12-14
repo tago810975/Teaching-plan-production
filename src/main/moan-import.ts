@@ -5,6 +5,7 @@
  * 用的是老师在窗口里登录后网页自己带的令牌（session.ts，只在内存中）。转换见 core/import/moan/convert.ts。
  */
 import { session as electronSession, type WebContents } from 'electron'
+import { errorMessage } from './errors'
 import { join } from 'node:path'
 import { convertMoanPlan, collectMoanImageUrls, type MoanImage, type MoanPlanShow } from '@core/import/moan/convert'
 import { readImageInfo } from '@core/import/moan/image-size'
@@ -86,7 +87,7 @@ async function downloadImages(urls: string[], onProgress: (done: number, total: 
         assets[asset.id] = asset
         images.set(url, { assetId: asset.id, width: info.width, height: info.height })
       } catch (err) {
-        warnings.push(`图片下载失败：${url}（${err instanceof Error ? err.message : String(err)}）`)
+        warnings.push(`图片下载失败：${url}（${errorMessage(err)}）`)
       }
       onProgress(++done, urls.length)
     }

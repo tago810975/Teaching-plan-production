@@ -8,20 +8,20 @@
  */
 import { app } from 'electron'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path'
+import { dirname, join, parse } from 'node:path'
 import { compileBookBundles } from '@core/model/compile-book'
 import { createEmptyBundle } from '@core/model/factory'
-import { decodeSummary } from '@core/project-file/codec'
+import { pathKey, readJsonOrDefault } from './file-io'
 import { PROJECT_FILE_EXTENSION } from '@core/project-file/format'
 import { withTemplateDefaults } from '@core/template/defaults'
 import type { ProjectBundle, Asset, Block } from '@core/model/types'
-import type { CompileBookRequest, GroupFileItem, HomeOrganization, LibraryListing, OpenedProject, ProjectListItem, SaveExtractedProjectRequest } from '@shared/ipc'
+import type { CompileBookRequest, GroupFileItem, HomeOrganization, LibraryListing, OpenedProject, SaveExtractedProjectRequest } from '@shared/ipc'
 import {
   removePathFromOrganization,
   renamePathInOrganization,
   sanitizeHomeOrganization
 } from '@shared/home-groups'
-import { describeGroupFiles } from './files'
+import { describeGroupFiles, describeProjectFile } from './files'
 import { isProjectFilePath, readProjectFile, sanitizeFileName, writeProjectFile } from './project-io'
 import { readTemplateDefaults } from './template-io'
 import { getPreset, isBuiltinPreset, layoutFromPreset, presetLayoutDefaultsSchema, type PresetLayoutDefaults } from '@core/presets'
@@ -67,24 +67,18 @@ interface RecentEntry {
 
 const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
 const recentPath = (): string => join(app.getPath('userData'), 'recent.json')
-
-async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T
-  } catch {
-    return fallback
-  }
-}
+const readSettings = () => readJsonOrDefault<Settings & Record<string, unknown>>(settingsPath(), {})
+const readRecent = () => readJsonOrDefault<RecentEntry[]>(recentPath(), [])
 
 /** 读取设置中的一项（供其他模块记录各自的设置，如文件对话框的位置） */
 export async function readSettingsField(key: string): Promise<unknown> {
-  const settings = await readJsonFile<Record<string, unknown>>(settingsPath(), {})
+  const settings = await readSettings()
   return settings[key]
 }
 
 /** 写入设置中的一项，其他设置不变 */
 export async function writeSettingsField(key: string, value: unknown): Promise<void> {
-  const settings = await readJsonFile<Record<string, unknown>>(settingsPath(), {})
+  const settings = await readSettings()
   await mkdir(app.getPath('userData'), { recursive: true })
   await writeFile(settingsPath(), JSON.stringify({ ...settings, [key]: value }, null, 2))
 }
@@ -103,7 +97,7 @@ async function readInstallerLibraryDir(): Promise<string | null> {
 }
 
 export async function getLibraryDir(): Promise<string> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   const installed = await readInstallerLibraryDir()
   let dir = settings.libraryDir
   if (installed !== null && (dir === undefined || settings.installedLibraryDir !== installed)) {
@@ -117,34 +111,34 @@ export async function getLibraryDir(): Promise<string> {
 }
 
 export async function setLibraryDir(dir: string): Promise<void> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await writeFile(settingsPath(), JSON.stringify({ ...settings, libraryDir: dir }, null, 2))
 }
 
 // ---------- 默认格式预设 ----------
 
 export async function getDefaultPresetId(): Promise<string> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   // 设置中的预设已不存在（例如被移除）时回到默认预设
   return getPreset(settings.defaultPresetId).id
 }
 
 export async function setDefaultPresetId(presetId: string): Promise<void> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await writeFile(settingsPath(), JSON.stringify({ ...settings, defaultPresetId: getPreset(presetId).id }, null, 2))
 }
 
 // ---------- 选项间距方案 ----------
 
 export async function getOptionStopSchemes(): Promise<OptionStopScheme[]> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return sanitizeSchemes(settings.optionStopSchemes)
 }
 
 /** 保存并返回整理后的方案列表 */
 export async function setOptionStopSchemes(schemes: unknown): Promise<OptionStopScheme[]> {
   const clean = sanitizeSchemes(schemes)
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await writeFile(settingsPath(), JSON.stringify({ ...settings, optionStopSchemes: clean }, null, 2))
   return clean
 }
@@ -163,14 +157,14 @@ function sanitizeBuiltinOverrides(raw: unknown): Record<string, PresetLayoutDefa
 }
 
 export async function getBuiltinPresetOverrides(): Promise<Record<string, PresetLayoutDefaults>> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return sanitizeBuiltinOverrides(settings.builtinPresetOverrides)
 }
 
 export async function setBuiltinPresetOverride(presetId: string, layout: PresetLayoutDefaults): Promise<Record<string, PresetLayoutDefaults>> {
   if (!isBuiltinPreset(presetId)) throw new Error(`“${presetId}”不是内置预设`)
   const parsed = presetLayoutDefaultsSchema.parse(layout)
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   const next = { ...sanitizeBuiltinOverrides(settings.builtinPresetOverrides), [presetId]: parsed }
   await mkdir(app.getPath('userData'), { recursive: true })
   await writeFile(settingsPath(), JSON.stringify({ ...settings, builtinPresetOverrides: next }, null, 2))
@@ -178,7 +172,7 @@ export async function setBuiltinPresetOverride(presetId: string, layout: PresetL
 }
 
 export async function clearBuiltinPresetOverride(presetId: string): Promise<Record<string, PresetLayoutDefaults>> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   const next = { ...sanitizeBuiltinOverrides(settings.builtinPresetOverrides) }
   delete next[presetId]
   await mkdir(app.getPath('userData'), { recursive: true })
@@ -191,67 +185,51 @@ export async function clearBuiltinPresetOverride(presetId: string): Promise<Reco
 // ---------- 最近打开 ----------
 
 export async function addRecent(filePath: string): Promise<void> {
-  const list = await readJsonFile<RecentEntry[]>(recentPath(), [])
-  const key = normalize(filePath)
+  const list = await readRecent()
+  const key = pathKey(filePath)
   const next = [
     { filePath, openedAt: new Date().toISOString() },
-    ...list.filter((e) => normalize(e.filePath) !== key)
+    ...list.filter((e) => pathKey(e.filePath) !== key)
   ].slice(0, MAX_RECENT)
   await writeFile(recentPath(), JSON.stringify(next, null, 2))
   app.addRecentDocument(filePath)
 }
 
 export async function removeRecent(filePath: string): Promise<void> {
-  const list = await readJsonFile<RecentEntry[]>(recentPath(), [])
-  const key = normalize(filePath)
-  await writeFile(recentPath(), JSON.stringify(list.filter((e) => normalize(e.filePath) !== key), null, 2))
+  const list = await readRecent()
+  const key = pathKey(filePath)
+  await writeFile(recentPath(), JSON.stringify(list.filter((e) => pathKey(e.filePath) !== key), null, 2))
 }
 
 /** 文件改名后，最近打开中的记录跟着改 */
 export async function renameRecent(from: string, to: string): Promise<void> {
-  const list = await readJsonFile<RecentEntry[]>(recentPath(), [])
-  const key = normalize(from)
-  await writeFile(recentPath(), JSON.stringify(list.map((e) => (normalize(e.filePath) === key ? { ...e, filePath: to } : e)), null, 2))
+  const list = await readRecent()
+  const key = pathKey(from)
+  await writeFile(recentPath(), JSON.stringify(list.map((e) => (pathKey(e.filePath) === key ? { ...e, filePath: to } : e)), null, 2))
 }
 
 // ---------- 列表 ----------
 
 export async function listProjects(): Promise<LibraryListing> {
   const libraryDir = await getLibraryDir()
-  const recent = await readJsonFile<RecentEntry[]>(recentPath(), [])
-  const openedAt = new Map(recent.map((e) => [normalize(e.filePath), e.openedAt]))
+  const recent = await readRecent()
+  const openedAt = new Map(recent.map((e) => [pathKey(e.filePath), e.openedAt]))
 
   const paths = new Map<string, string>()
-  for (const p of await scanDir(libraryDir, 0)) paths.set(normalize(p), p)
-  for (const e of recent) if (!paths.has(normalize(e.filePath))) paths.set(normalize(e.filePath), e.filePath)
+  for (const p of await scanDir(libraryDir, 0)) paths.set(pathKey(p), p)
+  for (const e of recent) {
+    const key = pathKey(e.filePath)
+    if (!paths.has(key)) paths.set(key, e.filePath)
+  }
 
   const items = await Promise.all(
-    [...paths.entries()].map(([key, filePath]) => describe(filePath, libraryDir, openedAt.get(key)))
+    [...paths.entries()].map(async ([key, filePath]) => {
+      const item = await describeProjectFile(filePath, libraryDir)
+      const lastOpened = openedAt.get(key)
+      return lastOpened === undefined ? item : { ...item, openedAt: lastOpened }
+    })
   )
   return { libraryDir, items }
-}
-
-async function describe(filePath: string, libraryDir: string, openedAt?: string): Promise<ProjectListItem> {
-  const inLibrary = isInside(filePath, libraryDir)
-  const base = { filePath, inLibrary, ...(openedAt !== undefined ? { openedAt } : {}) }
-  let info
-  try {
-    info = await stat(filePath)
-  } catch {
-    return { ...base, status: 'missing' }
-  }
-  try {
-    const bytes = await readFile(filePath)
-    const summary = await decodeSummary(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
-    return { ...base, status: 'ok', summary, modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
-  } catch (err) {
-    return {
-      ...base,
-      status: 'error',
-      error: err instanceof Error ? err.message : String(err),
-      modifiedAt: info.mtime.toISOString()
-    }
-  }
 }
 
 async function scanDir(dir: string, depth: number): Promise<string[]> {
@@ -352,73 +330,60 @@ async function uniquePath(dir: string, name: string): Promise<string> {
   }
 }
 
-// ---------- 工具 ----------
-
-/** Windows 路径不区分大小写 */
-function normalize(p: string): string {
-  const r = resolve(p)
-  return process.platform === 'win32' ? r.toLowerCase() : r
-}
-
-function isInside(filePath: string, dir: string): boolean {
-  const rel = relative(normalize(dir), normalize(filePath))
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
-}
-
 /** 导出 Word 时是否默认勾选“知识点重点难点汇总”（默认不勾） */
 export async function getExportPointsDefault(): Promise<boolean> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return settings.exportPointsByDefault === true
 }
 
 export async function setExportPointsDefault(on: boolean): Promise<void> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await writeFile(settingsPath(), JSON.stringify({ ...settings, exportPointsByDefault: on }, null, 2))
 }
 
 /** 界面配色主题（未设置或已不存在时为默认主题） */
 export async function getTheme(): Promise<ThemeId> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return isThemeId(settings.theme) ? settings.theme : DEFAULT_THEME
 }
 
 export async function setTheme(id: ThemeId): Promise<void> {
   if (!isThemeId(id)) return
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await writeFile(settingsPath(), JSON.stringify({ ...settings, theme: id }, null, 2))
 }
 
 /** 公式中的字母是否用正体（不倾斜）：预览与导出都按它；默认是 */
 export async function getMathUpright(): Promise<boolean> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return settings.mathUpright !== false
 }
 
 export async function setMathUpright(on: boolean): Promise<void> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await writeFile(settingsPath(), JSON.stringify({ ...settings, mathUpright: on }, null, 2))
 }
 
 /** 风格主题中关掉的动效 */
 export async function getThemeEffectsOff(): Promise<ThemeEffectsOff> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return sanitizeEffectsOff(settings.themeEffectsOff)
 }
 
 export async function setThemeEffectsOff(value: unknown): Promise<void> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await writeFile(settingsPath(), JSON.stringify({ ...settings, themeEffectsOff: sanitizeEffectsOff(value) }, null, 2))
 }
 
 /** 自定义快捷键 */
 export async function getShortcuts(): Promise<ShortcutMap> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return sanitizeShortcuts(settings.shortcuts)
 }
 
 export async function setShortcuts(raw: unknown): Promise<ShortcutMap> {
   const clean = sanitizeShortcuts(raw)
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await mkdir(app.getPath('userData'), { recursive: true })
   await writeFile(settingsPath(), JSON.stringify({ ...settings, shortcuts: clean }, null, 2))
   return clean
@@ -426,13 +391,13 @@ export async function setShortcuts(raw: unknown): Promise<ShortcutMap> {
 
 /** 默认预览缩放倍数（1 = 100% 自适应窗口） */
 export async function getDefaultPreviewZoom(): Promise<number> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return clampPreviewZoom(typeof settings.defaultPreviewZoom === 'number' ? settings.defaultPreviewZoom : 1)
 }
 
 export async function setDefaultPreviewZoom(factor: unknown): Promise<number> {
   const clean = clampPreviewZoom(typeof factor === 'number' ? factor : 1)
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await mkdir(app.getPath('userData'), { recursive: true })
   await writeFile(settingsPath(), JSON.stringify({ ...settings, defaultPreviewZoom: clean }, null, 2))
   return clean
@@ -441,13 +406,13 @@ export async function setDefaultPreviewZoom(factor: unknown): Promise<number> {
 // ---------- 首页常用目录与文档分组 ----------
 
 export async function getHomeOrganization(): Promise<HomeOrganization> {
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   return sanitizeHomeOrganization(settings.homeOrganization)
 }
 
 export async function setHomeOrganization(raw: unknown): Promise<HomeOrganization> {
   const clean = sanitizeHomeOrganization(raw)
-  const settings = await readJsonFile<Settings>(settingsPath(), {})
+  const settings = await readSettings()
   await mkdir(app.getPath('userData'), { recursive: true })
   await writeFile(settingsPath(), JSON.stringify({ ...settings, homeOrganization: clean }, null, 2))
   return clean

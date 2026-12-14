@@ -2,6 +2,7 @@
  * 读取模板资源（resources/templates/<模板名>/）。
  */
 import { app } from 'electron'
+import { readJsonFile } from './file-io'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -49,7 +50,7 @@ export async function readTemplateDefaults(templateId: string, presetId?: string
   let dir = presetDir !== undefined ? join(presetDir, 'header') : ''
   if (dir === '' || !existsSync(join(dir, 'defaults.json'))) dir = join(templateDir(templateId), 'header')
   if (!existsSync(join(dir, 'defaults.json'))) dir = join(builtinTemplateDir('physics-default'), 'header')
-  const file = JSON.parse(await readFile(join(dir, 'defaults.json'), 'utf8')) as HeaderDefaultsFile
+  const file = await readJsonFile<HeaderDefaultsFile>(join(dir, 'defaults.json'))
   const assets: Record<string, Asset> = {}
 
   const load = async (img: HeaderImageFile | undefined): Promise<HeaderImage | undefined> => {

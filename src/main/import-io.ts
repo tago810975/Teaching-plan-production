@@ -3,6 +3,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
+import { isFileBusy } from './errors'
 import { DocxReadError } from '@core/import/docx-reader'
 import { importDocx } from '@core/import/import-docx'
 import type { Asset, Block } from '@core/model/types'
@@ -24,7 +25,7 @@ export async function importDocxFiles(paths: string[], presetId?: string, asKnow
       result = await importDocx(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), { ...(presetId !== undefined ? { presetId } : {}), asKnowledge })
     } catch (err) {
       if (err instanceof DocxReadError) throw new DocxReadError(`“${name}”：${err.message}`)
-      if ((err as NodeJS.ErrnoException).code === 'EBUSY' || (err as NodeJS.ErrnoException).code === 'EPERM') {
+      if (isFileBusy(err)) {
         throw new DocxReadError(`“${name}”正被其他程序占用，请在 Word 中关闭该文档后重试。`)
       }
       throw err

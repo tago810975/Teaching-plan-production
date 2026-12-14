@@ -5,6 +5,7 @@
  * 内容编辑与排版全部在渲染进程完成，主进程不持有工程数据。
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { errorMessage } from './errors'
 import { quitWithDevServer } from './dev-lifecycle'
 import { registerWorkBuddyIpc, startWorkBuddy } from './workbuddy'
 import { basename, dirname, extname, join } from 'node:path'
@@ -34,7 +35,10 @@ import { importDocxFiles } from './import-io'
 import { existingExportFiles, exportWord } from './export-io'
 import { disposePdfWorkers, exportPdf, warmPdfPrinter } from './pdf-export'
 import { defaultExportDir, dialogDir, rememberDialogDir, rememberExportDir } from './dialog-dirs'
-import type { CompileBookRequest, ExportPdfRequest, ExportRequest, PickedFile, SaveExtractedProjectRequest, SavePresetLayoutRequest } from '@shared/ipc'
+import type {
+  CompileBookRequest, ExportPdfRequest, ExportRequest, ExportResult, ImportReport,
+  PickedFile, SaveExtractedProjectRequest, SavePresetLayoutRequest
+} from '@shared/ipc'
 import type { ExportFormat } from '@shared/export-name'
 import type { Variant } from '@core/model/types'
 import {
@@ -384,25 +388,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.getDefaultPreviewZoom, () => getDefaultPreviewZoom())
   ipcMain.handle(IPC.setDefaultPreviewZoom, (_event, factor: unknown) => setDefaultPreviewZoom(factor))
 
-  ipcMain.handle(IPC.exportWord, async (_event, req: ExportRequest) => {
-    try {
-      const value = await exportWord(req)
-      await rememberExportDir(req.projectPath ?? null, req.dir).catch(() => undefined)
-      return { ok: true, value }
-    } catch (err) {
-      return { ok: false, error: `导出失败：${describeError(err)}` }
-    }
-  })
-
-  ipcMain.handle(IPC.exportPdf, async (_event, req: ExportPdfRequest) => {
-    try {
-      const value = await exportPdf(req)
-      await rememberExportDir(req.projectPath ?? null, req.dir).catch(() => undefined)
-      return { ok: true, value }
-    } catch (err) {
-      return { ok: false, error: `导出 PDF 失败：${describeError(err)}` }
-    }
-  })
+  ipcMain.handle(IPC.exportWord, (_event, req: ExportRequest) => runExport(req, exportWord, '导出失败'))
+  ipcMain.handle(IPC.exportPdf, (_event, req: ExportPdfRequest) => runExport(req, exportPdf, '导出 PDF 失败'))
 
   ipcMain.on(IPC.warmPdfPrinter, () => {
     warmPdfPrinter()
@@ -480,27 +467,13 @@ function registerIpc(): void {
   ipcMain.handle(IPC.createFromDocx, async (event, templateId: string, presetId: string) => {
     const paths = await pickDocx(event.sender, false)
     if (paths.length === 0) return { ok: true, value: null }
-    try {
-      const imported = await importDocxFiles(paths, presetId)
-      const title = imported.firstTitle ?? basename(paths[0]!).replace(/\.docx$/i, '')
-      const opened = await createProject(title, null, templateId, imported, presetId)
-      return { ok: true, value: { opened, report: imported.report } }
-    } catch (err) {
-      return { ok: false, error: describeError(err) }
-    }
+    return createFromDocx(paths, templateId, presetId)
   })
 
   // 以首页中选中的 Word 文档新建（不弹出选择文件的对话框）
-  ipcMain.handle(IPC.createFromDocxAt, async (_event, filePath: string, templateId: string, presetId: string) => {
-    try {
-      const imported = await importDocxFiles([filePath], presetId)
-      const title = imported.firstTitle ?? basename(filePath).replace(/\.docx$/i, '')
-      const opened = await createProject(title, null, templateId, imported, presetId)
-      return { ok: true, value: { opened, report: imported.report } }
-    } catch (err) {
-      return { ok: false, error: describeError(err) }
-    }
-  })
+  ipcMain.handle(IPC.createFromDocxAt, (_event, filePath: string, templateId: string, presetId: string) =>
+    createFromDocx([filePath], templateId, presetId)
+  )
 
   // ---------- 首页：本地文件 ----------
   ipcMain.handle(IPC.getLocalPlaces, async (): Promise<LocalPlace[]> => {
@@ -617,6 +590,34 @@ function registerIpc(): void {
   })
 }
 
+async function createFromDocx(
+  paths: string[], templateId: string, presetId: string
+): Promise<Result<{ opened: OpenedProject; report: ImportReport }>> {
+  try {
+    const imported = await importDocxFiles(paths, presetId)
+    const title = imported.firstTitle ?? basename(paths[0]!).replace(/\.docx$/i, '')
+    const opened = await createProject(title, null, templateId, imported, presetId)
+    return { ok: true, value: { opened, report: imported.report } }
+  } catch (err) {
+    return { ok: false, error: describeError(err) }
+  }
+}
+
+async function runExport<T extends ExportRequest | ExportPdfRequest>(
+  req: T,
+  run: (request: T) => Promise<ExportResult>,
+  failure: string
+): Promise<Result<ExportResult>> {
+  try {
+    const value = await run(req)
+    // 文件已导出，记忆目录失败不影响导出结果。
+    await rememberExportDir(req.projectPath ?? null, req.dir).catch(() => undefined)
+    return { ok: true, value }
+  } catch (err) {
+    return { ok: false, error: `${failure}：${describeError(err)}` }
+  }
+}
+
 async function openAt(filePath: string): Promise<Result<OpenedProject>> {
   try {
     const bundle = await readProjectFile(filePath)
@@ -639,7 +640,7 @@ function describeError(err: unknown): string {
     case 'ENOSPC':
       return '磁盘空间不足。'
     default:
-      return err instanceof Error ? err.message : String(err)
+      return errorMessage(err)
   }
 }
 
