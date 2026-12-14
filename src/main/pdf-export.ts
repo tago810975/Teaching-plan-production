@@ -106,6 +106,8 @@ function createPrintWorker(): PrintWorker {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // 隐藏窗口复用时也要及时收到测量和打印前的动画帧。
+      offscreen: true,
       backgroundThrottling: false
     }
   })

@@ -18,8 +18,12 @@ function pages(file) {
   })
 }
 
-for (const name of ['(T)sample.pdf', '(S)sample.pdf']) {
+const names = process.argv.includes('--scale')
+  ? [10, 50, 100].flatMap(n => [1, 2].flatMap(i => ['T', 'S'].map(v => `(${v})pages-${n}-${i}.pdf`)))
+  : ['(T)sample.pdf', '(S)sample.pdf']
+for (const name of names) {
   const baseline = pages(join(before, name))
+  if (process.argv.includes('--scale')) assert.equal(baseline.length, Number(name.split('-')[1]))
   assert.deepEqual(pages(join(after, name)), baseline, name)
   console.log(name, baseline.length, '页一致')
 }
