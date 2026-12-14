@@ -6,11 +6,12 @@ import { basename } from 'node:path'
 import { isFileBusy } from './errors'
 import { DocxReadError } from '@core/import/docx-reader'
 import { importReadDocument } from '@core/import/import-docx'
-import { readWord } from './word-reader'
+import { readWord, wordReadSignal } from './word-reader'
 import type { Asset, Block } from '@core/model/types'
 import type { ImportedContent } from '@shared/ipc'
 
 export async function importDocxFiles(paths: string[], presetId?: string, asKnowledge = false): Promise<ImportedContent & { firstTitle?: string }> {
+  const signal = wordReadSignal()
   const blocks: Block[] = []
   const assets: Record<string, Asset> = {}
   const warnings: string[] = []
@@ -22,10 +23,12 @@ export async function importDocxFiles(paths: string[], presetId?: string, asKnow
     const name = basename(path)
     let result
     try {
-      const bytes = await readFile(path)
-      const read = await readWord(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+      const bytes = await readFile(path, { signal })
+      const read = await readWord(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), signal)
+      signal.throwIfAborted()
       result = importReadDocument(read, { ...(presetId !== undefined ? { presetId } : {}), asKnowledge })
     } catch (err) {
+      signal.throwIfAborted()
       if (err instanceof DocxReadError) throw new DocxReadError(`“${name}”：${err.message}`)
       if (isFileBusy(err)) {
         throw new DocxReadError(`“${name}”正被其他程序占用，请在 Word 中关闭该文档后重试。`)

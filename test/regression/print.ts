@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { disposePdfWorkers, exportPdf } from '../../src/main/pdf-export'
 import { createTypeSummarySample } from '../fixtures/type-summary-sample'
 import { createEmptyBundle } from '@core/model/factory'
-import { deepStrictEqual } from 'node:assert'
+import { deepStrictEqual, rejects } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 import { openDocx, readDocxParts } from '@core/import/docx-reader'
 import { closeWordWorker, readInWorker } from '../../src/main/word-reader'
@@ -18,6 +18,10 @@ app.setPath('userData', dir)
 Reflect.deleteProperty(process.env, 'ELECTRON_RENDERER_URL')
 app.whenReady().then(async () => {
   if (process.argv.includes('--word')) {
+    // 使用真实线程核对 XML 错误回复，后续样例同时验证失败后仍可继续读取。
+    const template = await readFile('resources/templates/physics-default/template.docx')
+    await rejects(readInWorker(wordWorkerPath, template, '<document><p></document>'), { name: 'ParseError' })
+    console.log('已验证标签不匹配的错误回传')
     for (const sample of [
       '2026秋季高二物理敏思_动态圆专题/教案_T_动态圆专题.docx',
       '2026秋季高二物理东湖_期中试卷分析/教案_T_期中试卷分析.docx',
