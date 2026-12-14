@@ -54,11 +54,14 @@ export interface EncodeOptions {
   now?: Date
 }
 
-/** 编码为工程文件字节。未被引用的资源会被丢弃。 */
-export async function encodeBundle(
+/** 内存编码和磁盘流式保存共用文件顺序、校验与压缩参数。 */
+export const PROJECT_ZIP_OPTIONS = { compression: 'DEFLATE', compressionOptions: { level: 6 } } as const
+
+export function createProjectZip(
   bundle: ProjectBundle,
-  { appVersion, now = new Date() }: EncodeOptions
-): Promise<Uint8Array> {
+  { appVersion, now = new Date() }: EncodeOptions,
+  assetView: (data: Uint8Array) => Uint8Array | NodeJS.ReadableStream = data => data
+): JSZip {
   const zip = new JSZip()
   // mimetype 必须第一个写入且不压缩（同 EPUB / ODF 的约定）
   zip.file('mimetype', PROJECT_FILE_MIMETYPE, { compression: 'STORE' })
@@ -78,14 +81,15 @@ export async function encodeBundle(
       throw new ProjectFileError(`工程引用了不存在的图片资源：${id}`)
     }
     // 图片本身已是压缩格式，再压缩收益很小
-    zip.file(`assets/${id}.${extForMime(asset.mime)}`, asset.data, { compression: 'STORE' })
+    zip.file(`assets/${id}.${extForMime(asset.mime)}`, assetView(asset.data), { compression: 'STORE' })
   }
 
-  return zip.generateAsync({
-    type: 'uint8array',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 }
-  })
+  return zip
+}
+
+/** 编码为工程文件字节。未被引用的资源会被丢弃。 */
+export async function encodeBundle(bundle: ProjectBundle, options: EncodeOptions): Promise<Uint8Array> {
+  return createProjectZip(bundle, options).generateAsync({ ...PROJECT_ZIP_OPTIONS, type: 'uint8array' })
 }
 
 /** 解码工程文件字节。格式不符、版本过新或数据损坏时抛出 ProjectFileError。 */

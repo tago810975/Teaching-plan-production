@@ -39,14 +39,14 @@ export async function listFolder(dir: string): Promise<FolderListing> {
     if (kind === null) return null
     let info
     try {
-      info = await stat(path)
+      info = await stat(path, { bigint: true })
     } catch {
       return null
     }
-    const base: FolderEntry = { name, path, kind, modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
+    const base: FolderEntry = { name, path, kind, modifiedAt: info.mtime.toISOString(), sizeBytes: Number(info.size) }
     if (kind === 'project') {
       try {
-        base.summary = await readProjectSummary(path)
+        base.summary = await readProjectSummary(path, info)
       } catch (err) {
         base.error = errorMessage(err)
       }
@@ -151,14 +151,14 @@ export async function describeProjectFile(filePath: string, libraryDir: string):
   const base = { filePath, inLibrary: isInsideDir(filePath, libraryDir) }
   let info
   try {
-    info = await stat(filePath)
+    info = await stat(filePath, { bigint: true })
   } catch {
     return { ...base, status: 'missing' }
   }
   const modifiedAt = info.mtime.toISOString()
   try {
-    const summary = await readProjectSummary(filePath)
-    return { ...base, status: 'ok', summary, modifiedAt, sizeBytes: info.size }
+    const summary = await readProjectSummary(filePath, info)
+    return { ...base, status: 'ok', summary, modifiedAt, sizeBytes: Number(info.size) }
   } catch (err) {
     return { ...base, status: 'error', error: errorMessage(err), modifiedAt }
   }
