@@ -7,81 +7,29 @@
  * 设置与记录保存在用户数据目录（Windows 下为 %APPDATA%/<应用名>）。
  */
 import { app } from 'electron'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join, parse } from 'node:path'
 import { compileBookBundles } from '@core/model/compile-book'
 import { createEmptyBundle } from '@core/model/factory'
-import { pathKey, readJsonOrDefault } from './file-io'
 import { PROJECT_FILE_EXTENSION } from '@core/project-file/format'
 import { withTemplateDefaults } from '@core/template/defaults'
 import type { ProjectBundle, Asset, Block } from '@core/model/types'
-import type { CompileBookRequest, GroupFileItem, HomeOrganization, LibraryListing, OpenedProject, SaveExtractedProjectRequest } from '@shared/ipc'
-import {
-  removePathFromOrganization,
-  renamePathInOrganization,
-  sanitizeHomeOrganization
-} from '@shared/home-groups'
+import type { CompileBookRequest, GroupFileItem, LibraryListing, OpenedProject, SaveExtractedProjectRequest } from '@shared/ipc'
+import { getPreset, layoutFromPreset } from '@core/presets'
+import { pathKey } from './file-io'
 import { describeGroupFiles, describeProjectFile } from './files'
 import { isProjectFilePath, readProjectFile, sanitizeFileName, writeProjectFile } from './project-io'
 import { readTemplateDefaults } from './template-io'
-import { getPreset, isBuiltinPreset, layoutFromPreset, presetLayoutDefaultsSchema, type PresetLayoutDefaults } from '@core/presets'
-import { sanitizeSchemes, type OptionStopScheme } from '@core/model/option-stop-schemes'
-import { DEFAULT_THEME, isThemeId, sanitizeEffectsOff, type ThemeEffectsOff, type ThemeId } from '@shared/themes'
-import { sanitizeShortcuts, type ShortcutMap } from '@shared/shortcuts'
-import { clampPreviewZoom } from '@shared/shortcuts'
+import { readSettings, updateSettings, writeSettingsField } from './storage/settings-store'
+import { addRecent, readRecent } from './storage/recent-store'
 
-const MAX_RECENT = 30
+// 保留原有调用入口，存储实现不依赖教学案库扫描和工程创建。
+export { readSettingsField, writeSettingsField } from './storage/settings-store'
+export { addRecent, removeRecent, renameRecent } from './storage/recent-store'
+export * from './settings'
+
 /** 扫描库目录时的最大子目录深度（库目录本身为 0） */
 const MAX_SCAN_DEPTH = 2
-
-interface Settings {
-  libraryDir?: string
-  /** 安装程序写入的教学案库路径（用于区分“在软件设置中修改”与“重新安装时改选”） */
-  installedLibraryDir?: string
-  /** 导入（从 Word 新建）时默认使用的格式预设 */
-  defaultPresetId?: string
-  /** 导出 Word 时是否默认勾选“知识点重点难点汇总” */
-  exportPointsByDefault?: boolean
-  /** 公式中的字母用正体（不倾斜）；不设时为是 */
-  mathUpright?: boolean
-  /** 用户保存的选项间距方案 */
-  optionStopSchemes?: unknown
-  /** 界面配色主题 */
-  theme?: string
-  /** 风格主题中关掉的动效 */
-  themeEffectsOff?: unknown
-  /** 内置格式预设的自定义版式覆盖（用户从学案“版式设置”保存到内置预设时记录） */
-  builtinPresetOverrides?: unknown
-  /** 首页左侧栏：常用目录（挂载）与文档分组（虚拟分组） */
-  homeOrganization?: unknown
-  /** 自定义快捷键 */
-  shortcuts?: unknown
-  /** 默认预览缩放倍数 */
-  defaultPreviewZoom?: number
-}
-
-interface RecentEntry {
-  filePath: string
-  openedAt: string
-}
-
-const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
-const recentPath = (): string => join(app.getPath('userData'), 'recent.json')
-const readSettings = () => readJsonOrDefault<Settings & Record<string, unknown>>(settingsPath(), {})
-const readRecent = () => readJsonOrDefault<RecentEntry[]>(recentPath(), [])
-
-/** 读取设置中的一项（供其他模块记录各自的设置，如文件对话框的位置） */
-export async function readSettingsField(key: string): Promise<unknown> {
-  const settings = await readSettings()
-  return settings[key]
-}
-
-/** 写入设置中的一项，其他设置不变 */
-export async function writeSettingsField(key: string, value: unknown): Promise<void> {
-  const settings = await readSettings()
-  await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, [key]: value }, null, 2))
-}
 
 // ---------- 库目录 ----------
 
@@ -97,115 +45,19 @@ async function readInstallerLibraryDir(): Promise<string | null> {
 }
 
 export async function getLibraryDir(): Promise<string> {
-  const settings = await readSettings()
   const installed = await readInstallerLibraryDir()
-  let dir = settings.libraryDir
-  if (installed !== null && (dir === undefined || settings.installedLibraryDir !== installed)) {
-    dir = installed
-    await mkdir(app.getPath('userData'), { recursive: true })
-    await writeFile(settingsPath(), JSON.stringify({ ...settings, libraryDir: dir, installedLibraryDir: installed }, null, 2))
-  }
-  const resolved = dir ?? join(app.getPath('documents'), '教学案')
-  await mkdir(resolved, { recursive: true })
-  return resolved
+  // 判断安装目录是否变化和写回需基于同一份设置。
+  const settings = installed === null ? await readSettings() : await updateSettings(current => {
+    if (current.libraryDir !== undefined && current.installedLibraryDir === installed) return current
+    return { ...current, libraryDir: installed, installedLibraryDir: installed }
+  })
+  const dir = settings.libraryDir ?? join(app.getPath('documents'), '教学案')
+  await mkdir(dir, { recursive: true })
+  return dir
 }
 
 export async function setLibraryDir(dir: string): Promise<void> {
-  const settings = await readSettings()
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, libraryDir: dir }, null, 2))
-}
-
-// ---------- 默认格式预设 ----------
-
-export async function getDefaultPresetId(): Promise<string> {
-  const settings = await readSettings()
-  // 设置中的预设已不存在（例如被移除）时回到默认预设
-  return getPreset(settings.defaultPresetId).id
-}
-
-export async function setDefaultPresetId(presetId: string): Promise<void> {
-  const settings = await readSettings()
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, defaultPresetId: getPreset(presetId).id }, null, 2))
-}
-
-// ---------- 选项间距方案 ----------
-
-export async function getOptionStopSchemes(): Promise<OptionStopScheme[]> {
-  const settings = await readSettings()
-  return sanitizeSchemes(settings.optionStopSchemes)
-}
-
-/** 保存并返回整理后的方案列表 */
-export async function setOptionStopSchemes(schemes: unknown): Promise<OptionStopScheme[]> {
-  const clean = sanitizeSchemes(schemes)
-  const settings = await readSettings()
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, optionStopSchemes: clean }, null, 2))
-  return clean
-}
-
-// ---------- 内置预设的版式覆盖 ----------
-
-function sanitizeBuiltinOverrides(raw: unknown): Record<string, PresetLayoutDefaults> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
-  const out: Record<string, PresetLayoutDefaults> = {}
-  for (const [id, v] of Object.entries(raw)) {
-    if (!isBuiltinPreset(id)) continue
-    const parsed = presetLayoutDefaultsSchema.safeParse(v)
-    if (parsed.success) out[id] = parsed.data
-  }
-  return out
-}
-
-export async function getBuiltinPresetOverrides(): Promise<Record<string, PresetLayoutDefaults>> {
-  const settings = await readSettings()
-  return sanitizeBuiltinOverrides(settings.builtinPresetOverrides)
-}
-
-export async function setBuiltinPresetOverride(presetId: string, layout: PresetLayoutDefaults): Promise<Record<string, PresetLayoutDefaults>> {
-  if (!isBuiltinPreset(presetId)) throw new Error(`“${presetId}”不是内置预设`)
-  const parsed = presetLayoutDefaultsSchema.parse(layout)
-  const settings = await readSettings()
-  const next = { ...sanitizeBuiltinOverrides(settings.builtinPresetOverrides), [presetId]: parsed }
-  await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, builtinPresetOverrides: next }, null, 2))
-  return next
-}
-
-export async function clearBuiltinPresetOverride(presetId: string): Promise<Record<string, PresetLayoutDefaults>> {
-  const settings = await readSettings()
-  const next = { ...sanitizeBuiltinOverrides(settings.builtinPresetOverrides) }
-  delete next[presetId]
-  await mkdir(app.getPath('userData'), { recursive: true })
-  const { builtinPresetOverrides: _old, ...rest } = settings
-  const updated = Object.keys(next).length > 0 ? { ...rest, builtinPresetOverrides: next } : rest
-  await writeFile(settingsPath(), JSON.stringify(updated, null, 2))
-  return next
-}
-
-// ---------- 最近打开 ----------
-
-export async function addRecent(filePath: string): Promise<void> {
-  const list = await readRecent()
-  const key = pathKey(filePath)
-  const next = [
-    { filePath, openedAt: new Date().toISOString() },
-    ...list.filter((e) => pathKey(e.filePath) !== key)
-  ].slice(0, MAX_RECENT)
-  await writeFile(recentPath(), JSON.stringify(next, null, 2))
-  app.addRecentDocument(filePath)
-}
-
-export async function removeRecent(filePath: string): Promise<void> {
-  const list = await readRecent()
-  const key = pathKey(filePath)
-  await writeFile(recentPath(), JSON.stringify(list.filter((e) => pathKey(e.filePath) !== key), null, 2))
-}
-
-/** 文件改名后，最近打开中的记录跟着改 */
-export async function renameRecent(from: string, to: string): Promise<void> {
-  const list = await readRecent()
-  const key = pathKey(from)
-  await writeFile(recentPath(), JSON.stringify(list.map((e) => (pathKey(e.filePath) === key ? { ...e, filePath: to } : e)), null, 2))
+  await writeSettingsField('libraryDir', dir)
 }
 
 // ---------- 列表 ----------
@@ -328,106 +180,6 @@ async function uniquePath(dir: string, name: string): Promise<string> {
       return candidate
     }
   }
-}
-
-/** 导出 Word 时是否默认勾选“知识点重点难点汇总”（默认不勾） */
-export async function getExportPointsDefault(): Promise<boolean> {
-  const settings = await readSettings()
-  return settings.exportPointsByDefault === true
-}
-
-export async function setExportPointsDefault(on: boolean): Promise<void> {
-  const settings = await readSettings()
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, exportPointsByDefault: on }, null, 2))
-}
-
-/** 界面配色主题（未设置或已不存在时为默认主题） */
-export async function getTheme(): Promise<ThemeId> {
-  const settings = await readSettings()
-  return isThemeId(settings.theme) ? settings.theme : DEFAULT_THEME
-}
-
-export async function setTheme(id: ThemeId): Promise<void> {
-  if (!isThemeId(id)) return
-  const settings = await readSettings()
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, theme: id }, null, 2))
-}
-
-/** 公式中的字母是否用正体（不倾斜）：预览与导出都按它；默认是 */
-export async function getMathUpright(): Promise<boolean> {
-  const settings = await readSettings()
-  return settings.mathUpright !== false
-}
-
-export async function setMathUpright(on: boolean): Promise<void> {
-  const settings = await readSettings()
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, mathUpright: on }, null, 2))
-}
-
-/** 风格主题中关掉的动效 */
-export async function getThemeEffectsOff(): Promise<ThemeEffectsOff> {
-  const settings = await readSettings()
-  return sanitizeEffectsOff(settings.themeEffectsOff)
-}
-
-export async function setThemeEffectsOff(value: unknown): Promise<void> {
-  const settings = await readSettings()
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, themeEffectsOff: sanitizeEffectsOff(value) }, null, 2))
-}
-
-/** 自定义快捷键 */
-export async function getShortcuts(): Promise<ShortcutMap> {
-  const settings = await readSettings()
-  return sanitizeShortcuts(settings.shortcuts)
-}
-
-export async function setShortcuts(raw: unknown): Promise<ShortcutMap> {
-  const clean = sanitizeShortcuts(raw)
-  const settings = await readSettings()
-  await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, shortcuts: clean }, null, 2))
-  return clean
-}
-
-/** 默认预览缩放倍数（1 = 100% 自适应窗口） */
-export async function getDefaultPreviewZoom(): Promise<number> {
-  const settings = await readSettings()
-  return clampPreviewZoom(typeof settings.defaultPreviewZoom === 'number' ? settings.defaultPreviewZoom : 1)
-}
-
-export async function setDefaultPreviewZoom(factor: unknown): Promise<number> {
-  const clean = clampPreviewZoom(typeof factor === 'number' ? factor : 1)
-  const settings = await readSettings()
-  await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, defaultPreviewZoom: clean }, null, 2))
-  return clean
-}
-
-// ---------- 首页常用目录与文档分组 ----------
-
-export async function getHomeOrganization(): Promise<HomeOrganization> {
-  const settings = await readSettings()
-  return sanitizeHomeOrganization(settings.homeOrganization)
-}
-
-export async function setHomeOrganization(raw: unknown): Promise<HomeOrganization> {
-  const clean = sanitizeHomeOrganization(raw)
-  const settings = await readSettings()
-  await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(settingsPath(), JSON.stringify({ ...settings, homeOrganization: clean }, null, 2))
-  return clean
-}
-
-export async function renameInHomeOrganization(from: string, to: string): Promise<void> {
-  const current = await getHomeOrganization()
-  const { org, changed } = renamePathInOrganization(current, from, to)
-  if (changed) await setHomeOrganization(org)
-}
-
-export async function removeFromHomeOrganization(filePath: string): Promise<void> {
-  const current = await getHomeOrganization()
-  const { org, changed } = removePathFromOrganization(current, filePath)
-  if (changed) await setHomeOrganization(org)
 }
 
 export async function listGroupFiles(filePaths: string[]): Promise<GroupFileItem[]> {

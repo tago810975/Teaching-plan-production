@@ -10,7 +10,8 @@
 import { app } from 'electron'
 import { stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { getLibraryDir, readSettingsField, writeSettingsField } from './library'
+import { getLibraryDir } from './library'
+import { readSettingsField, updateSettings } from './storage/settings-store'
 
 export type DialogKind = 'project' | 'word' | 'image' | 'template' | 'export'
 
@@ -26,9 +27,8 @@ const isDir = async (p: string | undefined): Promise<boolean> => {
   }
 }
 
-async function remembered(): Promise<Partial<Record<DialogKind, string>>> {
-  const v = await readSettingsField('dialogDirs')
-  return typeof v === 'object' && v !== null ? (v as Partial<Record<DialogKind, string>>) : {}
+function directories(value: unknown): Record<string, string> {
+  return typeof value === 'object' && value !== null ? value as Record<string, string> : {}
 }
 
 async function firstExisting(candidates: Array<string | undefined | (() => Promise<string>)>): Promise<string> {
@@ -41,7 +41,7 @@ async function firstExisting(candidates: Array<string | undefined | (() => Promi
 
 /** 对话框默认打开的文件夹 */
 export async function dialogDir(kind: DialogKind): Promise<string> {
-  const dirs = await remembered()
+  const dirs = directories(await readSettingsField('dialogDirs'))
   switch (kind) {
     case 'project':
       return firstExisting([dirs.project, getLibraryDir])
@@ -60,30 +60,30 @@ export async function dialogDir(kind: DialogKind): Promise<string> {
 export async function rememberDialogDir(kind: DialogKind, path: string, isFile = true): Promise<void> {
   if (path === '') return
   const dir = isFile ? dirname(path) : path
-  const dirs = await remembered()
-  if (dirs[kind] === dir) return
-  await writeSettingsField('dialogDirs', { ...dirs, [kind]: dir })
-}
-
-async function exportDirs(): Promise<Record<string, string>> {
-  const v = await readSettingsField('exportDirs')
-  return typeof v === 'object' && v !== null ? (v as Record<string, string>) : {}
+  await updateSettings(current => {
+    const dirs = directories(current.dialogDirs)
+    return dirs[kind] === dir ? current : { ...current, dialogDirs: { ...dirs, [kind]: dir } }
+  })
 }
 
 /** 导出 Word 的默认文件夹 */
 export async function defaultExportDir(projectPath: string | null): Promise<string> {
   if (projectPath === null) return dialogDir('export')
-  return firstExisting([(await exportDirs())[projectPath], dirname(projectPath), () => dialogDir('export')])
+  const dirs = directories(await readSettingsField('exportDirs'))
+  return firstExisting([dirs[projectPath], dirname(projectPath), () => dialogDir('export')])
 }
 
 /** 导出成功后记住：这份教学案导出到哪里，以及最近一次导出的文件夹 */
 export async function rememberExportDir(projectPath: string | null, dir: string): Promise<void> {
-  await rememberDialogDir('export', dir, false)
-  if (projectPath === null) return
-  const map = await exportDirs()
-  if (map[projectPath] === dir) return
-  const { [projectPath]: _old, ...rest } = map
-  // 新记录放在最后；超出上限时去掉最早的
-  const entries = [...Object.entries(rest), [projectPath, dir] as const].slice(-MAX_EXPORT_DIRS)
-  await writeSettingsField('exportDirs', Object.fromEntries(entries))
+  // 全局导出位置与工程专属位置一次写入，避免两个同时完成的导出互相覆盖。
+  await updateSettings(current => {
+    const dirs = directories(current.dialogDirs)
+    const next = dir === '' || dirs.export === dir ? current : { ...current, dialogDirs: { ...dirs, export: dir } }
+    if (projectPath === null) return next
+    const map = directories(current.exportDirs)
+    if (map[projectPath] === dir) return next
+    const { [projectPath]: _old, ...rest } = map
+    const entries = [...Object.entries(rest), [projectPath, dir] as const].slice(-MAX_EXPORT_DIRS)
+    return { ...next, exportDirs: Object.fromEntries(entries) }
+  })
 }
