@@ -74,7 +74,7 @@ async function readParagraph(ctx: ReadContext, p: Element, paragraphs: ReadParag
     ...(Object.keys(format).length > 0 ? { format } : {})
   }
   const textBoxes: Element[] = []
-  await readInlines(ctx, p, para, {}, textBoxes)
+  await readInlines(ctx, p, para, textBoxes)
   // 公式段落（m:oMathPara）只有在段中没有别的内容时才是行间公式；与文字同在一段时按行内排（与 Word 一致）。
   // 组卷网把每个公式都包在 m:oMathPara 中，即使它在句子中间。
   if (para.inlines.some((i) => (i.type === 'text' && i.text.trim() !== '') || i.type === 'image' || i.type === 'blank')) {

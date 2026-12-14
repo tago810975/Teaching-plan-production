@@ -439,7 +439,7 @@ export function importText(text: string, options: TextImportOptions = {}): TextI
   const { paragraphs, usedFigures, missingFigures, continued } = textToParagraphs(text, figures)
   const asKnowledge = options.asKnowledge === true && preset.kind !== 'handbook'
   const recognized =
-    preset.kind === 'handbook' ? recognizeHandbook(paragraphs) : asKnowledge ? recognizeAsKnowledge(paragraphs) : recognize(paragraphs, { optionsFollowSubQuestion: true })
+    preset.kind === 'handbook' ? recognizeHandbook(paragraphs) : asKnowledge ? recognizeAsKnowledge(paragraphs) : recognize(paragraphs)
   const blocks = applyPresetRules(normalizeFonts(recognized.blocks), preset)
 
   const refs = collectAssetRefs({ ...createEmptyProject(), blocks })

@@ -46,34 +46,65 @@ export interface ReadResult {
 }
 
 /** 每次导入单独创建。正文与批注共用资源缓存、样式和统计。 */
-export class ReadContext {
-  readonly assets: Record<string, Asset> = {}
-  readonly commentsById = new Map<string, ReadParagraph[]>()
-  readonly referencedComments = new Set<string>()
-  readonly styles = new Map<string, string>()
+export interface ReadContext {
+  readonly zip: JSZip
+  readonly rels: ReadonlyMap<string, string>
+  readonly assets: Record<string, Asset>
+  readonly commentsById: Map<string, ReadParagraph[]>
+  readonly referencedComments: Set<string>
+  readonly styles: Map<string, string>
   /** 样式的段落格式与所继承的样式，用于计算段落实际的首行缩进与对齐 */
-  readonly styleFormats = new Map<string, { format: ParagraphFormat; numPr?: { numId?: string; ilvl?: number }; basedOn?: string }>()
-  readonly numFormats = new Map<string, Map<number, { numFmt: string; lvlText: string; picBullet?: DocxImage }>>()
-  readonly assetByTarget = new Map<string, Asset>()
-  readonly counts = {
-    vectorImages: 0,
-    oleObjects: 0,
-    mathTypeConverted: 0,
-    drawingsConverted: 0,
-    eqConverted: 0,
-    eqFailed: 0,
-    textBoxes: 0,
-    tables: 0,
-    comments: 0,
-    missingImages: 0
+  readonly styleFormats: Map<string, { format: ParagraphFormat; numPr?: { numId?: string; ilvl?: number }; basedOn?: string }>
+  readonly numFormats: Map<string, Map<number, { numFmt: string; lvlText: string; picBullet?: DocxImage }>>
+  readonly assetByTarget: Map<string, Asset>
+  readonly counts: {
+    vectorImages: number
+    oleObjects: number
+    mathTypeConverted: number
+    drawingsConverted: number
+    eqConverted: number
+    eqFailed: number
+    textBoxes: number
+    tables: number
+    comments: number
+    missingImages: number
   }
   /**
    * 正在读取的域（可嵌套）。phase 为 instr 时正在读域代码；
    * skip 为 true 时跳过域结果（EQ 域的结果是 Word 缓存的显示效果，已按代码转成公式）。
    */
-  readonly fields: Array<{ instr: string; phase: 'instr' | 'result'; skip: boolean; marks: TextMarks }> = []
+  readonly fields: Array<{ instr: string; phase: 'instr' | 'result'; skip: boolean; marks: TextMarks }>
+}
 
-  constructor(readonly zip: JSZip, readonly rels: ReadonlyMap<string, string>) {}
+export function createReadContext(zip: JSZip, rels: ReadonlyMap<string, string>): ReadContext {
+  return {
+    zip,
+    rels,
+    assets: {},
+    commentsById: new Map(),
+    referencedComments: new Set(),
+    styles: new Map(),
+    styleFormats: new Map(),
+    numFormats: new Map(),
+    assetByTarget: new Map(),
+    counts: {
+      vectorImages: 0,
+      oleObjects: 0,
+      mathTypeConverted: 0,
+      drawingsConverted: 0,
+      eqConverted: 0,
+      eqFailed: 0,
+      textBoxes: 0,
+      tables: 0,
+      comments: 0,
+      missingImages: 0
+    },
+    fields: []
+  }
+}
+
+export function forPart(ctx: ReadContext, rels: ReadonlyMap<string, string>): ReadContext {
+  return { ...ctx, rels, fields: [] }
 }
 
 export function warningList(ctx: ReadContext): string[] {

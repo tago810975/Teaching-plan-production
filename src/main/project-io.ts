@@ -13,6 +13,7 @@ import { createProjectZip, decodeBundle, decodeSummary, PROJECT_ZIP_OPTIONS, typ
 import { PROJECT_FILE_EXTENSION } from '@core/project-file/format'
 import type { ProjectBundle } from '@core/model/types'
 import { sanitizeFileName } from '@shared/export-name'
+import { pathKey } from './file-io'
 import { writeAtomic } from './storage/atomic-file'
 
 async function readProjectBytes(filePath: string): Promise<Uint8Array> {
@@ -30,20 +31,21 @@ const summaries = new Map<string, { version: string; summary: Promise<ProjectSum
 
 export async function readProjectSummary(filePath: string, info?: BigIntStats): Promise<ProjectSummary> {
   const path = resolve(filePath)
+  const key = pathKey(filePath)
   const file = info ?? await stat(path, { bigint: true })
   const version = [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs, file.birthtimeNs].join(':')
-  let entry = summaries.get(path)
-  summaries.delete(path)
+  let entry = summaries.get(key)
+  summaries.delete(key)
   if (entry?.version !== version) {
     entry = { version, summary: readProjectBytes(path).then(decodeSummary) }
   }
-  summaries.set(path, entry)
+  summaries.set(key, entry)
   if (summaries.size > MAX_SUMMARIES) summaries.delete(summaries.keys().next().value!)
   try {
     return { ...await entry.summary }
   } catch (err) {
     // 失败可重试。旧读取晚于新版本失败时，不能清掉新版本。
-    if (summaries.get(path) === entry) summaries.delete(path)
+    if (summaries.get(key) === entry) summaries.delete(key)
     throw err
   }
 }
@@ -70,7 +72,7 @@ export async function writeProjectFile(
   // 让 JSZip 的 Node 输出直接复用图片的字节区间，不再拼出整份工程的副本。
   const zip = createProjectZip(bundle, { appVersion }, assetView)
   await writeAtomic(filePath, zip.generateNodeStream({ ...PROJECT_ZIP_OPTIONS }))
-  summaries.delete(resolve(filePath))
+  summaries.delete(pathKey(filePath))
 }
 
 /** 补全工程文件扩展名 */

@@ -42,15 +42,7 @@ export interface RecognizeResult {
   firstTitle?: string
 }
 
-export interface RecognizeOptions {
-  /**
-   * 小问之后的选项作为这个小问的内容（保持原来的顺序）。题目的数据结构中小问还没有自己的选项，
-   * 导入 Word 时仍把选项归到整道题上（保留图片选项的统一大小、分列等功能）；从文字导入时打开。
-   */
-  optionsFollowSubQuestion?: boolean
-}
-
-export function recognize(paragraphs: ReadParagraph[], options: RecognizeOptions = {}): RecognizeResult {
+export function recognize(paragraphs: ReadParagraph[]): RecognizeResult {
   const { questionStart, effectiveHeadingRole, isHeading } = createClassifier(paragraphs)
   const blocks: Block[] = []
   let current: QuestionState | null = null

@@ -8,7 +8,7 @@ import { readDrawing, readVml, pickAlternate } from './drawings'
 
 const { w: W, m: M, mc: MC } = NS
 
-export async function readInlines(ctx: ReadContext, el: Element, para: ReadParagraph, marks: TextMarks, textBoxes: Element[]): Promise<void> {
+export async function readInlines(ctx: ReadContext, el: Element, para: ReadParagraph, textBoxes: Element[]): Promise<void> {
   for (const node of children(el)) {
     const ns = node.namespaceURI
     const name = node.localName
@@ -21,13 +21,13 @@ export async function readInlines(ctx: ReadContext, el: Element, para: ReadParag
     } else if (ns === W && name === 'fldSimple' && isEqField(attr(node, W, 'instr') ?? '')) {
       pushEq(ctx, attr(node, W, 'instr')!, para)
     } else if (ns === W && (name === 'hyperlink' || name === 'ins' || name === 'smartTag' || name === 'fldSimple' || name === 'customXml')) {
-      await readInlines(ctx, node, para, marks, textBoxes)
+      await readInlines(ctx, node, para, textBoxes)
     } else if (ns === W && name === 'sdt') {
       const content = child(node, W, 'sdtContent')
-      if (content !== undefined) await readInlines(ctx, content, para, marks, textBoxes)
+      if (content !== undefined) await readInlines(ctx, content, para, textBoxes)
     } else if (ns === MC && name === 'AlternateContent') {
       const pick = pickAlternate(node)
-      if (pick !== undefined) await readInlines(ctx, pick, para, marks, textBoxes)
+      if (pick !== undefined) await readInlines(ctx, pick, para, textBoxes)
     }
     // w:del（已删除的修订）、w:pPr、书签等忽略
   }

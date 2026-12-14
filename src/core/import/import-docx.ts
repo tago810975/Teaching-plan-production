@@ -37,7 +37,7 @@ export async function importDocx(bytes: Uint8Array, options: DocxImportOptions =
   return importReadDocument(await readDocx(bytes), options)
 }
 
-export function importReadDocument(read: ReadResult, options: DocxImportOptions): DocxImportResult {
+export function importReadDocument(read: ReadResult, options: DocxImportOptions = {}): DocxImportResult {
   const preset = getPreset(options.presetId)
   // 组卷网下载的题目：先按题组整理（见 zujuan.ts）
   const asKnowledge = options.asKnowledge === true && preset.kind !== 'handbook'
