@@ -14,8 +14,15 @@ const { project } = createEmptyBundle()
 project.blocks = blocks
 const bytes = await encodeBundle({ project, assets }, { appVersion: 'benchmark' })
 const dir = await mkdtemp(join(tmpdir(), 'tp-bench-'))
-afterAll(() => rm(dir, { recursive: true, force: true }))
+afterAll(async () => {
+  console.info('整个基准测试进程的峰值 RSS（含测试框架）', (process.resourceUsage().maxRSS / 1024).toFixed(1), 'MiB')
+  await rm(dir, { recursive: true, force: true })
+})
 for (let i = 0; i < 100; i++) await writeFile(join(dir, i + '.tplan'), bytes)
+
+// 多轮测试的峰值受垃圾回收时机影响，另记首次批量读取时的进程峰值。
+await listFolder(dir)
+console.info('首次读取 100 份工程后的峰值 RSS', (process.resourceUsage().maxRSS / 1024).toFixed(1), 'MiB')
 
 const options = { time: 1000, iterations: 5, warmupIterations: 2, warmupTime: 200 }
 bench('列出 100 份含图工程', async () => { await listFolder(dir) }, options)

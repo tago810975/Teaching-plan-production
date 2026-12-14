@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { disposePdfWorkers, exportPdf } from '../../src/main/pdf-export'
 import { createTypeSummarySample } from '../fixtures/type-summary-sample'
 
-const root = resolve('out/pdf-regression')
+const root = resolve('dist/pdf-regression')
 mkdirSync(root, { recursive: true })
 const dir = mkdtempSync(join(root, 'run-'))
 app.setPath('userData', dir)

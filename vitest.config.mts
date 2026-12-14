@@ -10,6 +10,7 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.test.ts'],
+    benchmark: { include: ['test/performance/**/*.bench.ts'] },
     environment: 'node'
   }
 })
