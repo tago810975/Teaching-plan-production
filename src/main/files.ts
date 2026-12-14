@@ -1,11 +1,12 @@
 /**
  * 首页的本地文件浏览与文件操作：列出文件夹（子文件夹、教学案、Word 文档）、磁盘、重命名。
- * 不依赖 Electron，便于测试；删除（移到回收站）在 index.ts 中用 shell.trashItem 完成。
+ * 不依赖 Electron，便于测试；删除（移到回收站）在 ipc/files.ts 中用 shell.trashItem 完成。
  */
 import { access, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, parse, resolve } from 'node:path'
 import { isInsideDir } from './file-io'
 import { errorMessage } from './errors'
+import { mapFileList } from './storage/listing'
 import type { FolderEntry, FolderListing, GroupFileItem, ProjectListItem } from '@shared/ipc'
 import { readProjectFile, readProjectSummary, writeProjectFile } from './project-io'
 
@@ -20,49 +21,56 @@ export function kindOf(name: string): FolderEntry['kind'] | null {
   return null
 }
 
+const collator = new Intl.Collator('zh-CN', { numeric: true })
+
+async function visibleEntries(dir: string) {
+  const entries = await readdir(dir, { withFileTypes: true })
+  return entries.filter(d => !d.name.startsWith('.') && !HIDDEN.has(d.name.toLowerCase()))
+}
+
 export async function listFolder(dir: string): Promise<FolderListing> {
   const abs = resolve(dir)
-  const dirents = await readdir(abs, { withFileTypes: true })
-  const entries: FolderEntry[] = []
-  await Promise.all(
-    dirents.map(async (d) => {
-      const name = d.name
-      if (name.startsWith('.') || HIDDEN.has(name.toLowerCase())) return
-      const path = join(abs, name)
-      if (d.isDirectory()) {
-        entries.push({ name, path, kind: 'folder' })
-        return
-      }
-      const kind = d.isFile() ? kindOf(name) : null
-      if (kind === null) return
-      let info
+  const dirents = await visibleEntries(abs)
+  const rows = await mapFileList(dirents, async (d): Promise<FolderEntry | null> => {
+    const name = d.name
+    const path = join(abs, name)
+    if (d.isDirectory()) return { name, path, kind: 'folder' }
+    const kind = d.isFile() ? kindOf(name) : null
+    if (kind === null) return null
+    let info
+    try {
+      info = await stat(path)
+    } catch {
+      return null
+    }
+    const base: FolderEntry = { name, path, kind, modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
+    if (kind === 'project') {
       try {
-        info = await stat(path)
-      } catch {
-        return
+        base.summary = await readProjectSummary(path)
+      } catch (err) {
+        base.error = errorMessage(err)
       }
-      const base: FolderEntry = { name, path, kind, modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
-      if (kind === 'project') {
-        try {
-          base.summary = await readProjectSummary(path)
-        } catch (err) {
-          base.error = errorMessage(err)
-        }
-      }
-      entries.push(base)
-    })
-  )
+    }
+    return base
+  })
+  const entries = rows.filter(entry => entry !== null)
   // 文件夹在前，再按名称（中文按拼音）排序
-  const collator = new Intl.Collator('zh-CN', { numeric: true })
   entries.sort((a, b) => (a.kind === 'folder') !== (b.kind === 'folder') ? (a.kind === 'folder' ? -1 : 1) : collator.compare(a.name, b.name))
   const parent = dirname(abs)
   return { dir: abs, parent: parent === abs ? null : parent, entries }
 }
 
-/** 只列出子文件夹（左侧栏展开文件夹时用） */
+/** 只列出子文件夹，避免展开目录树时读取工程文件。 */
 export async function listSubfolders(dir: string): Promise<Array<{ name: string; path: string }>> {
-  const listing = await listFolder(dir).catch(() => null)
-  return listing === null ? [] : listing.entries.filter((e) => e.kind === 'folder').map((e) => ({ name: e.name, path: e.path }))
+  try {
+    const abs = resolve(dir)
+    const entries = await visibleEntries(abs)
+    return entries.filter(d => d.isDirectory())
+      .map(({ name }) => ({ name, path: join(abs, name) }))
+      .sort((a, b) => collator.compare(a.name, b.name))
+  } catch {
+    return []
+  }
 }
 
 /** 本机磁盘：Windows 下为存在的盘符（C:\ D:\ …），其他系统为根目录 */
@@ -158,19 +166,17 @@ export async function describeProjectFile(filePath: string, libraryDir: string):
 
 /** 按分组原顺序返回。Word 只读取文件属性。 */
 export async function describeGroupFiles(filePaths: string[], libraryDir: string): Promise<GroupFileItem[]> {
-  return Promise.all(
-    filePaths.map(async (filePath): Promise<GroupFileItem> => {
-      if (kindOf(basename(filePath)) !== 'docx') {
-        const item = await describeProjectFile(filePath, libraryDir)
-        return { ...item, kind: 'project' }
-      }
-      const base = { filePath, kind: 'docx' as const, inLibrary: isInsideDir(filePath, libraryDir) }
-      try {
-        const info = await stat(filePath)
-        return { ...base, status: 'ok', modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
-      } catch {
-        return { ...base, status: 'missing' }
-      }
-    })
-  )
+  return mapFileList(filePaths, async (filePath): Promise<GroupFileItem> => {
+    if (kindOf(basename(filePath)) !== 'docx') {
+      const item = await describeProjectFile(filePath, libraryDir)
+      return { ...item, kind: 'project' }
+    }
+    const base = { filePath, kind: 'docx' as const, inLibrary: isInsideDir(filePath, libraryDir) }
+    try {
+      const info = await stat(filePath)
+      return { ...base, status: 'ok', modifiedAt: info.mtime.toISOString(), sizeBytes: info.size }
+    } catch {
+      return { ...base, status: 'missing' }
+    }
+  })
 }

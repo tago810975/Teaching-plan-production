@@ -17,6 +17,7 @@ import type { ProjectBundle, Asset, Block } from '@core/model/types'
 import type { CompileBookRequest, GroupFileItem, LibraryListing, OpenedProject, SaveExtractedProjectRequest } from '@shared/ipc'
 import { getPreset, layoutFromPreset } from '@core/presets'
 import { pathKey } from './file-io'
+import { mapFileList } from './storage/listing'
 import { describeGroupFiles, describeProjectFile } from './files'
 import { isProjectFilePath, readProjectFile, sanitizeFileName, writeProjectFile } from './project-io'
 import { readTemplateDefaults } from './template-io'
@@ -74,13 +75,11 @@ export async function listProjects(): Promise<LibraryListing> {
     if (!paths.has(key)) paths.set(key, e.filePath)
   }
 
-  const items = await Promise.all(
-    [...paths.entries()].map(async ([key, filePath]) => {
-      const item = await describeProjectFile(filePath, libraryDir)
-      const lastOpened = openedAt.get(key)
-      return lastOpened === undefined ? item : { ...item, openedAt: lastOpened }
-    })
-  )
+  const items = await mapFileList([...paths], async ([key, filePath]) => {
+    const item = await describeProjectFile(filePath, libraryDir)
+    const lastOpened = openedAt.get(key)
+    return lastOpened === undefined ? item : { ...item, openedAt: lastOpened }
+  })
   return { libraryDir, items }
 }
 
