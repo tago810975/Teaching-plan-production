@@ -341,7 +341,7 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onKbChanged, onCl
   )
 }
 
-/** AI 自动识别（MCP 连接）：支持 WorkBuddy、Antigravity（反重力）、Claude 桌面版与 DeepSeek Harness，连接后在“从图片导入”中可直接交给 AI 识别并自动回传 */
+/** AI 自动识别（MCP 连接）：支持 WorkBuddy、Antigravity（反重力）、Claude 桌面版、DeepSeek Harness 与 ChatGPT（Codex），连接后在“从图片导入”中可直接交给 AI 识别并自动回传 */
 function WorkBuddySetting({ className }: { className?: string }) {
   const [status, setStatus] = useState<WorkBuddyStatus | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -359,7 +359,9 @@ function WorkBuddySetting({ className }: { className?: string }) {
               ? '已连接 Claude 桌面版。请完全退出 Claude（任务栏右下角托盘图标 → 退出）后重新打开，在新对话输入框的“+ → 连接器”中可看到 teaching-plan；之后说“导入题目”“导入知识点”或“重绘插图”，第一次调用时选“始终允许”。'
               : id === 'dsh'
                 ? '已连接 DeepSeek Harness。它会自动重新加载配置（没生效就重启一次）；请新开一个会话，选用能看图的模型，之后说“导入题目”“导入知识点”或“重绘插图”，询问是否允许调用工具时选允许。'
-                : `已连接 ${name}。如果 ${name} 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 ${name}）。`
+                : id === 'codex'
+                  ? '已连接 ChatGPT（Codex）。请重启 Codex 桌面版（或在“设置 → MCP 服务器”中刷新）确认 teaching-plan 已启用，之后新开会话即可直接说“导入题目”“导入知识点”或“重绘插图”。'
+                  : `已连接 ${name}。如果 ${name} 正开着，请在它的“连接器 → MCP”中确认 teaching-plan 已启用（或重启 ${name}）。`
         )
       } else setNote(r.error)
     })
@@ -384,9 +386,9 @@ function WorkBuddySetting({ className }: { className?: string }) {
       ) : (
         status.clients.map((c) => (
           <div key={c.id} className="settings-row">
-            <span>
+            <span title={!c.found ? '未检测到本地配置目录，请先安装并打开一次该客户端' : undefined}>
               <strong>{c.name}</strong>：
-              {c.connected ? '已连接' : c.found ? '未连接' : '未检测到（请先安装并打开一次）'}
+              {c.connected ? '已连接' : c.found ? '未连接' : '未检测到'}
             </span>
             {!c.connected ? (
               <button type="button" disabled={!c.found} onClick={() => connect(c.id, c.name)}>

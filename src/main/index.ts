@@ -1,6 +1,7 @@
 /// <reference types="electron-vite/node" />
 /** 启动应用，处理文件关联、主窗口和退出确认。 */
 import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { IPC, type MenuCommand } from '@shared/ipc'
 import { themeInfo } from '@shared/themes'
@@ -106,7 +107,9 @@ async function createWindow(): Promise<void> {
   // 当前主题关掉的动效也一并交给界面，首帧就不播放
   const fxOff = ((await getThemeEffectsOff())[theme] ?? []).join(' ')
 
+  const iconPath = join(app.getAppPath(), 'build/icon.png')
   const win = new BrowserWindow({
+    icon: process.platform !== 'darwin' && existsSync(iconPath) ? iconPath : undefined,
     width: 1440,
     height: 900,
     minWidth: 1100,

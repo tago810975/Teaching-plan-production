@@ -173,7 +173,7 @@ export function FigureQuickMenu(props: {
           <button
             type="button"
             disabled={vector}
-            title="交给 WorkBuddy、Antigravity、Claude 或 DeepSeek Harness重绘为 SVG；收到后与原图对照，选用哪一个"
+            title="交给 WorkBuddy、Antigravity、Claude、DeepSeek Harness 或 ChatGPT（Codex）重绘为 SVG；收到后与原图对照，选用哪一个"
             onClick={() => {
               actions.openBatch({ refs: [ref], redraw: true })
               onClose()

@@ -9,10 +9,13 @@
  *   Claude 不自带 Node，MCP 脚本由本软件的程序以 Node 方式运行（ELECTRON_RUN_AS_NODE=1），老师不用另装 Node。
  * - DeepSeek Harness：$DSH_HOME/cordis.patch.yml（默认 ~/.dsh），YAML 补丁列表，写法见 dsh-patch.ts；
  *   同样用本软件的程序运行脚本（不要求装 Node）。
+ * - ChatGPT（Codex 桌面版 / CLI）：$CODEX_HOME/config.toml（默认 ~/.codex/config.toml），TOML 配置，写法见 codex-config.ts；
+ *   同样用本软件的程序运行脚本（不要求装 Node）。
  */
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { McpClientId, McpClientStatus, WorkBuddyStatus } from '@shared/ipc'
+import { hasCodexBlock, removeCodexBlock, upsertCodexBlock } from './codex-config'
 import { hasDshBlock, removeDshBlock, upsertDshBlock } from './dsh-patch'
 
 export const SERVER_NAME = 'teaching-plan'
@@ -27,6 +30,8 @@ export interface McpClientOptions {
   appExecPath?: string
   /** DeepSeek Harness 的主目录（环境变量 DSH_HOME）；未提供时为 ~/.dsh */
   dshHome?: string
+  /** ChatGPT（Codex）的主目录（环境变量 CODEX_HOME）；未提供时为 ~/.codex */
+  codexHome?: string
 }
 
 interface ClientSpec {
@@ -37,11 +42,12 @@ interface ClientSpec {
   notFoundMessage: string
   /** node：客户端自带 Node（WorkBuddy、Antigravity）；app：用本软件的程序运行 */
   runtime: 'node' | 'app'
-  /** json：mcpServers 形式的 JSON 配置；dsh-yaml：DeepSeek Harness 的 YAML 补丁列表 */
-  format: 'json' | 'dsh-yaml'
+  /** json：mcpServers JSON；dsh-yaml：DSH 的 YAML 补丁列表；codex-toml：Codex 的 config.toml */
+  format: 'json' | 'dsh-yaml' | 'codex-toml'
 }
 
 const dshHome = (o: McpClientOptions): string => o.dshHome ?? join(o.homeDir, '.dsh')
+const codexHome = (o: McpClientOptions): string => o.codexHome ?? join(o.homeDir, '.codex')
 
 interface McpConfig {
   mcpServers?: Record<string, unknown>
@@ -84,6 +90,15 @@ const CLIENT_SPECS: readonly ClientSpec[] = [
     notFoundMessage: '没有找到 DeepSeek Harness（用户目录下没有 .dsh 文件夹）。请先安装并打开一次 DeepSeek Harness。',
     runtime: 'app',
     format: 'dsh-yaml'
+  },
+  {
+    id: 'codex',
+    name: 'ChatGPT（Codex）',
+    detectDirs: (o) => [codexHome(o)],
+    configPath: (o) => join(codexHome(o), 'config.toml'),
+    notFoundMessage: '没有找到 ChatGPT（Codex）（用户目录下没有 .codex 文件夹）。请先安装并登录一次 ChatGPT（Codex）桌面版。',
+    runtime: 'app',
+    format: 'codex-toml'
   }
 ]
 
@@ -113,7 +128,7 @@ function specOf(id: McpClientId): ClientSpec {
 }
 
 export function isMcpClientId(value: unknown): value is McpClientId {
-  return value === 'workbuddy' || value === 'antigravity' || value === 'claude' || value === 'dsh'
+  return value === 'workbuddy' || value === 'antigravity' || value === 'claude' || value === 'dsh' || value === 'codex'
 }
 
 /** MCP 脚本的启动方式：app 用本软件的程序以 Node 方式运行（客户端不自带 Node 时） */
@@ -130,9 +145,17 @@ async function backupOnce(cfgPath: string, original: string | null): Promise<voi
   if (!(await exists(backup))) await writeFile(backup, original, 'utf8')
 }
 
-async function readConfig(path: string): Promise<McpConfig | null> {
+async function readTextIfExists(path: string): Promise<string | null> {
   try {
-    const raw = await readFile(path, 'utf8')
+    return await readFile(path, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return null
+    throw err
+  }
+}
+
+function parseConfig(raw: string): McpConfig | null {
+  try {
     if (raw.trim() === '') return {}
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
@@ -147,11 +170,12 @@ function isServerConnected(config: McpConfig | null, scriptPath: string): boolea
   return Array.isArray(entry?.args) && entry.args.includes(scriptPath)
 }
 
-const readText = (path: string): Promise<string | null> => readFile(path, 'utf8').catch(() => null)
-
 async function isClientConnected(spec: ClientSpec, configPath: string, scriptPath: string): Promise<boolean> {
-  if (spec.format === 'dsh-yaml') return hasDshBlock(await readText(configPath), scriptPath)
-  return isServerConnected(await readConfig(configPath), scriptPath)
+  const raw = await readTextIfExists(configPath).catch(() => null)
+  if (raw === null) return false
+  if (spec.format === 'dsh-yaml') return hasDshBlock(raw, scriptPath)
+  if (spec.format === 'codex-toml') return hasCodexBlock(raw, scriptPath)
+  return isServerConnected(parseConfig(raw), scriptPath)
 }
 
 export async function getMcpClientsStatus(opts: McpClientOptions): Promise<WorkBuddyStatus> {
@@ -184,11 +208,12 @@ export async function connectMcpClient(client: McpClientId, opts: McpClientOptio
   }
   const cfgPath = spec.configPath(opts)
   await mkdir(dirname(cfgPath), { recursive: true })
-  const original = await readText(cfgPath)
-  if (spec.format === 'dsh-yaml') {
+  const original = await readTextIfExists(cfgPath)
+  if (spec.format === 'dsh-yaml' || spec.format === 'codex-toml') {
     let next: string
     try {
-      next = upsertDshBlock(original, serverLaunch(spec, opts))
+      const launch = serverLaunch(spec, opts)
+      next = spec.format === 'dsh-yaml' ? upsertDshBlock(original, launch) : upsertCodexBlock(original, launch)
     } catch (e) {
       throw new Error(`${e instanceof Error ? e.message : String(e)}：${cfgPath}`)
     }
@@ -196,19 +221,9 @@ export async function connectMcpClient(client: McpClientId, opts: McpClientOptio
     await writeFile(cfgPath, next, 'utf8')
     return getMcpClientsStatus(opts)
   }
-  let config: McpConfig = {}
-  if (original !== null && original.trim() !== '') {
-    try {
-      const parsed: unknown = JSON.parse(original)
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new Error('顶层不是 JSON 对象')
-      }
-      config = parsed as McpConfig
-    } catch {
-      throw new Error(`${spec.name} 的配置文件格式不对，没有改动它：${cfgPath}`)
-    }
-    await backupOnce(cfgPath, original)
-  }
+  const config = original === null ? {} : parseConfig(original)
+  if (config === null) throw new Error(`${spec.name} 的配置文件格式不对，没有改动它：${cfgPath}`)
+  await backupOnce(cfgPath, original)
   const existingServers =
     typeof config.mcpServers === 'object' && config.mcpServers !== null && !Array.isArray(config.mcpServers)
       ? config.mcpServers
@@ -224,15 +239,14 @@ export async function connectMcpClient(client: McpClientId, opts: McpClientOptio
 export async function disconnectMcpClient(client: McpClientId, opts: McpClientOptions): Promise<WorkBuddyStatus> {
   const spec = specOf(client)
   const cfgPath = spec.configPath(opts)
-  if (spec.format === 'dsh-yaml') {
-    const original = await readText(cfgPath)
-    if (original !== null) {
-      const next = removeDshBlock(original)
-      if (next !== original) await writeFile(cfgPath, next, 'utf8')
-    }
+  const original = await readTextIfExists(cfgPath)
+  if (original === null) return getMcpClientsStatus(opts)
+  if (spec.format === 'dsh-yaml' || spec.format === 'codex-toml') {
+    const next = spec.format === 'dsh-yaml' ? removeDshBlock(original) : removeCodexBlock(original)
+    if (next !== original) await writeFile(cfgPath, next, 'utf8')
     return getMcpClientsStatus(opts)
   }
-  const config = await readConfig(cfgPath)
+  const config = parseConfig(original)
   if (config?.mcpServers?.[SERVER_NAME] !== undefined) {
     const { [SERVER_NAME]: _removed, ...rest } = config.mcpServers
     config.mcpServers = rest

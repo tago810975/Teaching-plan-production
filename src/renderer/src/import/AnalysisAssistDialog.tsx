@@ -145,8 +145,8 @@ export function AnalysisAssistDialog({
       setConnectClients(status.clients.filter((c) => c.found && !c.connected))
       setNote(
         status.found
-          ? '还没有连接 Antigravity（反重力）或 WorkBuddy。点击下方连接按钮写入一次 MCP 配置后，即可直接让 AI 补写解析。'
-          : '没有找到 Antigravity（反重力）或 WorkBuddy，可使用“复制题目给 AI”手动补写。'
+          ? '还没有连接 AI 客户端。点击下方连接按钮写入一次 MCP 配置后，即可直接让 AI 补写解析。'
+          : '没有找到已安装的 AI 客户端，可使用“复制题目给 AI”手动补写。'
       )
       return
     }
@@ -183,7 +183,9 @@ export function AnalysisAssistDialog({
     setNote(
       clientId === 'antigravity'
         ? `已连接 ${name}。请在 Antigravity 的“… → MCP Servers”刷新确认 teaching-plan 已启用，然后再点“交给 AI 补写解析”。`
-        : `已连接 ${name}。请确认 teaching-plan MCP 已启用，然后再点“交给 AI 补写解析”。`
+        : clientId === 'codex'
+          ? `已连接 ${name}。请重启 Codex 桌面版（或在“设置 → MCP 服务器”中刷新）确认 teaching-plan 已启用，然后再点“交给 AI 补写解析”。`
+          : `已连接 ${name}。请确认 teaching-plan MCP 已启用，然后再点“交给 AI 补写解析”。`
     )
   }
 
@@ -331,7 +333,7 @@ export function AnalysisAssistDialog({
       {session.stage === 'generating' && (
         <div className="image-import-wb is-waiting" role="status">
           <span>
-            已提交 {session.total} 题，请在 Antigravity 或 WorkBuddy 中说：<strong>为教学案题目补写解析</strong>
+            已提交 {session.total} 题，请在已连接的 AI 客户端中说：<strong>为教学案题目补写解析</strong>
             （已收到 {session.received}/{session.total}）
           </span>
           <button
