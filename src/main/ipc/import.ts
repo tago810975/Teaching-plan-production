@@ -1,7 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
-import { basename, extname } from 'node:path'
+import { basename, dirname, extname } from 'node:path'
 import { readFile } from 'node:fs/promises'
-import { IPC, type OpenedProject, type Result, type ImportReport, type PickedFile } from '@shared/ipc'
+import { IPC, type DocxCreateTarget, type OpenedProject, type Result, type ImportReport, type PickedFile } from '@shared/ipc'
 import { importDocxFiles } from '../import-io'
 import { dialogDir, rememberDialogDir } from '../dialog-dirs'
 import { createProject } from '../library'
@@ -20,25 +20,39 @@ export function registerImportIpc(): void {
     }
   })
 
-  ipcMain.handle(IPC.createFromDocx, async (event, templateId: string, presetId: string) => {
+  ipcMain.handle(IPC.createFromDocx, async (event, templateId: string, presetId: string, target?: DocxCreateTarget) => {
     const paths = await pickDocx(event.sender, false)
     if (paths.length === 0) return { ok: true, value: null }
-    return createFromDocx(paths, templateId, presetId)
+    return createFromDocx(paths, templateId, presetId, target)
   })
 
   // 以首页中选中的 Word 文档新建（不弹出选择文件的对话框）
-  ipcMain.handle(IPC.createFromDocxAt, (_event, filePath: string, templateId: string, presetId: string) =>
-    createFromDocx([filePath], templateId, presetId)
+  ipcMain.handle(IPC.createFromDocxAt, (_event, filePath: string, templateId: string, presetId: string, target?: DocxCreateTarget) =>
+    createFromDocx([filePath], templateId, presetId, target)
   )
 }
 
+function resolveDocxCreateDir(docxPath: string, target?: DocxCreateTarget | null): string | null {
+  if (target === undefined || target === null || target.mode === 'library') return null
+  if (target.mode === 'same-dir') {
+    const dir = dirname(docxPath)
+    return dir !== '' ? dir : null
+  }
+  if (target.mode === 'custom') {
+    const dir = target.dir.trim()
+    return dir !== '' ? dir : null
+  }
+  return null
+}
+
 async function createFromDocx(
-  paths: string[], templateId: string, presetId: string
+  paths: string[], templateId: string, presetId: string, target?: DocxCreateTarget
 ): Promise<Result<{ opened: OpenedProject; report: ImportReport }>> {
   try {
     const imported = await importDocxFiles(paths, presetId)
     const title = imported.firstTitle ?? basename(paths[0]!).replace(/\.docx$/i, '')
-    const opened = await createProject(title, null, templateId, imported, presetId)
+    const targetDir = resolveDocxCreateDir(paths[0]!, target)
+    const opened = await createProject(title, targetDir, templateId, imported, presetId)
     return { ok: true, value: { opened, report: imported.report } }
   } catch (err) {
     return { ok: false, error: describeError(err) }

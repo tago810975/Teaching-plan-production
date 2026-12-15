@@ -8,6 +8,8 @@ interface Settings {
   installedLibraryDir?: string
   /** 导入（从 Word 新建）时默认使用的格式预设 */
   defaultPresetId?: string
+  /** 从 Word 文档新建教学案时的默认生成位置（教学案库 / Word 文档同目录） */
+  docxCreateDirMode?: 'library' | 'same-dir'
   /** 导出 Word 时是否默认勾选“知识点重点难点汇总” */
   exportPointsByDefault?: boolean
   /** 公式中的字母用正体（不倾斜）；不设时为是 */

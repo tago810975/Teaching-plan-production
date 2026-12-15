@@ -7,7 +7,7 @@ import { ErrorBanner } from './ErrorBanner'
 import { HomeScreen } from './home/HomeScreen'
 import { NewProjectDialog } from './home/NewProjectDialog'
 import type { ExportFormat } from '@shared/export-name'
-import type { ImportReport } from '@shared/ipc'
+import type { DocxCreateTarget, ImportReport } from '@shared/ipc'
 import { findBlock, type EditorAction } from './state/store'
 import { useWorkspaceFiles } from './state/useWorkspaceFiles'
 import { activeTab, EMPTY_WORKSPACE, workspaceReducer, type Tab, type WorkspaceAction } from './state/workspace'
@@ -118,9 +118,12 @@ export function App() {
   const wsRef = useRef(ws)
   wsRef.current = ws
   const createFromDocx = useCallback(
-    async (presetId: string, filePath?: string) => {
+    async (presetId: string, filePath?: string, target?: DocxCreateTarget) => {
       const templateId = getPreset(presetId).templateId
-      const result = filePath !== undefined ? await window.api.createFromDocxAt(filePath, templateId, presetId) : await window.api.createFromDocx(templateId, presetId)
+      const result =
+        filePath !== undefined
+          ? await window.api.createFromDocxAt(filePath, templateId, presetId, target)
+          : await window.api.createFromDocx(templateId, presetId, target)
       if (!result.ok) setDemoError(result.error)
       else if (result.value !== null) {
         const { opened, report } = result.value
@@ -383,8 +386,8 @@ export function App() {
         <CreateFromDocxDialog
           {...(fromDocx.filePath !== undefined ? { filePath: fromDocx.filePath } : {})}
           onCancel={() => setFromDocx(null)}
-          onChoose={async (presetId) => {
-            await createFromDocx(presetId, fromDocx.filePath)
+          onChoose={async (presetId, target) => {
+            await createFromDocx(presetId, fromDocx.filePath, target)
             setFromDocx(null)
           }}
         />

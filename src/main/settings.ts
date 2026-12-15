@@ -1,4 +1,4 @@
-import type { HomeOrganization } from '@shared/ipc'
+import type { DocxCreateDirMode, HomeOrganization } from '@shared/ipc'
 import { removePathFromOrganization, renamePathInOrganization, sanitizeHomeOrganization } from '@shared/home-groups'
 import { getPreset, isBuiltinPreset, presetLayoutDefaultsSchema, type PresetLayoutDefaults } from '@core/presets'
 import { sanitizeSchemes, type OptionStopScheme } from '@core/model/option-stop-schemes'
@@ -16,6 +16,17 @@ export async function getDefaultPresetId(): Promise<string> {
 
 export async function setDefaultPresetId(presetId: string): Promise<void> {
   await writeSettingsField('defaultPresetId', getPreset(presetId).id)
+}
+
+/** 从 Word 文档新建教学案时的默认生成位置（默认保存到教学案库） */
+export async function getDocxCreateDirMode(): Promise<DocxCreateDirMode> {
+  const settings = await readSettings()
+  return settings.docxCreateDirMode === 'same-dir' ? 'same-dir' : 'library'
+}
+
+export async function setDocxCreateDirMode(mode: unknown): Promise<void> {
+  const clean: DocxCreateDirMode = mode === 'same-dir' ? 'same-dir' : 'library'
+  await writeSettingsField('docxCreateDirMode', clean)
 }
 
 // ---------- 选项间距方案 ----------

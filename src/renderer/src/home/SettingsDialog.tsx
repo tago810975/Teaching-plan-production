@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { allPresets } from '@core/presets'
-import type { McpClientId, WorkBuddyStatus } from '@shared/ipc'
+import type { DocxCreateDirMode, McpClientId, WorkBuddyStatus } from '@shared/ipc'
 import { ThemePicker } from './ThemePicker'
 import { themeInfo } from '@shared/themes'
 import { effectOn, setEffect, useEffectsVersion, useTheme } from '../theme/theme'
@@ -48,6 +48,7 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onKbChanged, onCl
   const shortcuts = useShortcuts()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [points, setPoints] = useState<boolean | null>(null)
+  const [docxCreateDirMode, setDocxCreateDirMode] = useState<DocxCreateDirMode | null>(null)
   const [presetId, setPresetId] = useDefaultPreset()
   const [libraryError, setLibraryError] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
@@ -60,6 +61,7 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onKbChanged, onCl
   useEffect(() => {
     dialogRef.current?.showModal()
     void window.api.getExportPointsDefault().then(setPoints)
+    void window.api.getDocxCreateDirMode().then(setDocxCreateDirMode)
     void window.api.kbGetStatus().then((st) => {
       setKbDir(st.dir)
       setKbError(st.error ?? null)
@@ -238,6 +240,23 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onKbChanged, onCl
               ))}
             </select>
           </label>
+          <label className="settings-row" htmlFor="docx-create-dir-mode">
+            <span>Word 新建默认位置</span>
+            <select
+              id="docx-create-dir-mode"
+              disabled={docxCreateDirMode === null}
+              value={docxCreateDirMode ?? 'library'}
+              onChange={(e) => {
+                const mode: DocxCreateDirMode = e.target.value === 'same-dir' ? 'same-dir' : 'library'
+                setDocxCreateDirMode(mode)
+                void window.api.setDocxCreateDirMode(mode)
+              }}
+            >
+              <option value="library">教学案库</option>
+              <option value="same-dir">Word 文档同目录</option>
+            </select>
+          </label>
+          <p className="field-hint">从 Word 文档新建教学案时的默认生成位置，每次导入时仍可单独更改。</p>
         </fieldset>
 
         <fieldset className="group">

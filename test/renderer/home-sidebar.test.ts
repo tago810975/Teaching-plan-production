@@ -9,6 +9,7 @@ import { GroupsGridView } from '../../src/renderer/src/home/GroupsGridView'
 import { HomeSidebar } from '../../src/renderer/src/home/HomeSidebar'
 import { HomeScreen } from '../../src/renderer/src/home/HomeScreen'
 import { SettingsDialog } from '../../src/renderer/src/home/SettingsDialog'
+import { CreateFromDocxDialog, parentDirOf } from '../../src/renderer/src/home/CreateFromDocxDialog'
 
 const noop = (): void => {}
 
@@ -279,6 +280,8 @@ describe('主页设置弹窗三列加宽网格布局 SettingsDialog', () => {
       expect(html).toContain(`<legend>${legend}</legend>`)
     }
     expect(html).toContain('默认缩放倍数')
+    expect(html).toContain('Word 新建默认位置')
+    expect(html).toContain('Word 文档同目录')
     expect(html).toContain('100%（自适应窗口）')
     expect(html).toContain('150%')
     expect(html).toContain('settings-shortcuts-group')
@@ -347,5 +350,26 @@ describe('主题学案图标配色与首页 Word 文件开关', () => {
 
     expect(html).toContain('class="checkbox home-word-toggle"')
     expect(html).toContain('显示 Word 文件')
+  })
+
+  it('CreateFromDocxDialog 渲染生成位置选择器并正确提取 Word 所在目录', () => {
+    const html = renderToStaticMarkup(
+      createElement(CreateFromDocxDialog, {
+        filePath: 'D:\\资料\\电磁感应\\6.电磁感应.docx',
+        onChoose: async () => {},
+        onCancel: noop
+      })
+    )
+    expect(html).toContain('6.电磁感应.docx')
+    expect(html).toContain('生成位置')
+    expect(html).toContain('教学案库')
+    expect(html).toContain('Word 文档同目录')
+    expect(html).toContain('其他文件夹…')
+
+    expect(parentDirOf('D:\\资料\\6.电磁感应.docx')).toBe('D:\\资料')
+    expect(parentDirOf('D:\\6.电磁感应.docx')).toBe('D:\\')
+    expect(parentDirOf('/Users/teacher/6.docx')).toBe('/Users/teacher')
+    expect(parentDirOf('/6.docx')).toBe('/')
+    expect(parentDirOf('6.docx')).toBe('')
   })
 })

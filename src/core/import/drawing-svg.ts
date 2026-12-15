@@ -71,10 +71,11 @@ export function drawingToSvg(
   resolveImage: (rid: string) => ResolvedImage | undefined
 ): DrawingSvg | null {
   const ctx: Ctx = { defs: new Map(), resolveImage, idCounter: 0 }
+  const rootMap: CoordMap = { chOffX: 0, chOffY: 0, scaleX: 1, scaleY: 1 }
   let body = ''
   for (const c of children(graphicData)) {
-    if (c.namespaceURI === WPG && c.localName === 'wgp') body += group(c, ctx, true)
-    else if (c.namespaceURI === WPS && c.localName === 'wsp') body += shape(c, ctx, { x: 0, y: 0, cx: widthEmu, cy: heightEmu })
+    if (c.namespaceURI === WPG && c.localName === 'wgp') body += group(c, ctx, true, rootMap)
+    else if (c.namespaceURI === WPS && c.localName === 'wsp') body += shape(c, ctx, rootMap, { x: 0, y: 0, cx: widthEmu, cy: heightEmu })
   }
   if (body === '') return null
   const defs = ctx.defs.size > 0 ? `<defs>${[...ctx.defs.values()].join('')}</defs>` : ''
@@ -100,41 +101,82 @@ interface Box {
   cy: number
 }
 
+/**
+ * 组合子坐标系 → 1:1 EMU 空间的线性映射。
+ *
+ * DrawingML 中，子组合可能以 twips / VML 坐标（chExt 只有几百，而 ext 是几万 EMU，
+ * 缩放比约 635）存储几何坐标，但线条宽度（a:ln/@w）、虚线、箭头尺寸与文本框字号（w:sz）
+ * 始终以最终 EMU / 磅书写。因此必须把子图形的坐标和尺寸换算到 1:1 EMU 再绘制，
+ * 绝不能在外层 <g> 上套 scale(635 635) 放大描边、箭头与文字。
+ */
+interface CoordMap {
+  chOffX: number
+  chOffY: number
+  scaleX: number
+  scaleY: number
+  groupFill?: string | undefined
+}
+
 // ---------------- 组合 ----------------
 
-function group(g: Element, ctx: Ctx, isRoot: boolean): string {
+function group(g: Element, ctx: Ctx, isRoot: boolean, map: CoordMap): string {
   const grpSpPr = child(g, WPG, 'grpSpPr')
   const xfrm = grpSpPr && child(grpSpPr, A, 'xfrm')
   const off = point(xfrm && child(xfrm, A, 'off'))
   const ext = size(xfrm && child(xfrm, A, 'ext'))
   const chOff = point(xfrm && child(xfrm, A, 'chOff'))
   const chExt = size(xfrm && child(xfrm, A, 'chExt'))
-  // 子形状坐标（chOff / chExt 空间）映射到组合的外框（off / ext）
-  const sx = chExt.cx > 0 ? ext.cx / chExt.cx : 1
-  const sy = chExt.cy > 0 ? ext.cy / chExt.cy : 1
-  const ox = isRoot ? 0 : off.x
-  const oy = isRoot ? 0 : off.y
-  const outer = shapeTransform(xfrm, { x: ox, y: oy, cx: ext.cx, cy: ext.cy })
+  const emuX = isRoot ? 0 : (off.x - map.chOffX) * map.scaleX
+  const emuY = isRoot ? 0 : (off.y - map.chOffY) * map.scaleY
+  const emuW = ext.cx * map.scaleX
+  const emuH = ext.cy * map.scaleY
+  const outer = shapeTransform(xfrm, { x: emuX, y: emuY, cx: emuW, cy: emuH })
+  const childMap: CoordMap = {
+    chOffX: chOff.x,
+    chOffY: chOff.y,
+    scaleX: chExt.cx > 0 ? emuW / chExt.cx : map.scaleX,
+    scaleY: chExt.cy > 0 ? emuH / chExt.cy : map.scaleY,
+    groupFill: resolveGroupFill(grpSpPr, map.groupFill)
+  }
   let inner = ''
   for (const c of children(g)) {
-    if (c.localName === 'wsp') inner += shape(c, ctx)
-    else if (c.localName === 'grpSp') inner += group(c, ctx, false)
-    else if (c.localName === 'pic') inner += picture(c, ctx)
+    if (c.localName === 'wsp') inner += shape(c, ctx, childMap)
+    else if (c.localName === 'grpSp') inner += group(c, ctx, false, childMap)
+    else if (c.localName === 'pic') inner += picture(c, ctx, childMap)
   }
-  return `<g transform="${outer} scale(${sx} ${sy}) translate(${-chOff.x} ${-chOff.y})">${inner}</g>`
+  return `<g transform="${outer}">${inner}</g>`
+}
+
+function resolveGroupFill(grpSpPr: Element | undefined, parentFill: string | undefined): string | undefined {
+  if (grpSpPr === undefined) return parentFill
+  if (child(grpSpPr, A, 'noFill') !== undefined) return 'none'
+  if (child(grpSpPr, A, 'solidFill') !== undefined) return colorOf(grpSpPr, 'solidFill') ?? '#000000'
+  if (child(grpSpPr, A, 'gradFill') !== undefined) return colorFromFill(descendants(child(grpSpPr, A, 'gradFill')!, A, 'gs')[0]) ?? '#cccccc'
+  if (child(grpSpPr, A, 'grpFill') !== undefined) return parentFill
+  return parentFill
 }
 
 // ---------------- 形状 ----------------
 
-function shape(wsp: Element, ctx: Ctx, fallbackBox?: Box): string {
+function shape(wsp: Element, ctx: Ctx, map: CoordMap, fallbackBox?: Box): string {
   const spPr = child(wsp, WPS, 'spPr')
   if (spPr === undefined) return ''
   const xfrm = child(spPr, A, 'xfrm')
-  const box: Box = xfrm !== undefined ? { ...point(child(xfrm, A, 'off')), ...size(child(xfrm, A, 'ext')) } : (fallbackBox ?? { x: 0, y: 0, cx: 0, cy: 0 })
+  const rawOff = xfrm !== undefined ? point(child(xfrm, A, 'off')) : undefined
+  const rawExt = xfrm !== undefined ? size(child(xfrm, A, 'ext')) : undefined
+  const box: Box =
+    rawOff !== undefined && rawExt !== undefined
+      ? {
+          x: (rawOff.x - map.chOffX) * map.scaleX,
+          y: (rawOff.y - map.chOffY) * map.scaleY,
+          cx: rawExt.cx * map.scaleX,
+          cy: rawExt.cy * map.scaleY
+        }
+      : (fallbackBox ?? { x: 0, y: 0, cx: 0, cy: 0 })
   const transform = shapeTransform(xfrm, box)
 
   const stroke = lineStyle(wsp, spPr, ctx)
-  const fill = fillColor(wsp, spPr)
+  const fill = fillColor(wsp, spPr, map.groupFill)
   const geometry = shapeGeometry(spPr, box.cx, box.cy)
   const style = `fill="${fill}" ${stroke.attrs}`
   let out = ''
@@ -144,6 +186,8 @@ function shape(wsp: Element, ctx: Ctx, fallbackBox?: Box): string {
       out += geometry.open
         ? `<path d="${geometry.d}" fill="none" ${stroke.attrs}${stroke.markers}/>`
         : `<path d="${geometry.d}" ${style}/>`
+    } else if (geometry.kind === 'multi') {
+      out += geometry.render(fill, stroke.attrs)
     } else {
       out += geometry.svg.replace('/>', ` ${style}/>`)
     }
@@ -165,7 +209,10 @@ function shapeTransform(xfrm: Element | undefined, box: Box): string {
   return t
 }
 
-type Geometry = { kind: 'path'; d: string; open: boolean } | { kind: 'svg'; svg: string }
+type Geometry =
+  | { kind: 'path'; d: string; open: boolean }
+  | { kind: 'svg'; svg: string }
+  | { kind: 'multi'; render: (fill: string, strokeAttrs: string) => string }
 
 function shapeGeometry(spPr: Element, w: number, h: number): Geometry | null {
   const cust = child(spPr, A, 'custGeom')
@@ -182,15 +229,83 @@ function shapeGeometry(spPr: Element, w: number, h: number): Geometry | null {
       const r = (Math.min(w, h) * (adj.adj ?? 16667)) / 100000
       return { kind: 'svg', svg: `<rect x="0" y="0" width="${w}" height="${h}" rx="${r}" ry="${r}"/>` }
     }
+    case 'round2SameRect': {
+      const r1 = (Math.min(w, h) * (adj.adj1 ?? 16667)) / 100000
+      const r2 = (Math.min(w, h) * (adj.adj2 ?? 0)) / 100000
+      return path(
+        `M${r1} 0H${w - r1}Q${w} 0 ${w} ${r1}V${h - r2}Q${w} ${h} ${w - r2} ${h}H${r2}Q0 ${h} 0 ${h - r2}V${r1}Q0 0 ${r1} 0Z`
+      )
+    }
     case 'ellipse':
     case 'flowChartConnector':
       return { kind: 'svg', svg: `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"/>` }
+    case 'flowChartSummingJunction': {
+      const rx = w / 2
+      const ry = h / 2
+      const dx = rx * Math.SQRT1_2
+      const dy = ry * Math.SQRT1_2
+      return {
+        kind: 'multi',
+        render: (fill, strokeAttrs) =>
+          `<ellipse cx="${rx}" cy="${ry}" rx="${rx}" ry="${ry}" fill="${fill}" ${strokeAttrs}/>` +
+          `<path d="M${rx - dx} ${ry - dy}L${rx + dx} ${ry + dy}M${rx + dx} ${ry - dy}L${rx - dx} ${ry + dy}" fill="none" ${strokeAttrs}/>`
+      }
+    }
+    case 'donut': {
+      const t = (Math.min(w, h) * (adj.adj ?? 25000)) / 100000
+      const rx1 = w / 2
+      const ry1 = h / 2
+      const rx2 = Math.max(0, rx1 - t)
+      const ry2 = Math.max(0, ry1 - t)
+      const outer = `M${rx1} 0A${rx1} ${ry1} 0 1 0 ${rx1} ${h}A${rx1} ${ry1} 0 1 0 ${rx1} 0Z`
+      const inner =
+        rx2 > 0 && ry2 > 0
+          ? `M${rx1} ${ry1 - ry2}A${rx2} ${ry2} 0 1 1 ${rx1} ${ry1 + ry2}A${rx2} ${ry2} 0 1 1 ${rx1} ${ry1 - ry2}Z`
+          : ''
+      return {
+        kind: 'multi',
+        render: (fill, strokeAttrs) => `<path d="${outer}${inner}" fill="${fill}" fill-rule="evenodd" ${strokeAttrs}/>`
+      }
+    }
+    case 'frame': {
+      const t = (Math.min(w, h) * (adj.adj1 ?? 12500)) / 100000
+      const inner = t < w / 2 && t < h / 2 ? `M${t} ${t}H${w - t}V${h - t}H${t}Z` : ''
+      return {
+        kind: 'multi',
+        render: (fill, strokeAttrs) =>
+          `<path d="M0 0H${w}V${h}H0Z${inner}" fill="${fill}" fill-rule="evenodd" ${strokeAttrs}/>`
+      }
+    }
+    case 'can': {
+      const rx = w / 2
+      const ry = Math.min(h / 2, (Math.min(w, h) * (adj.adj ?? 25000)) / 200000)
+      if (ry <= 0 || rx <= 0) return { kind: 'svg', svg: `<rect x="0" y="0" width="${w}" height="${h}"/>` }
+      return {
+        kind: 'multi',
+        render: (fill, strokeAttrs) =>
+          `<path d="M0 ${ry}A${rx} ${ry} 0 0 1 ${w} ${ry}L${w} ${h - ry}A${rx} ${ry} 0 0 1 0 ${h - ry}Z" fill="${fill}" ${strokeAttrs}/>` +
+          `<path d="M0 ${ry}A${rx} ${ry} 0 0 0 ${w} ${ry}" fill="none" ${strokeAttrs}/>`
+      }
+    }
+    case 'cube': {
+      const d = Math.min(w, h) * ((adj.adj ?? 25000) / 100000)
+      return {
+        kind: 'multi',
+        render: (fill, strokeAttrs) =>
+          `<rect x="0" y="${d}" width="${w - d}" height="${h - d}" fill="${fill}" ${strokeAttrs}/>` +
+          `<path d="M0 ${d}L${d} 0L${w} 0L${w - d} ${d}Z" fill="${fill}" ${strokeAttrs}/>` +
+          `<path d="M${w - d} ${d}L${w} 0L${w} ${h - d}L${w - d} ${h}Z" fill="${fill}" ${strokeAttrs}/>`
+      }
+    }
     case 'line':
     case 'straightConnector1':
     case 'bentConnector2':
-    case 'bentConnector3':
     case 'curvedConnector3':
       return path(`M0 0L${w} ${h}`, true)
+    case 'bentConnector3': {
+      const mid = (w * (adj.adj1 ?? 50000)) / 100000
+      return path(`M0 0L${mid} 0L${mid} ${h}L${w} ${h}`, true)
+    }
     case 'triangle': {
       const top = (w * (adj.adj ?? 50000)) / 100000
       return path(`M${top} 0L${w} ${h}L0 ${h}Z`)
@@ -228,6 +343,7 @@ function shapeGeometry(spPr: Element, w: number, h: number): Geometry | null {
     case 'leftArrow':
     case 'upArrow':
     case 'downArrow':
+    case 'leftRightArrow':
       return path(blockArrow(name, w, h))
     default:
       return { kind: 'svg', svg: `<rect x="0" y="0" width="${w}" height="${h}"/>` }
@@ -258,6 +374,10 @@ function blockArrow(name: string, w: number, h: number): string {
   const right = `M0 ${h * 0.25}L${w * 0.6} ${h * 0.25}L${w * 0.6} 0L${w} ${h / 2}L${w * 0.6} ${h}L${w * 0.6} ${h * 0.75}L0 ${h * 0.75}Z`
   if (name === 'rightArrow') return right
   if (name === 'leftArrow') return `M${w} ${h * 0.25}L${w * 0.4} ${h * 0.25}L${w * 0.4} 0L0 ${h / 2}L${w * 0.4} ${h}L${w * 0.4} ${h * 0.75}L${w} ${h * 0.75}Z`
+  if (name === 'leftRightArrow') {
+    const head = Math.min(w * 0.25, h * 0.5)
+    return `M0 ${h / 2}L${head} 0L${head} ${h * 0.25}L${w - head} ${h * 0.25}L${w - head} 0L${w} ${h / 2}L${w - head} ${h}L${w - head} ${h * 0.75}L${head} ${h * 0.75}L${head} ${h}Z`
+  }
   if (name === 'upArrow') return `M${w * 0.25} ${h}L${w * 0.25} ${h * 0.4}L0 ${h * 0.4}L${w / 2} 0L${w} ${h * 0.4}L${w * 0.75} ${h * 0.4}L${w * 0.75} ${h}Z`
   return `M${w * 0.25} 0L${w * 0.25} ${h * 0.6}L0 ${h * 0.6}L${w / 2} ${h}L${w} ${h * 0.6}L${w * 0.75} ${h * 0.6}L${w * 0.75} 0Z`
 }
@@ -269,10 +389,13 @@ function customPath(cust: Element, w: number, h: number): Geometry | null {
   let d = ''
   let open = true
   for (const p of children(pathLst, A, 'path')) {
-    const pw = Number(p.getAttribute('w') ?? w) || w
-    const ph = Number(p.getAttribute('h') ?? h) || h
-    const sx = w / pw
-    const sy = h / ph
+    const pwAttr = p.getAttribute('w')
+    const phAttr = p.getAttribute('h')
+    const pw = pwAttr !== null && pwAttr !== '' ? Number(pwAttr) : w
+    const ph = phAttr !== null && phAttr !== '' ? Number(phAttr) : h
+    // 水平或竖直自定义线段的一维尺寸为 0 时避免 0 / 0 = NaN 导致路径失效
+    const sx = pw > 0 ? w / pw : 1
+    const sy = ph > 0 ? h / ph : 1
     const pt = (e: Element): string => `${Number(e.getAttribute('x')) * sx} ${Number(e.getAttribute('y')) * sy}`
     let cur = { x: 0, y: 0 }
     for (const cmd of children(p)) {
@@ -393,12 +516,15 @@ function hasVisibleFill(spPr: Element): boolean {
   return child(spPr, A, 'solidFill') !== undefined || child(spPr, A, 'gradFill') !== undefined
 }
 
-function fillColor(wsp: Element, spPr: Element): string {
+function fillColor(wsp: Element, spPr: Element, groupFill?: string): string {
   if (child(spPr, A, 'noFill') !== undefined) return 'none'
   const solid = child(spPr, A, 'solidFill')
   if (solid !== undefined) return colorOf(spPr, 'solidFill') ?? '#000000'
   const grad = child(spPr, A, 'gradFill')
   if (grad !== undefined) return colorFromFill(descendants(grad, A, 'gs')[0]) ?? '#cccccc'
+  if (child(spPr, A, 'grpFill') !== undefined) return groupFill ?? 'none'
+  const patt = child(spPr, A, 'pattFill')
+  if (patt !== undefined) return colorFromFill(child(patt, A, 'bgClr')) ?? '#ececec'
   // 未设置填充时看样式引用
   const fillRef = descendants(wsp, A, 'fillRef')[0]
   return fillRef !== undefined && fillRef.getAttribute('idx') !== '0' ? (colorFromFill(fillRef) ?? '#ffffff') : 'none'
@@ -409,7 +535,7 @@ function colorOf(parent: Element | undefined, fillName = 'solidFill'): string | 
   return colorFromFill(solid)
 }
 
-/** 从包含 srgbClr / schemeClr / prstClr 的元素取颜色 */
+/** 从包含 srgbClr / schemeClr / prstClr / sysClr 的元素取颜色 */
 function colorFromFill(el: Element | undefined): string | undefined {
   if (el === undefined) return undefined
   const srgb = child(el, A, 'srgbClr')
@@ -418,6 +544,12 @@ function colorFromFill(el: Element | undefined): string | undefined {
   if (scheme !== undefined) return SCHEME[scheme.getAttribute('val') ?? ''] ?? '#000000'
   const prst = child(el, A, 'prstClr')
   if (prst !== undefined) return PRESET[prst.getAttribute('val') ?? ''] ?? '#000000'
+  const sys = child(el, A, 'sysClr')
+  if (sys !== undefined) {
+    const last = sys.getAttribute('lastClr')
+    if (last !== null && last !== '') return `#${last}`
+    return sys.getAttribute('val') === 'window' ? '#ffffff' : '#000000'
+  }
   return undefined
 }
 
@@ -657,14 +789,21 @@ function isInsideMath(el: Element): boolean {
 // ---------------- 图片 ----------------
 
 /** 组合中的图片，支持 srcRect 裁剪 */
-function picture(pic: Element, ctx: Ctx): string {
+function picture(pic: Element, ctx: Ctx, map: CoordMap): string {
   const blip = descendants(pic, A, 'blip')[0]
   const rid = blip?.getAttributeNS(R_NS, 'embed')
   const img = rid ? ctx.resolveImage(rid) : undefined
   const spPr = child(pic, PIC, 'spPr')
   const xfrm = spPr && child(spPr, A, 'xfrm')
   if (img === undefined || xfrm === undefined) return ''
-  const box = { ...point(child(xfrm, A, 'off')), ...size(child(xfrm, A, 'ext')) }
+  const rawOff = point(child(xfrm, A, 'off'))
+  const rawExt = size(child(xfrm, A, 'ext'))
+  const box = {
+    x: (rawOff.x - map.chOffX) * map.scaleX,
+    y: (rawOff.y - map.chOffY) * map.scaleY,
+    cx: rawExt.cx * map.scaleX,
+    cy: rawExt.cy * map.scaleY
+  }
   const src = descendants(pic, A, 'srcRect')[0]
   const crop = (k: string): number => Number(src?.getAttribute(k) ?? 0) / 100000
   const l = crop('l')

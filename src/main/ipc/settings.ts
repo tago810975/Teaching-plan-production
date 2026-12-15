@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc'
 import { isThemeId, themeInfo } from '@shared/themes'
 import {
   getDefaultPresetId,
+  getDocxCreateDirMode,
   getExportPointsDefault,
   getMathUpright,
   setMathUpright,
@@ -17,12 +18,15 @@ import {
   setDefaultPreviewZoom,
   getOptionStopSchemes,
   setDefaultPresetId,
+  setDocxCreateDirMode,
   setOptionStopSchemes
 } from '../library'
 
 export function registerSettingsIpc(): void {
   ipcMain.handle(IPC.getDefaultPreset, () => getDefaultPresetId())
   ipcMain.handle(IPC.setDefaultPreset, (_event, presetId: string) => setDefaultPresetId(presetId))
+  ipcMain.handle(IPC.getDocxCreateDirMode, () => getDocxCreateDirMode())
+  ipcMain.handle(IPC.setDocxCreateDirMode, (_event, mode: unknown) => setDocxCreateDirMode(mode))
   ipcMain.handle(IPC.getOptionStopSchemes, () => getOptionStopSchemes())
   ipcMain.handle(IPC.setOptionStopSchemes, (_event, schemes: unknown) => setOptionStopSchemes(schemes))
 

@@ -114,6 +114,27 @@ it('指定 Word 不存在时返回原提示', async () => {
   expect(create).not.toHaveBeenCalled()
 })
 
+it('Word 新建支持按目标位置保存到教学案库、Word 同目录或自定义文件夹', async () => {
+  const docxPath = 'D:\\资料\\物理\\6.电磁感应.docx'
+  const imported = { firstTitle: '电磁感应', blocks: [], assets: {}, report: { questionCount: 1 } }
+  const opened = { filePath: 'D:\\资料\\物理\\电磁感应.tplan' }
+  pick.mockResolvedValue({ canceled: false, filePaths: [docxPath] })
+  importFiles.mockResolvedValue(imported)
+  create.mockResolvedValue(opened)
+
+  await invoke(IPC.createFromDocx, 'tpl', 'preset', { mode: 'same-dir' })
+  expect(create).toHaveBeenLastCalledWith('电磁感应', 'D:\\资料\\物理', 'tpl', imported, 'preset')
+
+  await invoke(IPC.createFromDocxAt, docxPath, 'tpl', 'preset', { mode: 'same-dir' })
+  expect(create).toHaveBeenLastCalledWith('电磁感应', 'D:\\资料\\物理', 'tpl', imported, 'preset')
+
+  await invoke(IPC.createFromDocxAt, docxPath, 'tpl', 'preset', { mode: 'custom', dir: 'D:\\高二物理\\讲义' })
+  expect(create).toHaveBeenLastCalledWith('电磁感应', 'D:\\高二物理\\讲义', 'tpl', imported, 'preset')
+
+  await invoke(IPC.createFromDocxAt, docxPath, 'tpl', 'preset', { mode: 'library' })
+  expect(create).toHaveBeenLastCalledWith('电磁感应', null, 'tpl', imported, 'preset')
+})
+
 for (const [channel, run, prefix] of [[IPC.exportWord, word, '导出失败'], [IPC.exportPdf, pdf, '导出 PDF 失败']] as const) {
   it(channel + ' 成功后记录路径，记忆失败不影响导出结果', async () => {
     const value = { files: ['file'] }

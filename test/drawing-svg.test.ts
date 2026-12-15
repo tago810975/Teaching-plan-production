@@ -23,14 +23,49 @@ describe('形状示意图 → SVG', () => {
     expect(svg.svg).toContain('<marker')
   })
 
-  it('组合：子坐标映射到组合外框', () => {
+  it('组合：子坐标换算到 1:1 EMU，不通过外层 scale 放大描边、箭头与文字', () => {
     const group =
       `<wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000" cy="2000"/><a:chOff x="100" y="100"/><a:chExt cx="1000" cy="1000"/></a:xfrm></wpg:grpSpPr>` +
       wsp(`${xfrm(100, 100, 500, 500)}<a:prstGeom prst="ellipse"/><a:noFill/>${line}`) +
       `</wpg:wgp>`
     const svg = drawingToSvg(gd(group), 2000, 2000, () => undefined)!.svg
-    expect(svg).toContain('scale(2 2) translate(-100 -100)')
-    expect(svg).toContain('<ellipse')
+    expect(svg).not.toContain('scale(2 2)')
+    expect(svg).toContain('<ellipse cx="500" cy="500" rx="500" ry="500"')
+    expect(svg).toContain('stroke-width="9525"')
+  })
+
+  it('twips 坐标系子组合（scale=635）：矩形描边、箭头与文本框均按真实 EMU 渲染', () => {
+    const txbx = '<wps:txbx><w:txbxContent><w:p><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>N</w:t></w:r></w:p></w:txbxContent></wps:txbx>'
+    const group =
+      `<wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="152400" cy="528320"/><a:chOff x="8475" y="8744"/><a:chExt cx="240" cy="832"/></a:xfrm></wpg:grpSpPr>` +
+      wsp(`${xfrm(8475, 8744, 240, 832)}<a:prstGeom prst="rect"/><a:noFill/>${line}`, txbx) +
+      `</wpg:wgp>`
+    const svg = drawingToSvg(gd(group), 152400, 528320, () => undefined)!.svg
+    expect(svg).not.toContain('scale(635')
+    expect(svg).toContain('<rect x="0" y="0" width="152400" height="528320"')
+    expect(svg).toContain('stroke-width="9525"')
+    expect(svg).toContain('<tspan font-size="9">N</tspan>')
+  })
+
+  it('水平或竖直自定义路径（一维尺寸为 0）不会产生 NaN 坐标', () => {
+    const cust =
+      '<a:custGeom><a:pathLst><a:path h="251396"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="0" y="251396"/></a:lnTo></a:path></a:pathLst></a:custGeom>'
+    const svg = drawingToSvg(gd(wsp(`${xfrm(0, 0, 0, 251396)}${cust}${line}`)), 100000, 251396, () => undefined)!.svg
+    expect(svg).not.toContain('NaN')
+    expect(svg).toContain('d="M0 0L0 251396"')
+  })
+
+  it('支持 grpFill、sysClr 以及常见物理预设形状（灯泡/圆叉、圆柱体、肘形线）', () => {
+    const group =
+      `<wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="1000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="1000"/></a:xfrm><a:noFill/></wpg:grpSpPr>` +
+      wsp(`${xfrm(0, 0, 100, 100)}<a:prstGeom prst="flowChartSummingJunction"/><a:grpFill/>${line}`) +
+      wsp(`${xfrm(200, 0, 200, 400)}<a:prstGeom prst="can"/><a:solidFill><a:sysClr val="window" lastClr="FFFFFF"/></a:solidFill>${line}`) +
+      wsp(`${xfrm(500, 0, 300, 200)}<a:prstGeom prst="bentConnector3"/>${line}`) +
+      `</wpg:wgp>`
+    const svg = drawingToSvg(gd(group), 1000, 1000, () => undefined)!.svg
+    expect(svg).toContain('<ellipse cx="50" cy="50" rx="50" ry="50" fill="none"')
+    expect(svg).toContain('fill="#FFFFFF"')
+    expect(svg).toContain('d="M0 0L150 0L150 200L300 200"')
   })
 
   it('组合自身的旋转与翻转：按组外框中心变换，不丢失电感/元件方向', () => {
@@ -41,10 +76,10 @@ describe('形状示意图 → SVG', () => {
       `</wpg:grpSp></wpg:wgp>`
 
     const rot90 = drawingToSvg(gd(inner(' rot="5400000"')), 1000, 1000, () => undefined)!.svg
-    expect(rot90).toContain('translate(100 200) rotate(90 200 50) scale(1 1) translate(-100 -200)')
+    expect(rot90).toContain('translate(100 200) rotate(90 200 50)')
 
     const rot270 = drawingToSvg(gd(inner(' rot="16200000"')), 1000, 1000, () => undefined)!.svg
-    expect(rot270).toContain('translate(100 200) rotate(270 200 50) scale(1 1) translate(-100 -200)')
+    expect(rot270).toContain('translate(100 200) rotate(270 200 50)')
 
     const flipped = drawingToSvg(gd(inner(' flipH="1" flipV="1"')), 1000, 1000, () => undefined)!.svg
     expect(flipped).toContain('translate(100 200) translate(200 50) scale(-1 -1) translate(-200 -50)')

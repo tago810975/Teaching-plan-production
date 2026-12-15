@@ -82,3 +82,11 @@ it('临时读失败不能把已有配置覆盖为空配置', async () => {
   await expect(lib.setMathUpright(false)).rejects.toThrow('暂不可读')
   expect(await readFile(settingsPath(), 'utf8')).toBe('{"extra":42}')
 })
+
+it('Word 新建默认生成位置默认为教学案库，可切换为同目录并拒绝非法值', async () => {
+  expect(await lib.getDocxCreateDirMode()).toBe('library')
+  await lib.setDocxCreateDirMode('same-dir')
+  expect(await lib.getDocxCreateDirMode()).toBe('same-dir')
+  await lib.setDocxCreateDirMode('invalid' as unknown as 'library')
+  expect(await lib.getDocxCreateDirMode()).toBe('library')
+})

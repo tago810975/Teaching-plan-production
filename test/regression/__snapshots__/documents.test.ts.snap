@@ -13,9 +13,9 @@ exports[`Word 分段与题目识别分别保持一致 2026秋季高二物理东�
 
 exports[`Word 分段与题目识别分别保持一致 物理知识点手册_光/教案_T_知识点清单-光.docx 1`] = `
 {
-  "blocks": "584bf31c396dfcfe22ab96ee721dabd363c14d2aade9691d8b62851d162b844c",
-  "images": "d4791b1b7945105e358517a09f07e8475c6c9c063de0a638bfd34cceec777624",
-  "paragraphs": "ea64c6db3625dbacb3ef82140bdeda7817ffc84710373768f0083ae79fff0f79",
+  "blocks": "95cafe0c8859f3a2ce2168a4361b973a9f01a2eaa38e91d44cb402a1bb8ccc3d",
+  "images": "0169fae374df819999e49f93aa193756178511cf1dccb8c3770fb6d13014f4f6",
+  "paragraphs": "be6b4121240a02277a7f3ebdb4d9471f7d3e7229231c9543fd74bd6da315cb9b",
   "questionCount": 25,
   "title": "光的折射 全反射",
   "warnings": [

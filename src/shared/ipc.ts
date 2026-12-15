@@ -60,6 +60,8 @@ export const IPC = {
   createFromDocxAt: 'project:create-from-docx-at',
   setOptionStopSchemes: 'settings:set-option-stop-schemes',
   setDefaultPreset: 'settings:set-default-preset',
+  getDocxCreateDirMode: 'settings:get-docx-create-dir-mode',
+  setDocxCreateDirMode: 'settings:set-docx-create-dir-mode',
   exportCheck: 'export:check',
   getExportPointsDefault: 'settings:get-export-points-default',
   getMathUpright: 'settings:get-math-upright',
@@ -124,6 +126,15 @@ export const IPC = {
   kbPaperPath: 'kb:paper-path',
   kbRefreshPaper: 'kb:refresh-paper'
 } as const
+
+/** 从 Word 文档新建教学案时的默认生成位置：教学案库 / Word 文档同目录 */
+export type DocxCreateDirMode = 'library' | 'same-dir'
+
+/** 从 Word 文档新建教学案时的生成位置目标 */
+export type DocxCreateTarget =
+  | { mode: 'library' }
+  | { mode: 'same-dir' }
+  | { mode: 'custom'; dir: string }
 
 export type MenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'export-word' | 'export-pdf' | 'close' | 'undo' | 'redo'
 
@@ -456,10 +467,17 @@ export interface RendererApi {
   /** 导入 Word：asKnowledge 时按知识点导入 */
   importDocx(presetId: string, asKnowledge?: boolean): Promise<Result<ImportedContent | null>>
   /** 选择一个 Word 文档，以其内容新建教学案；用户取消时返回 null */
-  createFromDocx(templateId: string, presetId: string): Promise<Result<{ opened: OpenedProject; report: ImportReport } | null>>
+  createFromDocx(
+    templateId: string,
+    presetId: string,
+    target?: DocxCreateTarget
+  ): Promise<Result<{ opened: OpenedProject; report: ImportReport } | null>>
   /** 设置：导入（从 Word 新建）时默认使用的格式预设 */
   getDefaultPreset(): Promise<string>
   setDefaultPreset(presetId: string): Promise<void>
+  /** 设置：从 Word 文档新建时的默认生成位置（教学案库 / Word 文档同目录） */
+  getDocxCreateDirMode(): Promise<DocxCreateDirMode>
+  setDocxCreateDirMode(mode: DocxCreateDirMode): Promise<void>
   /** 首页：本地位置（桌面、文档、下载与各磁盘） */
   getLocalPlaces(): Promise<LocalPlace[]>
   listFolder(dir: string): Promise<Result<FolderListing>>
@@ -471,7 +489,12 @@ export interface RendererApi {
   /** 只读取教学案（如在首页导出），不打开、不记入最近打开 */
   readProject(filePath: string): Promise<Result<ProjectBundle>>
   /** 以指定的 Word 文档新建教学案 */
-  createFromDocxAt(filePath: string, templateId: string, presetId: string): Promise<Result<{ opened: OpenedProject; report: ImportReport }>>
+  createFromDocxAt(
+    filePath: string,
+    templateId: string,
+    presetId: string,
+    target?: DocxCreateTarget
+  ): Promise<Result<{ opened: OpenedProject; report: ImportReport }>>
   /** 设置：用户保存的选项间距方案（所有教学案通用） */
   getOptionStopSchemes(): Promise<OptionStopScheme[]>
   setOptionStopSchemes(schemes: OptionStopScheme[]): Promise<OptionStopScheme[]>
