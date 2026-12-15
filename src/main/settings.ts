@@ -161,3 +161,17 @@ export function renameInHomeOrganization(from: string, to: string): Promise<void
 export function removeFromHomeOrganization(filePath: string): Promise<void> {
   return updateOrganization(current => removePathFromOrganization(current, filePath))
 }
+
+// ---------- 外置题库 DLC ----------
+
+export async function getKbDir(): Promise<string | null> {
+  const settings = await readSettings()
+  return typeof settings.kbDir === 'string' && settings.kbDir.trim() !== '' ? settings.kbDir.trim() : null
+}
+
+export async function setKbDir(dir: string | null): Promise<void> {
+  await updateSettings(({ kbDir: _old, ...rest }) => {
+    const clean = dir?.trim() ?? ''
+    return clean === '' ? rest : { ...rest, kbDir: clean }
+  })
+}

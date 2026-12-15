@@ -104,7 +104,7 @@ export function TabBar({ tabs, active, onActivate, onClose, onMove, onNew, backg
             }}
           >
             <span className="tab-icon tab-icon--doc" aria-hidden="true">
-              案
+              {t.isKbPaper === true ? '题' : '案'}
             </span>
             <span className="tab-title">
               {t.state.dirty && (
@@ -112,6 +112,7 @@ export function TabBar({ tabs, active, onActivate, onClose, onMove, onNew, backg
                   ●{' '}
                 </span>
               )}
+              {t.isKbPaper === true && <span className="tab-kb-badge">题库</span>}
               {title}
             </span>
             <button

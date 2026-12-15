@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Database,
   Download,
   FileText,
   Folder,
@@ -56,6 +57,7 @@ export function readDraggedFilePaths(dt: DataTransfer): string[] {
 
 export type HomeView =
   | { kind: 'recent' }
+  | { kind: 'kb' }
   | { kind: 'folder'; path: string; title?: string; source?: 'library' | 'pinned' | 'local' }
   | { kind: 'groups-overview' }
   | { kind: 'group'; groupId: string }
@@ -275,6 +277,18 @@ export function HomeSidebar({
               <Clock size={15} strokeWidth={1.75} />
             </span>
             最近
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            className={view.kind === 'kb' ? 'home-nav-item is-active' : 'home-nav-item'}
+            onClick={() => onView({ kind: 'kb' })}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              <Database size={15} strokeWidth={1.75} />
+            </span>
+            题库
           </button>
         </li>
         {libraryDir !== null && (

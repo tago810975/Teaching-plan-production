@@ -6,6 +6,7 @@ import { registerImportIpc } from './import'
 import { registerExportIpc } from './export'
 import { registerTemplatesIpc } from './templates'
 import { registerFilesIpc } from './files'
+import { registerKbIpc } from './kb'
 
 /** 应用就绪后注册一次，重建窗口时复用。 */
 export function registerIpc(hooks: WindowHooks): void {
@@ -17,4 +18,5 @@ export function registerIpc(hooks: WindowHooks): void {
   registerExportIpc()
   registerTemplatesIpc()
   registerFilesIpc()
+  registerKbIpc()
 }

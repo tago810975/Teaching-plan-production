@@ -12,7 +12,8 @@ import {
 import type { ProjectBundle } from '@core/model/types'
 import { dialogDir, rememberDialogDir } from '../dialog-dirs'
 import { ensureProjectExtension, readProjectFile, sanitizeFileName, writeProjectFile } from '../project-io'
-import { addRecent, compileBookProjects, createProject, saveExtractedBundle } from '../library'
+import { addRecent, compileBookProjects, createProject, getKbDir, saveExtractedBundle } from '../library'
+import { extractKbPaperId, isKbFile, refreshKbPaper } from '../kb-dlc'
 import { describeError } from './describe-error'
 
 const PROJECT_FILTER = { name: '教学案工程', extensions: [PROJECT_FILE_EXTENSION] }
@@ -90,7 +91,12 @@ export function registerProjectIpc(): void {
     }
     try {
       await writeProjectFile(target, req.bundle, app.getVersion())
-      await addRecent(target)
+      const kbDir = await getKbDir()
+      if (isKbFile(target, kbDir)) {
+        void refreshKbPaper(extractKbPaperId(target, kbDir) ?? undefined)
+      } else {
+        await addRecent(target)
+      }
       return { ok: true, value: target }
     } catch (err) {
       return { ok: false, error: `保存失败：${describeError(err)}` }
@@ -101,8 +107,9 @@ export function registerProjectIpc(): void {
 async function openAt(filePath: string): Promise<Result<OpenedProject>> {
   try {
     const bundle = await readProjectFile(filePath)
-    await addRecent(filePath)
-    return { ok: true, value: { filePath, bundle } }
+    const isKbPaper = isKbFile(filePath, await getKbDir())
+    if (!isKbPaper) await addRecent(filePath)
+    return { ok: true, value: { filePath, bundle, ...(isKbPaper ? { isKbPaper: true } : {}) } }
   } catch (err) {
     return { ok: false, error: `无法打开“${basename(filePath)}”：${describeError(err)}` }
   }

@@ -21,6 +21,8 @@ import { mapFileList } from './storage/listing'
 import { describeGroupFiles, describeProjectFile } from './files'
 import { isProjectFilePath, readProjectFile, sanitizeFileName, writeProjectFile } from './project-io'
 import { readTemplateDefaults } from './template-io'
+import { isKbFile } from './kb-dlc'
+import { getKbDir } from './settings'
 import { readSettings, updateSettings, writeSettingsField } from './storage/settings-store'
 import { addRecent, readRecent } from './storage/recent-store'
 
@@ -64,13 +66,13 @@ export async function setLibraryDir(dir: string): Promise<void> {
 // ---------- 列表 ----------
 
 export async function listProjects(): Promise<LibraryListing> {
-  const libraryDir = await getLibraryDir()
-  const recent = await readRecent()
+  const [libraryDir, kbDir, recent] = await Promise.all([getLibraryDir(), getKbDir(), readRecent()])
   const openedAt = new Map(recent.map((e) => [pathKey(e.filePath), e.openedAt]))
 
   const paths = new Map<string, string>()
-  for (const p of await scanDir(libraryDir, 0)) paths.set(pathKey(p), p)
+  for (const p of await scanDir(libraryDir, 0, kbDir)) paths.set(pathKey(p), p)
   for (const e of recent) {
+    if (isKbFile(e.filePath, kbDir)) continue
     const key = pathKey(e.filePath)
     if (!paths.has(key)) paths.set(key, e.filePath)
   }
@@ -83,7 +85,7 @@ export async function listProjects(): Promise<LibraryListing> {
   return { libraryDir, items }
 }
 
-async function scanDir(dir: string, depth: number): Promise<string[]> {
+async function scanDir(dir: string, depth: number, kbDir: string | null = null): Promise<string[]> {
   let entries
   try {
     entries = await readdir(dir, { withFileTypes: true })
@@ -91,12 +93,14 @@ async function scanDir(dir: string, depth: number): Promise<string[]> {
     return []
   }
   const found: string[] = []
+  const kbKey = kbDir !== null ? pathKey(kbDir) : null
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue // 跳过隐藏文件与保存时的临时文件
     if (depth === 0 && entry.isDirectory() && entry.name === '模板') continue // 用户模板文件夹（user-templates.ts），不是教学案
     const full = join(dir, entry.name)
+    if (kbKey !== null && pathKey(full) === kbKey) continue // 外置题库目录单独管理，不混入教学案库
     if (entry.isFile() && isProjectFilePath(entry.name)) found.push(full)
-    else if (entry.isDirectory() && depth < MAX_SCAN_DEPTH) found.push(...(await scanDir(full, depth + 1)))
+    else if (entry.isDirectory() && depth < MAX_SCAN_DEPTH) found.push(...(await scanDir(full, depth + 1, kbDir)))
   }
   return found
 }

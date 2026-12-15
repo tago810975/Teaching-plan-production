@@ -102,7 +102,14 @@ const api: RendererApi = {
   askSaveChanges: (title) => ipcRenderer.invoke(IPC.askSaveChanges, title),
   onMenuCommand: (handler) => subscribe<[MenuCommand]>(IPC.menuCommand, handler),
   onSaveBeforeClose: (handler) => subscribe<[]>(IPC.saveBeforeClose, handler),
-  onOpenFileRequest: (handler) => subscribe<[string]>(IPC.openFileRequest, handler)
+  onOpenFileRequest: (handler) => subscribe<[string]>(IPC.openFileRequest, handler),
+  kbGetStatus: () => ipcRenderer.invoke(IPC.kbGetStatus),
+  kbChooseDir: () => ipcRenderer.invoke(IPC.kbChooseDir),
+  kbClearDir: () => ipcRenderer.invoke(IPC.kbClearDir),
+  kbEnsureStarted: () => ipcRenderer.invoke(IPC.kbEnsureStarted),
+  kbGetOverview: (forceRefresh) => ipcRenderer.invoke(IPC.kbGetOverview, forceRefresh),
+  kbPaperPath: (paperId) => ipcRenderer.invoke(IPC.kbPaperPath, paperId),
+  kbRefreshPaper: (paperId) => ipcRenderer.invoke(IPC.kbRefreshPaper, paperId)
 }
 
 contextBridge.exposeInMainWorld('api', api)

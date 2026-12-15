@@ -36,7 +36,7 @@ interface Shot {
 
 function takeShot(): Shot | null {
   // 后台标签页的编辑器也在（隐藏着），只拍当前显示的
-  const src = document.querySelector<HTMLElement>('.app-shell-body > .app:not(.is-inactive), .app-shell-body > .home')
+  const src = document.querySelector<HTMLElement>('.app-shell-body > .app:not(.is-inactive), .app-shell-body > .home:not(.is-inactive)')
   if (src === null) return null
   // 深拷贝后，把预览里看不见的页面换成空壳：随后的排版与绘制只剩屏幕上那一两页（教学案页数多时差别很大）
   const node = src.cloneNode(true) as HTMLElement

@@ -14,12 +14,12 @@ export interface WorkspaceFiles {
   newProject(): void
   /** 新建对话框中点击“创建” */
   createProject(title: string, dir: string | null, presetId: string): Promise<void>
-  /** 打开文件：已在某个标签页中打开时切换过去 */
-  openAt(filePath: string): Promise<void>
+  /** 打开文件：已在某个标签页中打开时切换过去；可选定位到指定 blockId */
+  openAt(filePath: string, focusBlockId?: string): Promise<void>
   /** 用“打开”对话框选择文件 */
   openProject(): Promise<void>
   /** 打开内存中的教学案（示例、从 Word 新建） */
-  openBundle(bundle: ProjectBundle, filePath: string | null): void
+  openBundle(bundle: ProjectBundle, filePath: string | null, isKbPaper?: boolean): void
   /** 关闭标签页；有未保存的修改时询问。返回是否已关闭 */
   closeTab(id: string): Promise<boolean>
   /** 保存某个标签页；返回是否保存成功（用户取消“另存为”时为 false） */
@@ -35,6 +35,7 @@ export interface WorkspaceFiles {
 export interface WorkspaceFileOptions {
   onRequestNew?: () => void
   onRequestExport?: (tabId: string, format?: ExportFormat) => void
+  onKbPaperSaved?: (filePath: string) => void
 }
 
 export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAction>, options: WorkspaceFileOptions): WorkspaceFiles {
@@ -45,7 +46,11 @@ export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAct
   const optionsRef = useRef(options)
   optionsRef.current = options
 
-  const openBundle = useCallback((bundle: ProjectBundle, filePath: string | null) => dispatch({ type: 'open', bundle, filePath }), [dispatch])
+  const openBundle = useCallback(
+    (bundle: ProjectBundle, filePath: string | null, isKbPaper?: boolean) =>
+      dispatch({ type: 'open', bundle, filePath, ...(isKbPaper ? { isKbPaper: true } : {}) }),
+    [dispatch]
+  )
 
   const newProject = useCallback(() => optionsRef.current.onRequestNew?.(), [])
 
@@ -60,15 +65,29 @@ export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAct
   )
 
   const openAt = useCallback(
-    async (filePath: string) => {
+    async (filePath: string, focusBlockId?: string) => {
       const open = findTabByPath(wsRef.current, filePath)
       if (open !== undefined) {
         dispatch({ type: 'activate', id: open.id })
+        if (focusBlockId !== undefined) {
+          dispatch({ type: 'doc', id: open.id, action: { type: 'select', blockId: focusBlockId } })
+        }
         return
       }
       const result = await window.api.openProjectAt(filePath)
-      if (result.ok) openBundle(result.value.bundle, result.value.filePath)
-      else setError(result.error)
+      if (result.ok) {
+        openBundle(result.value.bundle, result.value.filePath, result.value.isKbPaper)
+        if (focusBlockId !== undefined) {
+          queueMicrotask(() => {
+            const opened = findTabByPath(wsRef.current, result.value.filePath)
+            if (opened !== undefined) {
+              dispatch({ type: 'doc', id: opened.id, action: { type: 'select', blockId: focusBlockId } })
+            }
+          })
+        }
+      } else {
+        setError(result.error)
+      }
     },
     [dispatch, openBundle]
   )
@@ -76,7 +95,7 @@ export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAct
   const openProject = useCallback(async () => {
     const result = await window.api.openProject()
     if (!result.ok) setError(result.error)
-    else if (result.value !== null) openBundle(result.value.bundle, result.value.filePath)
+    else if (result.value !== null) openBundle(result.value.bundle, result.value.filePath, result.value.isKbPaper)
   }, [openBundle])
 
   const save = useCallback(
@@ -97,6 +116,7 @@ export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAct
       const now = wsRef.current.tabs.find((t) => t.id === id)
       if (now !== undefined && now.state.bundle === bundle) dispatch({ type: 'doc', id, action: { type: 'saved', filePath: result.value } })
       else dispatch({ type: 'doc', id, action: { type: 'set-file-path', filePath: result.value } })
+      if (tab.isKbPaper) optionsRef.current.onKbPaperSaved?.(result.value)
       return true
     },
     [dispatch]

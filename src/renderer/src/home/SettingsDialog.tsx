@@ -38,10 +38,11 @@ interface Props {
   libraryDir: string | null
   /** 教学案库位置改了：首页重新读取 */
   onLibraryChanged: () => Promise<void>
+  onKbChanged?: () => void
   onClose: () => void
 }
 
-export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props) {
+export function SettingsDialog({ libraryDir, onLibraryChanged, onKbChanged, onClose }: Props) {
   const mathUpright = useMathUpright()
   const defaultPreviewZoom = useDefaultPreviewZoom()
   const shortcuts = useShortcuts()
@@ -50,12 +51,19 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
   const [presetId, setPresetId] = useDefaultPreset()
   const [libraryError, setLibraryError] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
+  const [kbDir, setKbDir] = useState<string | null>(null)
+  const [kbError, setKbError] = useState<string | null>(null)
+  const [kbChoosing, setKbChoosing] = useState(false)
   const [recordingId, setRecordingId] = useState<ShortcutActionId | null>(null)
   const [shortcutNotice, setShortcutNotice] = useState<string | null>(null)
 
   useEffect(() => {
     dialogRef.current?.showModal()
     void window.api.getExportPointsDefault().then(setPoints)
+    void window.api.kbGetStatus().then((st) => {
+      setKbDir(st.dir)
+      setKbError(st.error ?? null)
+    })
   }, [])
 
   useEffect(() => {
@@ -97,6 +105,34 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
       else if (result.value !== null) await onLibraryChanged()
     } finally {
       setChoosing(false)
+    }
+  }
+
+  const changeKbDir = async (): Promise<void> => {
+    setKbChoosing(true)
+    setKbError(null)
+    try {
+      const result = await window.api.kbChooseDir()
+      if (!result.ok) setKbError(result.error)
+      else if (result.value !== null) {
+        setKbDir(result.value.dir)
+        setKbError(result.value.error ?? null)
+        onKbChanged?.()
+      }
+    } finally {
+      setKbChoosing(false)
+    }
+  }
+
+  const clearKbDir = async (): Promise<void> => {
+    setKbChoosing(true)
+    setKbError(null)
+    try {
+      const status = await window.api.kbClearDir()
+      setKbDir(status.dir)
+      onKbChanged?.()
+    } finally {
+      setKbChoosing(false)
     }
   }
 
@@ -142,6 +178,24 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onClose }: Props)
             </button>
           </div>
           {libraryError !== null && <p className="field-error">{libraryError}</p>}
+        </fieldset>
+
+        <fieldset className="group">
+          <legend>外置题库（DLC）</legend>
+          <div className="dialog-location">
+            <span className="dialog-path" title={kbDir ?? undefined}>
+              {kbDir ?? '未挂载（点击右侧选择题库文件夹）'}
+            </span>
+            {kbDir !== null && (
+              <button type="button" disabled={kbChoosing} onClick={() => void clearKbDir()}>
+                移除
+              </button>
+            )}
+            <button type="button" disabled={kbChoosing} onClick={() => void changeKbDir()}>
+              {kbDir === null ? '选择…' : '更改…'}
+            </button>
+          </div>
+          {kbError !== null && <p className="field-error">{kbError}</p>}
         </fieldset>
 
         <fieldset className="group">

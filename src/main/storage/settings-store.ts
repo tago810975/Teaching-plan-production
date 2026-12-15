@@ -29,6 +29,8 @@ interface Settings {
   /** 对话框与工程导出位置，读取时由 dialog-dirs 校验。 */
   dialogDirs?: unknown
   exportDirs?: unknown
+  /** 外置题库（DLC）目录 */
+  kbDir?: string
 }
 
 const store = createJsonStore<Settings & Record<string, unknown>>(() => join(app.getPath('userData'), 'settings.json'), () => ({}))

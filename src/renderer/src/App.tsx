@@ -98,9 +98,12 @@ export function App() {
     }
   }, [])
 
+  const [kbSaveNonce, setKbSaveNonce] = useState(0)
+
   const files = useWorkspaceFiles(ws, dispatch, {
     onRequestNew: () => setNewDialogOpen(true),
-    onRequestExport: (id, format) => setExportReq(format !== undefined ? { tabId: id, formats: [format] } : { tabId: id })
+    onRequestExport: (id, format) => setExportReq(format !== undefined ? { tabId: id, formats: [format] } : { tabId: id }),
+    onKbPaperSaved: () => setKbSaveNonce((n) => n + 1)
   })
 
   const openDemo = useCallback(async () => {
@@ -292,21 +295,19 @@ export function App() {
       {/* 必须排在内容区之前：它要在旧页面被移除之前拍下快照 */}
       <TabTransition activeKey={ws.active ?? 'home'} />
       <div className="app-shell-body">
-        {tab === null ? (
-          <>
-            {error !== null && <ErrorBanner message={error} onDismiss={dismissError} />}
-            <HomeScreen
-              openPaths={openPaths}
-              onOpen={(path) => void files.openAt(path)}
-              onOpenBundle={(bundle, path) => files.openBundle(bundle, path)}
-              onOpenOther={() => void files.openProject()}
-              onNew={files.newProject}
-              onOpenDemo={() => void openDemo()}
-              onRename={files.renamePath}
-              onCreateFromDocx={(filePath) => setFromDocx(filePath !== undefined ? { filePath } : {})}
-            />
-          </>
-        ) : null}
+        {tab === null && error !== null && <ErrorBanner message={error} onDismiss={dismissError} />}
+        <HomeScreen
+          active={tab === null}
+          openPaths={openPaths}
+          kbSaveNonce={kbSaveNonce}
+          onOpen={(path, focusBlockId) => void files.openAt(path, focusBlockId)}
+          onOpenBundle={(bundle, path) => files.openBundle(bundle, path)}
+          onOpenOther={() => void files.openProject()}
+          onNew={files.newProject}
+          onOpenDemo={() => void openDemo()}
+          onRename={files.renamePath}
+          onCreateFromDocx={(filePath) => setFromDocx(filePath !== undefined ? { filePath } : {})}
+        />
         {/* 最近使用的几个标签页的编辑器保留着，只隐藏后台的：切回来时不必重新排版、测量分页、渲染 */}
         {ws.tabs
           .filter((t) => alive.includes(t.id))

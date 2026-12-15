@@ -10,6 +10,7 @@ import { buildAppMenu } from './menu'
 import { openMoanWindow } from './moan-window'
 import { loadUserTemplates } from './user-templates'
 import { disposePdfWorkers } from './pdf-export'
+import { stopKbProcess } from './kb-dlc'
 import { isProjectFilePath } from './project-io'
 import { getTheme, getThemeEffectsOff } from './library'
 import { registerIpc } from './ipc/register'
@@ -91,6 +92,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     closeWordWorker()
     disposePdfWorkers()
+    stopKbProcess()
   })
 }
 

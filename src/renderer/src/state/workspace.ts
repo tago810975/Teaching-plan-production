@@ -11,6 +11,8 @@ import { editorReducer, initEditorState, type EditorAction, type EditorState } f
 export interface Tab {
   id: string
   state: EditorState
+  /** 是否为外置题库母版（不记入最近打开） */
+  isKbPaper?: boolean
 }
 
 export interface Workspace {
@@ -21,7 +23,7 @@ export interface Workspace {
 
 export type WorkspaceAction =
   /** 打开教学案：同一文件已打开时切换过去，否则新开一个标签页 */
-  | { type: 'open'; bundle: ProjectBundle; filePath: string | null; tabId?: string }
+  | { type: 'open'; bundle: ProjectBundle; filePath: string | null; tabId?: string; isKbPaper?: boolean }
   | { type: 'close-tab'; id: string }
   /** 切换标签页；null 为首页 */
   | { type: 'activate'; id: string | null }
@@ -54,7 +56,8 @@ export function workspaceReducer(ws: Workspace, action: WorkspaceAction): Worksp
       const state = editorReducer(initEditorState(createEmptyBundle()), { type: 'load', bundle: action.bundle, filePath: action.filePath })
       // 新标签页放在当前标签页之后（在首页打开时放在最后）
       const at = ws.active === null ? ws.tabs.length : ws.tabs.findIndex((t) => t.id === ws.active) + 1
-      const tabs = [...ws.tabs.slice(0, at), { id, state }, ...ws.tabs.slice(at)]
+      const tab: Tab = { id, state, ...(action.isKbPaper ? { isKbPaper: true } : {}) }
+      const tabs = [...ws.tabs.slice(0, at), tab, ...ws.tabs.slice(at)]
       return { tabs, active: id }
     }
     case 'close-tab': {

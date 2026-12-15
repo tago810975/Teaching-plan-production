@@ -115,7 +115,14 @@ export const IPC = {
   /** 主进程 → 渲染进程：用户在有未保存修改时关闭窗口，并选择了“保存” */
   saveBeforeClose: 'window:save-before-close',
   /** 主进程 → 渲染进程：系统要求打开某个工程文件（双击文件、拖到图标上） */
-  openFileRequest: 'app:open-file-request'
+  openFileRequest: 'app:open-file-request',
+  kbGetStatus: 'kb:get-status',
+  kbChooseDir: 'kb:choose-dir',
+  kbClearDir: 'kb:clear-dir',
+  kbEnsureStarted: 'kb:ensure-started',
+  kbGetOverview: 'kb:get-overview',
+  kbPaperPath: 'kb:paper-path',
+  kbRefreshPaper: 'kb:refresh-paper'
 } as const
 
 export type MenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'export-word' | 'export-pdf' | 'close' | 'undo' | 'redo'
@@ -136,6 +143,40 @@ export interface SaveExtractedProjectRequest {
 export interface OpenedProject {
   filePath: string
   bundle: ProjectBundle
+  /** 是否属于外置题库 DLC 的母版试卷（不进入最近打开与教学案库） */
+  isKbPaper?: boolean
+}
+
+export interface KbStatus {
+  dir: string | null
+  configured: boolean
+  ready: boolean
+  url: string | null
+  error?: string
+}
+
+export interface KbPaperSummary {
+  id: string
+  title: string
+  year: number
+  academicYear: number
+  semester: string
+  grade: string
+  district: string
+  type: string
+  schoolStage?: string
+  count: number
+  composites: number
+  verified: number
+  blank: number
+}
+
+export interface KbOverview {
+  papers: KbPaperSummary[]
+  paperTypes: Record<string, string>
+  total: number
+  verified: number
+  untagged: number
 }
 
 export interface SaveRequest {
@@ -518,4 +559,11 @@ export interface RendererApi {
   onMenuCommand(handler: (command: MenuCommand) => void): () => void
   onSaveBeforeClose(handler: () => void): () => void
   onOpenFileRequest(handler: (filePath: string) => void): () => void
+  kbGetStatus(): Promise<KbStatus>
+  kbChooseDir(): Promise<Result<KbStatus | null>>
+  kbClearDir(): Promise<KbStatus>
+  kbEnsureStarted(): Promise<Result<KbStatus>>
+  kbGetOverview(forceRefresh?: boolean): Promise<Result<KbOverview>>
+  kbPaperPath(paperId: string): Promise<Result<string>>
+  kbRefreshPaper(paperId?: string): Promise<void>
 }

@@ -48,14 +48,18 @@ import { GroupsGridView } from './GroupsGridView'
 import { HomeSidebar, samePath, type HomeView } from './HomeSidebar'
 import { TemplatesDialog } from './TemplatesDialog'
 import { SettingsDialog } from './SettingsDialog'
+import { KbView } from './KbView'
 import { CollageText } from '../theme/CollageText'
 import { NoirGround } from '../theme/NoirGround'
 import { TideGround } from '../theme/TideGround'
 
 interface Props {
+  /** 是否处于激活可见状态（切到编辑器标签页时保活隐藏） */
+  active?: boolean
   /** 已在标签页中打开的文件：不能在首页删除（先关闭标签页） */
   openPaths: string[]
-  onOpen: (filePath: string) => void
+  kbSaveNonce?: number
+  onOpen: (filePath: string, focusBlockId?: string) => void
   onOpenBundle?: (bundle: ProjectBundle, filePath: string | null) => void
   onOpenOther: () => void
   onNew: () => void
@@ -66,6 +70,32 @@ interface Props {
 }
 
 const SHOW_WORD_STORAGE_KEY = 'home.showWordFiles'
+const HOME_SIDE_STORAGE_KEY = 'home.sidebarWidth'
+const HOME_SIDE_DEFAULT = 284
+const HOME_SIDE_MIN = 220
+const HOME_SIDE_MAX = 440
+
+function clampSideWidth(w: number): number {
+  return Math.max(HOME_SIDE_MIN, Math.min(HOME_SIDE_MAX, Math.round(w)))
+}
+
+function readSideWidth(): number {
+  try {
+    const raw = globalThis.localStorage?.getItem(HOME_SIDE_STORAGE_KEY)
+    const n = raw !== null && raw !== undefined ? Number(raw) : NaN
+    return Number.isFinite(n) ? clampSideWidth(n) : HOME_SIDE_DEFAULT
+  } catch {
+    return HOME_SIDE_DEFAULT
+  }
+}
+
+function writeSideWidth(w: number): void {
+  try {
+    globalThis.localStorage?.setItem(HOME_SIDE_STORAGE_KEY, String(clampSideWidth(w)))
+  } catch {
+    // 忽略无 localStorage 的环境（如 Node 单测）
+  }
+}
 
 function readShowWordFiles(): boolean {
   try {
@@ -83,8 +113,37 @@ function writeShowWordFiles(show: boolean): void {
   }
 }
 
-export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew, onOpenDemo, onRename, onCreateFromDocx }: Props) {
+export function HomeScreen({ active = true, openPaths, kbSaveNonce = 0, onOpen, onOpenBundle, onOpenOther, onNew, onOpenDemo, onRename, onCreateFromDocx }: Props) {
   const [view, setView] = useState<HomeView>({ kind: 'recent' })
+  const [kbRefreshNonce, setKbRefreshNonce] = useState(0)
+  const [sideWidth, setSideWidth] = useState<number>(() => readSideWidth())
+  const [resizingSide, setResizingSide] = useState(false)
+  const sideWidthRef = useRef(sideWidth)
+  sideWidthRef.current = sideWidth
+
+  const startSideResize = useCallback((startX: number) => {
+    const baseWidth = sideWidthRef.current
+    setResizingSide(true)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    const onMove = (e: PointerEvent): void => {
+      const next = clampSideWidth(baseWidth + (e.clientX - startX))
+      sideWidthRef.current = next
+      setSideWidth(next)
+    }
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      setResizingSide(false)
+      writeSideWidth(sideWidthRef.current)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }, [])
   const [sort, setSort] = useState<FileSort>(() => readSavedFileSort() ?? DEFAULT_HOME_SORT)
   const [showWordFiles, setShowWordFiles] = useState<boolean>(() => readShowWordFiles())
   const toggleShowWordFiles = useCallback((show: boolean) => {
@@ -152,12 +211,13 @@ export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew
   }, [view, refreshGroupFiles])
 
   useEffect(() => {
+    if (!active) return
     void refresh()
     // 切回窗口时刷新，以反映在资源管理器中做的增删改
     const onFocus = (): void => void refresh()
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [refresh])
+  }, [active, refresh])
 
   useEffect(() => {
     if (view.kind === 'group' && activeGroup !== null) {
@@ -461,21 +521,27 @@ export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew
   const title =
     view.kind === 'recent'
       ? '最近'
-      : view.kind === 'groups-overview'
-        ? '文档分组'
-        : view.kind === 'group'
-          ? (activeGroup?.name ?? '分组')
-          : libraryDir !== null && samePath(view.path, libraryDir)
-            ? '教学案库'
-            : (isFolderPinned(org, view.path)?.label ??
-              places.find((p) => samePath(p.path, view.path))?.label ??
-              view.title ??
-              lastSegment(view.path))
+      : view.kind === 'kb'
+        ? '题库'
+        : view.kind === 'groups-overview'
+          ? '文档分组'
+          : view.kind === 'group'
+            ? (activeGroup?.name ?? '分组')
+            : libraryDir !== null && samePath(view.path, libraryDir)
+              ? '教学案库'
+              : (isFolderPinned(org, view.path)?.label ??
+                places.find((p) => samePath(p.path, view.path))?.label ??
+                view.title ??
+                lastSegment(view.path))
 
   const sortIcon = (field: SortField): string => (sort.field !== field ? '' : sort.dir === 'asc' ? ' ↑' : ' ↓')
 
   return (
-    <div className="home">
+    <div
+      className={active ? 'home' : 'home is-inactive'}
+      aria-hidden={!active || undefined}
+      style={{ ['--home-side-w' as string]: `${sideWidth}px` }}
+    >
       <NoirGround variant="home" />
       <TideGround variant="home" />
       <HomeSidebar
@@ -501,8 +567,34 @@ export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew
         onAddFilesToGroup={(groupId, filePaths) => void addManyFilesToGroup(groupId, filePaths)}
       />
 
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整左侧导航栏宽度"
+        title="拖动调整宽度，双击恢复默认"
+        className={resizingSide ? 'home-splitter is-dragging' : 'home-splitter'}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          e.preventDefault()
+          startSideResize(e.clientX)
+        }}
+        onDoubleClick={() => {
+          setSideWidth(HOME_SIDE_DEFAULT)
+          writeSideWidth(HOME_SIDE_DEFAULT)
+        }}
+      />
+
       <main className="home-main">
-        {error !== null && (
+        {view.kind === 'kb' ? (
+          <KbView
+            refreshNonce={kbRefreshNonce}
+            saveNonce={kbSaveNonce}
+            onOpenPaper={(filePath) => onOpen(filePath)}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        ) : (
+          <>
+            {error !== null && (
           <div className="banner" role="alert">
             <span>{error}</span>
             <button type="button" onClick={() => setError(null)}>
@@ -672,10 +764,19 @@ export function HomeScreen({ openPaths, onOpen, onOpenBundle, onOpenOther, onNew
             打开示例
           </button>
         </footer>
+          </>
+        )}
       </main>
 
       {exported !== null && <ExportDoneNotice files={exported} onDismiss={() => setExported(null)} />}
-      {settingsOpen && <SettingsDialog libraryDir={libraryDir} onLibraryChanged={refresh} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && (
+        <SettingsDialog
+          libraryDir={libraryDir}
+          onLibraryChanged={refresh}
+          onKbChanged={() => setKbRefreshNonce((n) => n + 1)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} onChanged={() => void refresh()} />}
       {compiling !== null && compiling.length >= 2 && (
         <CompileBookDialog
