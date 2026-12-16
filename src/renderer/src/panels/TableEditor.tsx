@@ -62,6 +62,7 @@ const toDraft = (t: TableInline): CellDraft[][] =>
 const toTable = (s: EditState): TableInline => ({
   ...s.shape,
   rows: s.shape.rows.map((r, i) => ({
+    ...r,
     cells: r.cells.map((c, j) => ({ ...c, content: fromEditable(s.cells[i]?.[j]?.text ?? '', s.cells[i]?.[j]?.objects ?? new Map()) }))
   }))
 })
@@ -289,6 +290,7 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
                     i !== row
                       ? r
                       : {
+                          ...r,
                           cells: r.cells.map((c, j) => {
                             if (j !== index) return c
                             const { studentLines: _l, ...rest } = c

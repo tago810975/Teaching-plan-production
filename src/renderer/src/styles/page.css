@@ -426,6 +426,35 @@
   height: auto !important;
 }
 
+/* 只在可编辑单元格的真实底边放置手柄，不在跨行单元格内部画线。交点优先调列宽。 */
+.doc-table td:has(> .row-resize) {
+  position: relative;
+}
+.row-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3.5pt;
+  height: 7pt;
+  z-index: 1;
+  cursor: row-resize;
+  touch-action: none;
+}
+.doc-table-box:hover .row-resize::after,
+.row-resize.is-active::after {
+  content: '';
+  position: absolute;
+  top: 3pt;
+  left: 0;
+  right: 0;
+  height: 1pt;
+  background: rgba(var(--page-accent, 47, 111, 181), 0.55);
+}
+.row-resize:hover::after,
+.row-resize.is-active::after {
+  background: rgba(var(--page-accent, 47, 111, 181), 0.9) !important;
+}
+
 /* 拖动列边框调整列宽：鼠标移到表格上时显示 */
 .col-resize {
   position: absolute;

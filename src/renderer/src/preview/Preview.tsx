@@ -6,13 +6,13 @@
  * DocIR 随之重建，预览即时重排，实现所改即所见。
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { DocIR, InlineRef, OptionImageRef } from '@core/document/ir'
+import type { DocIR, OptionImageRef } from '@core/document/ir'
 import type { PageSlice } from '@core/document/paginate'
 import type { PageMeta } from '@core/document/toc-pages'
 import { STYLE_SPECS } from '@core/document/styles'
 import { StylesContext } from './styles-context'
 import { SelectionToolbar } from './SelectionToolbar'
-import { TableResizeContext } from './table-resize'
+import { TableResizeContext, type TableResizeHandler } from './table-resize'
 import { ImageMenuContext, type ImageTarget } from './image-menu'
 import type { FormatOp } from '@core/model/markup'
 import type { FormatPreset } from '@core/presets'
@@ -46,8 +46,8 @@ interface Props {
   onBlockMenu?: (blockId: string, x: number, y: number) => void
   /** 右键图片：弹出图片的快捷窗口 */
   onImageMenu?: (target: ImageTarget, x: number, y: number) => void
-  /** 在预览中拖动表格列边框后设置列宽（不提供时不显示拖动手柄） */
-  onTableWidths?: (ref: InlineRef, widthsTwip: number[]) => void
+  /** 在预览中拖动表格边框后设置列宽或行高（不提供时不显示拖动手柄） */
+  onTableResize?: TableResizeHandler
   /** 在预览中选中文字后设置段落对齐 */
   onAlignRanges?: (ranges: TextRange[], align: 'left' | 'center' | 'right') => void
   /** 在预览中选中文字后改格式（不提供时不显示选区工具条） */
@@ -91,7 +91,7 @@ export function Preview({
   linkOptionImages = false,
   onFormatRange,
   onAlignRanges,
-  onTableWidths,
+  onTableResize,
   onBlockMenu,
   onImageMenu,
   formatColors = [],
@@ -361,7 +361,6 @@ export function Preview({
 
   return (
     <StylesContext.Provider value={ir.styles ?? STYLE_SPECS}>
-    <TableResizeContext.Provider value={onTableWidths ?? null}>
     <ImageMenuContext.Provider value={onImageMenu ?? null}>
     <div className="preview" ref={scrollRef} onScroll={handleScroll}>
       <div className="preview-measure" aria-hidden="true">
@@ -379,6 +378,7 @@ export function Preview({
       {/* 缩放：页面始终按原尺寸排版（与测量区一致，断行、分页不随缩放变化），再整体缩小或放大显示；
           外框按缩放后的尺寸占位。不用 CSS zoom——它会按缩放后的字号重新排版，断行与测量不一致，
           文字也按小字号绘制，Windows 上加粗的小字带彩色边（发绿） */}
+      <TableResizeContext.Provider value={onTableResize ?? null}>
       <div className="preview-pages" data-zoom={zoom} data-zoom-factor={zoomFactor}>
         {current.map((indices, pageIndex) => {
           const meta = pageMeta[pageIndex]
@@ -451,10 +451,10 @@ export function Preview({
           )
         })}
       </div>
+      </TableResizeContext.Provider>
     </div>
       {onFormatRange !== undefined && <SelectionToolbar container={scrollRef} onApply={onFormatRange} {...(onAlignRanges !== undefined ? { onAlign: onAlignRanges } : {})} colors={formatColors} keyPoint={keyPoint} />}
     </ImageMenuContext.Provider>
-    </TableResizeContext.Provider>
     </StylesContext.Provider>
   )
 }

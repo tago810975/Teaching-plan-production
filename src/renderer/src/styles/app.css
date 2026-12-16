@@ -440,6 +440,11 @@ textarea {
   outline: none;
 }
 /* 拖动时整个窗口保持调整光标，且不选中文字 */
+body.is-resizing-row,
+body.is-resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
 body.is-resizing,
 body.is-resizing * {
   cursor: col-resize !important;

@@ -74,6 +74,7 @@ const tableInline: z.ZodType<TableInline> = z.object({
   type: z.literal('table'),
   rows: z.array(
     z.object({
+      minHeightTwip: z.number().int().positive().optional(),
       cells: z.array(
         z.object({
           content: richText,

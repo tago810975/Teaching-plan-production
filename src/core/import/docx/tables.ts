@@ -55,7 +55,11 @@ export async function readTable(
       cells.push(cell)
       col += span
     }
-    rows.push({ cells })
+    // 与导出一致，仅读取显式最小行高，不将自动或固定行高误判为最小高度。
+    const height = trPr && child(trPr, W, 'trHeight')
+    const twip = Number(attr(height, W, 'val'))
+    const hasHeight = attr(height, W, 'hRule') === 'atLeast' && Number.isSafeInteger(twip) && twip > 0
+    rows.push({ cells, ...(hasHeight ? { minHeightTwip: twip } : {}) })
   }
   const cols = layoutTable(rows).cols
   const widthsOk = colWidthsTwip.length === cols && colWidthsTwip.every((w) => w > 0)

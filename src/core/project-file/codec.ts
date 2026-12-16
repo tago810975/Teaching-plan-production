@@ -26,19 +26,26 @@ export { computeAssetId, createAsset } from './asset'
 
 /** 收集工程中实际引用到的资源 ID */
 export function collectAssetRefs(project: Project): Set<string> {
+  return inspectProject(project).refs
+}
+
+/** 保存时沿用收集资源的遍历，只有使用自定义行高的工程才需要第 29 版。 */
+function inspectProject(project: Project) {
   const refs = new Set<string>()
+  let hasRowHeights = false
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) {
       value.forEach(visit)
     } else if (value !== null && typeof value === 'object') {
       const obj = value as Record<string, unknown>
       if (typeof obj.assetId === 'string') refs.add(obj.assetId)
+      if (typeof obj.minHeightTwip === 'number') hasRowHeights = true
       Object.values(obj).forEach(visit)
     }
   }
   visit(project.header)
   visit(project.blocks)
-  return refs
+  return { refs, hasRowHeights }
 }
 
 export interface EncodeOptions {
@@ -58,16 +65,17 @@ export function createProjectZip(
   // mimetype 必须第一个写入且不压缩（同 EPUB / ODF 的约定）
   zip.file('mimetype', PROJECT_FILE_MIMETYPE, { compression: 'STORE' })
 
+  const { refs, hasRowHeights } = inspectProject(bundle.project)
   const manifest: Manifest = {
     format: 'teaching-plan',
-    formatVersion: CURRENT_FORMAT_VERSION,
+    formatVersion: CURRENT_FORMAT_VERSION === 29 && !hasRowHeights ? 28 : CURRENT_FORMAT_VERSION,
     appVersion,
     savedAt: now.toISOString()
   }
   zip.file('manifest.json', JSON.stringify(manifest, null, 2))
   zip.file('project.json', JSON.stringify(bundle.project, null, 2))
 
-  for (const id of collectAssetRefs(bundle.project)) {
+  for (const id of refs) {
     const asset = bundle.assets[id]
     if (asset === undefined) {
       throw new ProjectFileError(`工程引用了不存在的图片资源：${id}`)

@@ -20,6 +20,7 @@ export function applyStudentLines(p: DocParagraph): DocParagraph {
             table: {
               ...r.table,
               rows: r.table.rows.map((row) => ({
+                ...row,
                 cells: row.cells.map((c) => {
                   const { studentLines, ...rest } = c
                   if (studentLines !== undefined && studentLines > 0) {
@@ -69,7 +70,7 @@ export function blankKeyPoints(p: DocParagraph, d: FormatPreset['dictation']): D
                 ...r,
                 table: {
                   ...r.table,
-                  rows: r.table.rows.map((row) => ({ cells: row.cells.map((c) => ({ ...c, paragraphs: c.paragraphs.map((cp) => ({ ...cp, runs: blankRuns(cp.runs) })) })) }))
+                  rows: r.table.rows.map((row) => ({ ...row, cells: row.cells.map((c) => ({ ...c, paragraphs: c.paragraphs.map((cp) => ({ ...cp, runs: blankRuns(cp.runs) })) })) }))
                 }
               }
             : r

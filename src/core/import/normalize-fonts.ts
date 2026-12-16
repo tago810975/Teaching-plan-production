@@ -67,7 +67,7 @@ export function paragraph(p: RichParagraph, styleFont: FontFamily): RichParagrap
     p = {
       ...p,
       inlines: p.inlines.map((i): Inline =>
-        i.type !== 'table' ? i : { ...i, rows: i.rows.map((r) => ({ cells: r.cells.map((c) => ({ ...c, content: c.content.map((cp) => paragraph(cp, STYLE_SPECS.body.fontRole)) })) })) }
+        i.type !== 'table' ? i : { ...i, rows: i.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, content: c.content.map((cp) => paragraph(cp, STYLE_SPECS.body.fontRole)) })) })) }
       )
     }
   }

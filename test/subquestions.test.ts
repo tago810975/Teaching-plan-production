@@ -23,7 +23,6 @@ import {
 } from '@core/model/sub-questions'
 import type { Block, QuestionBlock } from '@core/model/types'
 import { createAsset, decodeBundle, encodeBundle } from '@core/project-file/codec'
-import { CURRENT_FORMAT_VERSION } from '@core/project-file/format'
 
 const TEMPLATE = new Uint8Array(readFileSync('resources/templates/physics-default/template.docx'))
 
@@ -234,10 +233,10 @@ describe('排版、导出、.tplan 往返与模型辅助函数', () => {
     expect(xml).toContain('第三小问（多选）')
     expect(xml).toContain('甲')
 
-    // .tplan v27 编解码往返保留小问 options/figures/multiChoice
+    // 未设置行高时，工程按第 28 版保存并保留小问 options/figures/multiChoice
     const encoded = await encodeBundle({ project, assets }, { appVersion: 'test' })
     const manifest = JSON.parse(await (await JSZip.loadAsync(encoded)).file('manifest.json')!.async('string'))
-    expect(manifest.formatVersion).toBe(CURRENT_FORMAT_VERSION)
+    expect(manifest.formatVersion).toBe(28)
     const decoded = await decodeBundle(encoded)
     const decodedQ = (decoded.project.blocks[0] as QuestionBlock).question
     expect(decodedQ.subQuestions[2]).toMatchObject({

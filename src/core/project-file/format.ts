@@ -18,7 +18,7 @@ export const PROJECT_FILE_MIMETYPE = 'application/x-teaching-plan+zip'
  * 当前格式版本。修改 project.json 结构时递增，
  * 并在 codec.ts 的 migrate() 中补充旧版本的迁移逻辑。
  */
-export const CURRENT_FORMAT_VERSION = 28
+export const CURRENT_FORMAT_VERSION = 29
 
 /*
  * 版本记录：
@@ -62,6 +62,7 @@ export const CURRENT_FORMAT_VERSION = 28
  * 26 —— 目录块（type: 'toc'）及大标题/作业单收录开关（includeInToc）、目录自定义显示文字（tocLabel）。只增加新块类型与可选字段，无需迁移
  * 27 —— 小问升级为题干附属小题（subQuestions[] 支持独立的 options / figures / optionColumns / optionStops / multiChoice）。只增加可选字段，无需迁移
  * 28 —— 小问支持单独设置前后留白空行（studentSpaceLines / teacherSpaceLines）。只增加可选字段，无需迁移
+ * 29 —— 表格行可设最小行高（minHeightTwip）。旧工程默认自动行高，无需迁移。未设置行高时仍可保存为第 28 版。
  */
 
 export interface Manifest {

@@ -10,7 +10,7 @@ import type { FigureRef, InlineRef } from '@core/document/ir'
 import type { Asset, Block, Inline, PageHeader, ProjectBundle, ProjectLayout, Question, QuestionBlock, QuestionFigure, RichParagraph, RichText, Variant } from '@core/model/types'
 import { moveFigure, moveImage, withFigures, type MoveFigureTarget, type TransferImageSource, type TransferImageTarget } from '@core/model/figure-lists'
 import { formatParagraphRange, type FormatOp, type InlinePos } from '@core/model/markup'
-import { setColumnWidths } from '@core/model/table'
+import { setColumnWidths, setRowHeight } from '@core/model/table'
 import { liftAllTables } from '@core/model/question-tables'
 import { moveQuestion, moveQuestionAt, moveQuestionTo, type QuestionDrop } from '@core/model/move-question'
 import { mergeQuestionsToComposite, splitComposite } from '@core/model/composite-ops'
@@ -166,6 +166,7 @@ export type EditorAction =
   | { type: 'set-align'; paragraphs: Array<{ blockId: string; path: ReadonlyArray<string | number> }>; align: 'left' | 'center' | 'right' }
   /** 在预览中拖动表格列边框后设置列宽（twip） */
   | { type: 'set-table-widths'; ref: InlineRef; widths: number[] }
+  | { type: 'set-table-row-height'; ref: InlineRef; row: number; heightTwip: number | undefined }
   | { type: 'undo'; focus?: CaretAt }
   | { type: 'redo'; focus?: CaretAt }
   /** 切换到另一套格式预设（或保存覆盖当前预设后清除已被预设接管的行距 / 可选项覆写） */
@@ -335,15 +336,20 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       // 属性面板的输入框重新读取（段落格式变了）
       return changed ? { ...next, revision: next.revision + 1 } : state
     }
-    case 'set-table-widths': {
-      const { ref, widths } = action
+    case 'set-table-widths':
+    case 'set-table-row-height': {
+      const { ref } = action
       let changed = false
       const next = withBlocks(state, (blocks) =>
         mapBlockById(blocks, ref.blockId, (b) => {
           const t = getAt(b, ref.path) as Inline | undefined
           if (t?.type !== 'table') return b
+          const resized = action.type === 'set-table-widths'
+            ? setColumnWidths(t, action.widths)
+            : setRowHeight(t, action.row, action.heightTwip)
+          if (resized === t) return b
           changed = true
-          return replaceAt(b, ref.path, setColumnWidths(t, widths)) as Block
+          return replaceAt(b, ref.path, resized) as Block
         })
       )
       // 属性面板（表格编辑器读取的表格）随之更新

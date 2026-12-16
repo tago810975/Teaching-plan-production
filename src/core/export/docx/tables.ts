@@ -44,7 +44,9 @@ export function renderTable(ctx: ExportContext, t: DocTable, indentLeft = 0, flo
     // 行不跨页（防止单行被从中间截断），表头行在续页重复；整表同页时除末行外附加 keepNext，确保整表不拆页
     const cantSplit = colored || keepWhole || t.allowSplit === true
     const tblHeader = r === 0 && t.headerRow === true
-    const trPr = (cantSplit ? '<w:cantSplit/>' : '') + (tblHeader ? '<w:tblHeader/>' : '')
+    const height = t.rows[r]!.minHeightTwip
+    const trHeight = height === undefined ? '' : `<w:trHeight w:val="${height}" w:hRule="atLeast"/>`
+    const trPr = (cantSplit ? '<w:cantSplit/>' : '') + trHeight + (tblHeader ? '<w:tblHeader/>' : '')
     xml += trPr !== '' ? `<w:tr><w:trPr>${trPr}</w:trPr>` : '<w:tr>'
     const rowKeepNext = keepWhole && r < grid.rows - 1
     for (let c = 0; c < grid.cols; ) {

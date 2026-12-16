@@ -89,6 +89,8 @@ export interface TableCell {
 }
 
 export interface TableRow {
+  /** 最小行高（twip），未设置时由内容撑开 */
+  minHeightTwip?: number
   cells: TableCell[]
 }
 

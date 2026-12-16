@@ -184,7 +184,32 @@ describe('在预览中选中文字改格式', () => {
   })
 })
 
-describe('在预览中拖动表格列边框', () => {
+describe('在预览中拖动表格边框', () => {
+  it('行高更改可单步撤销、重做和恢复自动，不改变其他行', () => {
+    const table = { type: 'table' as const, rows: ['甲', '乙'].map(text => ({ cells: [{ content: [para(text)] }] })) }
+    let s = reduceAt(start(), { type: 'update-block', blockId: 'q1', update: b =>
+      b.type === 'question' ? { ...b, question: { ...b.question, stem: [{ inlines: [table] }] } } : b }, 1000)
+    const ref = { blockId: 'q1', path: ['question', 'stem', 0, 'inlines', 0] }
+    const action = { type: 'set-table-row-height' as const, ref, row: 1, heightTwip: 800 }
+    const heights = () => {
+      const block = s.bundle.project.blocks.find(b => b.id === 'q1')
+      const t = block?.type === 'question' ? block.question.stem[0]?.inlines[0] : undefined
+      return t?.type === 'table' ? t.rows.map(r => r.minHeightTwip) : []
+    }
+    const rev = s.revision
+    s = reduceAt(s, action, 2000)
+    expect(s.revision).toBe(rev + 1)
+    expect(heights()).toEqual([undefined, 800])
+    expect(reduceAt(s, action, 2100)).toBe(s)
+    expect(reduceAt(s, { ...action, row: 4 }, 2200)).toBe(s)
+    s = reduceAt(s, { type: 'undo' }, 3000)
+    expect(heights()).toEqual([undefined, undefined])
+    s = reduceAt(s, { type: 'redo' }, 4000)
+    expect(heights()).toEqual([undefined, 800])
+    s = reduceAt(s, { ...action, heightTwip: undefined }, 5000)
+    expect(heights()).toEqual([undefined, undefined])
+  })
+
   it('设置列宽为一步，可撤销；属性面板重新读取', () => {
     let s = start()
     const table = { type: 'table' as const, rows: [{ cells: [{ content: [para('甲')] }, { content: [para('乙')] }] }] }

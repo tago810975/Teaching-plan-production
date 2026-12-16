@@ -3,7 +3,7 @@
  */
 import { useContext, memo, type CSSProperties, type ReactNode, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocParagraph, DocRun, DocTable, InlineRef, OptionImageRef } from '@core/document/ir'
-import { TableResizeContext } from './table-resize'
+import { pixelsToTwip, TableResizeContext, trackTableDrag } from './table-resize'
 import { lineHeightFor, previewCss, RULE_LINE_COLOR, RULE_LINE_TWIP, STYLE_SPECS } from '@core/document/styles'
 import { StylesContext } from './styles-context'
 import { A4_PAGE, contentWidthTwip, emuToPt, halfPtToPt, twipToPt } from '@core/document/units'
@@ -441,8 +441,9 @@ function TableView({
   rowRange?: { start: number; end: number }
 }) {
   const onResize = useContext(TableResizeContext)
-  // 拖动列边框时的列宽（松开后才写回工程数据）
+  // 拖动时预览尺寸，松开后才写回工程数据。
   const [draft, setDraft] = useState<number[] | null>(null)
+  const [rowDraft, setRowDraft] = useState<{ row: number; height: number | undefined } | null>(null)
   const widths = draft ?? table.colWidthsTwip
   const total = widths.reduce((a, b) => a + b, 0)
   const resizable = onResize !== null && tableRef !== undefined
@@ -451,17 +452,10 @@ function TableView({
   /** 拖动第 i 条竖线（第 i 列的右边）：中间的线左右两列此消彼长，最右边的线改变表格总宽（不超过版心） */
   const startDrag = (e: ReactPointerEvent<HTMLSpanElement>, i: number): void => {
     if (!resizable) return
-    e.preventDefault()
-    e.stopPropagation()
-    const handle = e.currentTarget
-    const zoom = previewZoom(handle)
-    const startX = e.clientX
     const start = table.colWidthsTwip.slice()
     const sum = start.reduce((a, b) => a + b, 0)
     let current = start
-    // 在窗口上监听：拖动中表格可能因变高被排到下一页而重新创建，挂在手柄上的监听会随之失效
-    const move = (ev: PointerEvent): void => {
-      const d = ((ev.clientX - startX) / zoom) * 20 // 1pt = 20twip
+    trackTableDrag(e, 'col', (d) => {
       const next = start.slice()
       if (i < start.length - 1) {
         const dd = Math.max(MIN_COL_TWIP - start[i]!, Math.min(start[i + 1]! - MIN_COL_TWIP, d))
@@ -472,19 +466,34 @@ function TableView({
       }
       current = next.map((w) => Math.round(w))
       setDraft(current)
-    }
-    const up = (): void => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
-      document.body.classList.remove('is-resizing')
+    }, (commit) => {
       setDraft(null)
-      if (current.some((w, k) => w !== start[k])) onResize(tableRef, current)
-    }
-    document.body.classList.add('is-resizing')
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+      if (commit && current.some((w, k) => w !== start[k])) onResize({ type: 'set-table-widths', ref: tableRef, widths: current })
+    })
+  }
+
+  // 拖动单元格底边时改变它上方的行。跨行单元格的底边属于其覆盖的最后一行。
+  const startRowDrag = (e: ReactPointerEvent<HTMLSpanElement>, row: number): void => {
+    if (!resizable) return
+    const tr = e.currentTarget.closest('table')?.rows[row - (rowRange?.start ?? 0)]
+    if (!tr) return
+    const zoom = previewZoom(tr)
+    const start = pixelsToTwip(tr.getBoundingClientRect().height, zoom)
+    // 去掉已有的高度测量内容下限。拖回这个高度时恢复自动适应。
+    const saved = tr.style.height
+    tr.style.height = ''
+    const natural = pixelsToTwip(tr.getBoundingClientRect().height, zoom)
+    tr.style.height = saved
+    const original = table.rows[row]?.minHeightTwip
+    let height = original
+    trackTableDrag(e, 'row', (delta) => {
+      const next = start + delta
+      height = delta === 0 ? original : next <= natural ? undefined : next
+      setRowDraft({ row, height })
+    }, (commit) => {
+      setRowDraft(null)
+      if (commit && height !== original) onResize({ type: 'set-table-row-height', ref: tableRef, row, heightTwip: height })
+    })
   }
 
   let x = 0
@@ -521,34 +530,51 @@ function TableView({
         <tbody>
           {(rowRange !== undefined ? table.rows.slice(rowRange.start, rowRange.end) : table.rows).map((row, idx) => {
             const r = (rowRange?.start ?? 0) + idx
+            const height = rowDraft?.row === r ? rowDraft.height : row.minHeightTwip
             return (
-            <tr key={r}>
-              {row.cells.map((c, j) => (
-                <td
-                  key={j}
-                  {...(c.colSpan !== undefined ? { colSpan: c.colSpan } : {})}
-                  {...(c.rowSpan !== undefined ? { rowSpan: c.rowSpan } : {})}
-                  style={{
-                    ...(c.shading !== undefined ? { background: `#${c.shading}` } : {}),
-                    ...(table.valign !== undefined ? { verticalAlign: table.valign } : {})
-                  }}
-                >
-                  {c.paragraphs.map((cp, k) =>
-                    cp.ruleLine === true ? (
-                      <div key={k} className="doc-table-rule" style={{ height: `${twipToPt(RULE_LINE_TWIP)}pt`, borderBottomColor: `#${RULE_LINE_COLOR}` }} />
-                    ) : (
-                    <div
-                      key={k}
-                      className={cp.font !== undefined ? `doc-table-para font-${cp.font}` : 'doc-table-para'}
-                      style={{ lineHeight: cellLineHeight, ...(cp.align !== undefined ? { textAlign: cp.align } : {}) }}
+              <tr key={r} style={height !== undefined ? { height: `${twipToPt(height)}pt` } : undefined}>
+                {row.cells.map((c, j) => {
+                  const bottomRow = Math.min(r + (c.rowSpan ?? 1), table.rows.length) - 1
+                  return (
+                    <td
+                      key={j}
+                      {...(c.colSpan !== undefined ? { colSpan: c.colSpan } : {})}
+                      {...(c.rowSpan !== undefined ? { rowSpan: c.rowSpan } : {})}
+                      style={{
+                        ...(c.shading !== undefined ? { background: `#${c.shading}` } : {}),
+                        ...(table.valign !== undefined ? { verticalAlign: table.valign } : {})
+                      }}
                     >
-                      {cp.runs.length > 0 ? renderRuns(cp.runs, assetUrls, onEditMath) : '\u00a0'}
-                    </div>
-                    )
-                  )}
-                </td>
-              ))}
-            </tr>
+                      {resizable && (
+                        <span
+                          className={rowDraft?.row === bottomRow ? 'row-resize is-active' : 'row-resize'}
+                          title="上下拖动调整行高，双击恢复自动行高"
+                          aria-hidden="true"
+                          onPointerDown={(e) => startRowDrag(e, bottomRow)}
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            onResize({ type: 'set-table-row-height', ref: tableRef, row: bottomRow, heightTwip: undefined })
+                          }}
+                        />
+                      )}
+                      {c.paragraphs.map((cp, k) =>
+                        cp.ruleLine === true ? (
+                          <div key={k} className="doc-table-rule" style={{ height: `${twipToPt(RULE_LINE_TWIP)}pt`, borderBottomColor: `#${RULE_LINE_COLOR}` }} />
+                        ) : (
+                          <div
+                            key={k}
+                            className={cp.font !== undefined ? `doc-table-para font-${cp.font}` : 'doc-table-para'}
+                            style={{ lineHeight: cellLineHeight, ...(cp.align !== undefined ? { textAlign: cp.align } : {}) }}
+                          >
+                            {cp.runs.length > 0 ? renderRuns(cp.runs, assetUrls, onEditMath) : '\u00a0'}
+                          </div>
+                        )
+                      )}
+                    </td>
+                  )
+                })}
+              </tr>
             )
           })}
         </tbody>

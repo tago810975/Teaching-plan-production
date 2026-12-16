@@ -66,12 +66,12 @@ export function createTable(rows: number, cols: number): TableInline {
 export function normalizeTable(t: TableInline): TableInline {
   if (hasMerges(t)) return t
   const cols = Math.max(1, ...t.rows.map((r) => r.cells.length))
-  return { ...t, rows: t.rows.map((r) => ({ cells: [...r.cells, ...Array.from({ length: cols - r.cells.length }, emptyCell)] })) }
+  return { ...t, rows: t.rows.map((r) => ({ ...r, cells: [...r.cells, ...Array.from({ length: cols - r.cells.length }, emptyCell)] })) }
 }
 
 /** 按网格坐标重建各行的单元格顺序（cells 按列从左到右） */
-function rebuild(rows: number, items: Array<{ cell: TableCell; row: number; col: number }>): TableRow[] {
-  const out: TableRow[] = Array.from({ length: rows }, () => ({ cells: [] }))
+function rebuild(rows: TableRow[], items: Array<{ cell: TableCell; row: number; col: number }>): TableRow[] {
+  const out: TableRow[] = rows.map((row) => ({ ...row, cells: [] }))
   for (const it of items.slice().sort((a, b) => a.row - b.row || a.col - b.col)) out[it.row]?.cells.push(it.cell)
   return out
 }
@@ -101,7 +101,9 @@ export function insertRow(t: TableInline, at: number): TableInline {
     if (above !== undefined && crossing.has(above)) continue
     items.push({ cell: emptyCell(), row: at, col: c })
   }
-  return { ...t, rows: rebuild(g.rows + 1, items) }
+  const rows = t.rows.slice()
+  rows.splice(at, 0, { cells: [] })
+  return { ...t, rows: rebuild(rows, items) }
 }
 
 /**
@@ -122,7 +124,7 @@ export function deleteRow(t: TableInline, at: number): TableInline {
       items.push({ cell: withSpans(p.cell, p.colSpan, p.rowSpan - (covers ? 1 : 0)), row: p.row > at ? p.row - 1 : p.row, col: p.col })
     }
   }
-  return { ...t, rows: rebuild(g.rows - 1, items) }
+  return { ...t, rows: rebuild(t.rows.filter((_, i) => i !== at), items) }
 }
 
 /**
@@ -149,7 +151,7 @@ export function insertColumn(t: TableInline, at: number): TableInline {
   const widths = t.colWidthsTwip !== undefined && t.colWidthsTwip.length === g.cols ? t.colWidthsTwip.slice() : undefined
   if (widths !== undefined) widths.splice(at, 0, widths[Math.max(0, at - 1)] ?? widths[0] ?? 1000)
   const { colWidthsTwip: _w, ...rest } = t
-  return { ...rest, ...(widths !== undefined ? { colWidthsTwip: widths } : {}), rows: rebuild(g.rows, items) }
+  return { ...rest, ...(widths !== undefined ? { colWidthsTwip: widths } : {}), rows: rebuild(t.rows, items) }
 }
 
 /** 删除第 at 列。跨过这一列的合并单元格变窄一列；只占这一列的单元格删去。 */
@@ -166,7 +168,20 @@ export function deleteColumn(t: TableInline, at: number): TableInline {
   }
   const widths = t.colWidthsTwip !== undefined && t.colWidthsTwip.length === g.cols ? t.colWidthsTwip.filter((_, i) => i !== at) : undefined
   const { colWidthsTwip: _w, ...rest } = t
-  return { ...rest, ...(widths !== undefined ? { colWidthsTwip: widths } : {}), rows: rebuild(g.rows, items) }
+  return { ...rest, ...(widths !== undefined ? { colWidthsTwip: widths } : {}), rows: rebuild(t.rows, items) }
+}
+
+/** 仅改变目标行的最小高度，传 undefined 恢复自动行高。 */
+export function setRowHeight(t: TableInline, index: number, heightTwip: number | undefined): TableInline {
+  const row = t.rows[index]
+  if (!row || (heightTwip !== undefined && !Number.isFinite(heightTwip))) return t
+  const height = Math.round(heightTwip ?? 0)
+  const minHeightTwip = height > 0 ? height : undefined
+  if (row.minHeightTwip === minHeightTwip) return t
+  const rows = t.rows.slice()
+  const { minHeightTwip: _old, ...rest } = row
+  rows[index] = minHeightTwip === undefined ? rest : { ...rest, minHeightTwip }
+  return { ...t, rows }
 }
 
 /** 设置列宽（twip）；传 undefined 恢复为平分栏宽 */
@@ -248,7 +263,7 @@ export function mergeCells(t: TableInline, rect: CellRect): TableInline {
   const removed = new Set(owners.filter((o) => o !== first).map((o) => o.cell))
   return {
     ...t,
-    rows: t.rows.map((r) => ({ cells: r.cells.filter((c) => !removed.has(c)).map((c) => (c === first.cell ? merged : c)) }))
+    rows: t.rows.map((r) => ({ ...r, cells: r.cells.filter((c) => !removed.has(c)).map((c) => (c === first.cell ? merged : c)) }))
   }
 }
 
@@ -258,7 +273,7 @@ export function splitCell(t: TableInline, row: number, col: number): TableInline
   const p = grid.owner[row]?.[col]
   if (p === undefined || (p.colSpan === 1 && p.rowSpan === 1)) return t
   const { colSpan: _c, rowSpan: _r, ...single } = p.cell
-  const rows = t.rows.map((r) => ({ cells: r.cells.slice() }))
+  const rows = t.rows.map((r) => ({ ...r, cells: r.cells.slice() }))
   for (let r = p.row; r < p.row + p.rowSpan; r++) {
     // 插在这一行中位于合并单元格左边的单元格之后
     const before = grid.placed[r]!.filter((x) => x.col < p.col).length

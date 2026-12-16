@@ -66,7 +66,7 @@ export interface FloatingImage {
  */
 export interface FloatingTable {
   table: DocTable
-  /** 表格在工程数据中的位置（拖动列宽时写回） */
+  /** 表格在工程数据中的位置（拖动列宽或行高时写回） */
   ref?: InlineRef
   /** 题干 tables 中的序号 */
   tableIndex: number
@@ -120,7 +120,7 @@ export interface DocTableCell {
 }
 
 export interface DocTable {
-  rows: Array<{ cells: DocTableCell[] }>
+  rows: Array<{ cells: DocTableCell[]; minHeightTwip?: number }>
   /** 各列宽度（twip），总和不超过栏宽 */
   colWidthsTwip: number[]
   /** 边框颜色，十六进制，不含 #；不设时为黑色 */

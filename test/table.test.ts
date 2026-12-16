@@ -7,7 +7,7 @@ import { importDocx } from '@core/import/import-docx'
 import { createEmptyBundle, createEmptyProject, createKnowledge, createQuestion, para } from '@core/model/factory'
 import { fromEditable, toEditable } from '@core/model/markup'
 import { projectSchema } from '@core/model/schema'
-import { createTable, deleteColumn, deleteRow, hasMerges, insertColumn, insertRow, layoutTable, mergeCells, setColumnWidths, splitCell } from '@core/model/table'
+import { createTable, deleteColumn, deleteRow, hasMerges, insertColumn, insertRow, layoutTable, mergeCells, normalizeTable, setColumnWidths, setRowHeight, splitCell } from '@core/model/table'
 import type { Inline, Project, RichText, TableInline } from '@core/model/types'
 import { decodeBundle, encodeBundle } from '@core/project-file/codec'
 import { getPreset, setUserPresets, type FormatPreset } from '@core/presets'
@@ -57,6 +57,22 @@ describe('表格的网格', () => {
     expect(hasMerges(sampleTable())).toBe(true)
   })
 
+  it('调整行高后，增删行列、合并和拆分保留原行的最小高度', () => {
+    const initial = createTable(3, 2)
+    let t = setRowHeight(initial, 1, 720.2)
+    expect(initial.rows[1]).not.toHaveProperty('minHeightTwip')
+    expect(setRowHeight(t, 1, 720)).toBe(t)
+    expect(setRowHeight(t, 4, 900)).toBe(t)
+    t = insertRow(normalizeTable(t), 1)
+    expect(t.rows.map(row => row.minHeightTwip)).toEqual([undefined, undefined, 720, undefined])
+    t = deleteRow(deleteColumn(insertColumn(t, 1), 0), 0)
+    t = mergeCells(t, { r0: 0, r1: 1, c0: 0, c1: 0 })
+    expect(t.rows[1]?.minHeightTwip).toBe(720)
+    t = splitCell(t, 0, 0)
+    expect(t.rows.map(row => row.minHeightTwip)).toEqual([undefined, 720, undefined])
+    expect(setRowHeight(t, 1, undefined).rows[1]).not.toHaveProperty('minHeightTwip')
+  })
+
   it('增删行列（没有合并单元格时）', () => {
     let t = createTable(2, 2)
     t = insertRow(t, 1)
@@ -88,6 +104,28 @@ describe('表格的数据与输入框', () => {
 describe('表格的排版与导出', () => {
   beforeAll(() => setUserPresets([TEST_HANDBOOK]))
   afterAll(() => setUserPresets([]))
+
+  it('行高在教案、学案、工程和 Word 往返中保留，恢复自动后仍兼容第 28 版', async () => {
+    const table = setRowHeight(sampleTable(), 2, 960)
+    const project = projectWith([{ inlines: [table] }], 'test-handbook')
+    const encoded = await encodeBundle({ project, assets: {} }, { appVersion: 'test' })
+    const version = async (bytes: Uint8Array) => JSON.parse(await (await JSZip.loadAsync(bytes)).file('manifest.json')!.async('string')).formatVersion
+    expect(await version(encoded)).toBe(29)
+    const back = await decodeBundle(encoded)
+    expect(back.project.blocks).toEqual(project.blocks)
+    for (const variant of ['teacher', 'student'] as const) {
+      const ir = buildDocument(back.project, variant)
+      const run = ir.paragraphs.flatMap(p => p.runs).find(r => r.kind === 'table')
+      expect(run?.table.rows.map(r => r.minHeightTwip)).toEqual([undefined, undefined, 960, undefined])
+    }
+    const bytes = await writeDocx({ ir: buildDocument(project, 'teacher'), assets: {}, title: '行高', template: TEMPLATE })
+    const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string')
+    expect(xml.match(/<w:trHeight[^>]+>/g)).toEqual(['<w:trHeight w:val="960" w:hRule="atLeast"/>'])
+    const imported = await importDocx(bytes, { presetId: 'test-handbook' })
+    expect(JSON.stringify(imported.blocks)).toContain('"minHeightTwip":960')
+    const reset = projectWith([{ inlines: [setRowHeight(table, 2, undefined)] }])
+    expect(await version(await encodeBundle({ project: reset, assets: {} }, { appVersion: 'test' }))).toBe(28)
+  })
 
   it('预览数据：列宽不超过栏宽；学生版挖空单元格中的重点', () => {
     const p = projectWith([{ inlines: [sampleTable()] }], 'test-handbook')

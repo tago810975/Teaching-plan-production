@@ -30,7 +30,7 @@ export function toRuns(p: RichParagraph, base?: RefBase, maxTableWidthTwip = con
       case 'blank':
         return { kind: 'blank', widthChars: i.widthChars }
       case 'table': {
-        // 表格的位置：预览中拖动列边框后写回列宽
+        // 表格的位置：预览中拖动边框后写回列宽或行高
         const ref = base === undefined ? undefined : { blockId: base.blockId, path: [...base.path, 'inlines', index] }
         return { kind: 'table', table: toDocTable(i, ref, maxTableWidthTwip, tableSpacing), ...(ref !== undefined ? { ref } : {}) }
       }
@@ -45,6 +45,7 @@ export function toDocTable(t: TableInline, base?: RefBase, maxTableWidthTwip = c
   return {
     colWidthsTwip: columnWidths(t, maxTableWidthTwip),
     rows: t.rows.map((r, ri) => ({
+      ...(r.minHeightTwip !== undefined ? { minHeightTwip: r.minHeightTwip } : {}),
       cells: r.cells.map((c, ci) => ({
         // 单元格中的文字也记下来源（可在预览中选中改格式、点击编辑公式）
         paragraphs: (c.content.length > 0 ? c.content : [{ inlines: [] }]).map((p, k) => ({
