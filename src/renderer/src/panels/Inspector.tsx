@@ -8,6 +8,7 @@ import { useOpenFormulaEditor } from '../formula/context'
 import { FieldFocusContext, useFieldFocus } from './fieldFocus'
 import { fromEditable, paragraphFromEditable, paragraphToEditable, toEditable } from '@core/model/markup'
 import { createKnowledge, createQuestion, isBlockIncludedInToc, newId, plainText, tocHeadingText } from '@core/model/factory'
+import { setParagraphFormat } from '@core/model/paragraph-format'
 import { SECTION_ICON_HEIGHT_EMU } from '@core/model/lesson-modules'
 import { createAsset } from '@core/project-file/codec'
 import { FigureList } from './FigureList'
@@ -230,6 +231,10 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
                 灰色底纹（注释框）
               </label>
             </Field>
+            <ParagraphSettings
+              content={block.content.length ? block.content : [{ inlines: [] }]}
+              onUpdateContent={(fn) => update((b) => (b.type === 'paragraph' ? { ...b, content: fn(b.content) } : b))}
+            />
             <Field label="显示版本" hint="如“新试听学生操作指南”只在教案中显示，学案不导出">
               <Segmented<'both' | 'teacher' | 'student'>
                 value={block.onlyIn ?? 'both'}
@@ -247,10 +252,6 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
                 }
               />
             </Field>
-            <ParagraphSettings
-              content={block.content}
-              onUpdateContent={(fn) => update((b) => (b.type === 'paragraph' ? { ...b, content: fn(b.content) } : b))}
-            />
             <fieldset className="group">
               <legend>转换类型</legend>
               <div className="group-actions">
@@ -1369,22 +1370,13 @@ function ParagraphSettings({
 }) {
   if (content.length === 0) return null
   const setFormat = (i: number, patch: NonNullable<RichParagraph['format']>): void =>
-    onUpdateContent((list) =>
-      list.map((p, j) => {
-        if (j !== i) return p
-        const format = { ...p.format, ...patch }
-        if (format.firstLineChars === 0) delete format.firstLineChars
-        if (format.spaceAfterLines === 0) delete format.spaceAfterLines
-        if (format.pageBreakBefore === false) delete format.pageBreakBefore
-        return Object.keys(format).length > 0 ? { ...p, format } : { inlines: p.inlines }
-      })
-    )
+    onUpdateContent((list) => setParagraphFormat(list, i, patch))
 
   return (
     <fieldset className="group">
       <legend>段落设置</legend>
       <p className="field-hint">
-        设置每段的首行缩进（每 1 格约一个五号字宽）、段后空行或从此段换页
+        每段可分别设置缩进、段后空行和换页
         {onSplit !== undefined ? '；也可以从某段拆分出新的知识点，单独设置版式。' : '。'}
       </p>
       <ol className="para-settings">
@@ -1406,7 +1398,7 @@ function ParagraphSettings({
                 />
               </span>
               <span className="para-settings-lines" title="这一段之后空出的行数">
-                空行
+                段后空行
                 <NumberInput
                   compact
                   max={40}
@@ -1421,7 +1413,7 @@ function ParagraphSettings({
                   checked={p.format?.pageBreakBefore === true}
                   onChange={(e) => setFormat(i, { pageBreakBefore: e.target.checked })}
                 />
-                换页
+                从新的一页开始
               </label>
               {onSplit !== undefined && i > 0 && (
                 <button type="button" className="link" title="从这一段起拆分为新的知识点" onClick={() => onSplit(i)}>

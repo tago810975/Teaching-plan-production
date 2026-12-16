@@ -192,18 +192,21 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
       case 'paragraph':
         if (block.onlyIn !== undefined && block.onlyIn !== variant) break
         block.content.forEach((p, i) => {
+          const format = formatProps(p)
+          // 首个可见段落已在页首，两版分别判断，避免 Word 额外生成空白首页。
+          if (out.length === 0) delete format.pageBreakBefore
           out.push({
             key: `${block.id}:${i}`,
             sourceBlockId: block.id,
             style: 'body',
-            ...formatProps(p),
+            ...format,
             // 整块底纹（题型整理的审题注释框）
             ...(block.shaded === true ? { shaded: true } : {}),
             editTarget: { field: 'content', paragraph: i },
             runs: toRuns(p, { blockId: block.id, path: ['content', i] }, undefined, spacing.table)
           })
           const spacer = spacerAfter(p, `${block.id}:gap${i}`, block.id)
-          if (spacer !== null) out.push(spacer)
+          if (spacer !== null) out.push({ ...spacer, editTarget: { field: 'content', paragraph: i } })
         })
         break
       case 'knowledge':

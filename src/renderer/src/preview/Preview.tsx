@@ -43,7 +43,7 @@ interface Props {
   /** 在预览中拖动一张选项图片时，默认是否全部一起缩放 */
   linkOptionImages?: boolean
   /** 右键内容：弹出快捷版式窗口 */
-  onBlockMenu?: (blockId: string, x: number, y: number) => void
+  onBlockMenu?: (blockId: string, x: number, y: number, paragraphIndex?: number) => void
   /** 右键图片：弹出图片的快捷窗口 */
   onImageMenu?: (target: ImageTarget, x: number, y: number) => void
   /** 在预览中拖动表格边框后设置列宽或行高（不提供时不显示拖动手柄） */

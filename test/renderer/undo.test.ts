@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyBundle, createQuestion, newId, para } from '@core/model/factory'
 import type { Block, QuestionBlock } from '@core/model/types'
+import { setParagraphLayout } from '@core/model/paragraph-format'
 import { HISTORY_LIMIT, initEditorState, MERGE_MS, reduceAt, type EditorAction, type EditorState } from '../../src/renderer/src/state/store'
 
 function start(): EditorState {
@@ -226,6 +227,28 @@ describe('在预览中拖动表格边框', () => {
     expect((t(s) as { colWidthsTwip?: number[] }).colWidthsTwip).toBeUndefined()
     // 路径不是表格时不改
     expect(reduceAt(s, { type: 'set-table-widths', ref: { blockId: 'q1', path: ['question', 'stem', 9] }, widths: [1] }, 7000)).toBe(s)
+  })
+})
+
+describe('批量设置正文版式', () => {
+  it('一次撤销恢复各自原有的换页和空行，重做后只改变首末段', () => {
+    const bundle = createEmptyBundle()
+    bundle.project.blocks = [
+      { type: 'paragraph', id: 'a', content: [para('一'), para('二')] },
+      { type: 'paragraph', id: 'b', content: [{ ...para('三'), format: { spaceAfterLines: 1 } }] }
+    ]
+    const initial = initEditorState(bundle)
+    const after = reduceAt(initial, {
+      type: 'update-blocks', blockIds: ['a', 'b'],
+      update: b => b.type === 'paragraph' ? setParagraphLayout(b, { pageBreakBefore: true, spaceAfterLines: 3 }) : b
+    }, 1000)
+    expect(after.bundle.project.blocks.map(b => b.type === 'paragraph' && b.content.map(p => p.format))).toEqual([
+      [{ pageBreakBefore: true }, { spaceAfterLines: 3 }],
+      [{ pageBreakBefore: true, spaceAfterLines: 3 }]
+    ])
+    const undone = reduceAt(after, { type: 'undo' }, 2000)
+    expect(undone.bundle).toEqual(bundle)
+    expect(reduceAt(undone, { type: 'redo' }, 3000).bundle).toEqual(after.bundle)
   })
 })
 

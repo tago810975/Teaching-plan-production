@@ -3,6 +3,7 @@
  *
  * - 题目（含综合题中的小题）：难度、选项排布、整题同页、从新页开始、教案 / 学案题后留白；
  * - 知识点、综合题：整块同页、从新页开始、留白；
+ * - 正文段落：从新的一页开始、段后空行；
  * - 大标题、栏目标题、题型分组：从新的一页开始、题号重新开始。
  * 所有修改都可撤销（删除也是），所以删除不再确认。上移下移后窗口保持打开，可连续调整。
  * 右键图片时弹出的是图片的快捷窗口（ImageQuickMenu.tsx），两者互不冲突。
@@ -11,8 +12,9 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { CollageText } from './theme/CollageText'
 import { difficultyOf, type FormatPreset } from '@core/presets'
 import { plainText } from '@core/model/factory'
+import { paragraphLayout, setParagraphLayout } from '@core/model/paragraph-format'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
-import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, QuestionBlock, QuestionLayout, TocLeader } from '@core/model/types'
+import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, ParagraphFormat, QuestionBlock, QuestionLayout, TocLeader } from '@core/model/types'
 import { subQuestionNumber, type LocatedSubQuestion } from '@core/model/sub-questions'
 import type { EditorAction } from './state/store'
 import { useBlockClipboard } from './state/blockClipboard'
@@ -22,6 +24,7 @@ import { AnswerPlacementControl } from './panels/AnswerPlacementControl'
 
 interface Props {
   block: Block
+  paragraphIndex?: number
   /** 题号（题目才有） */
   number?: string
   /** 各题在全卷中的题号（综合题答案集中到最后时使用） */
@@ -43,7 +46,7 @@ interface Props {
 
 type Layout = Omit<QuestionLayout, 'optionColumns' | 'optionStops'> & Partial<Pick<QuestionLayout, 'optionColumns'>>
 
-export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, y, preset, dispatch, onClose, onCopy, onCut, onPaste, stage = false }: Props) {
+export function BlockQuickMenu({ block, paragraphIndex, number, questionNumbers = new Map(), x, y, preset, dispatch, onClose, onCopy, onCut, onPaste, stage = false }: Props) {
   const clipboard = useBlockClipboard()
   const shortcuts = useShortcuts()
   const update = (fn: (b: Block) => Block): void => dispatch({ type: 'update-block', blockId: block.id, update: fn })
@@ -67,8 +70,11 @@ export function BlockQuickMenu({ block, number, questionNumbers = new Map(), x, 
   const unit = isQuestion ? '题' : '块'
 
   return (
-    <QuickPopover x={x} y={y} title={title(block, number)} label="快捷版式" onClose={onClose} stage={stage}>
+    <QuickPopover x={x} y={y} title={title(block, number, paragraphIndex)} label="快捷版式" onClose={onClose} stage={stage}>
 
+      {block.type === 'paragraph' && (
+        <ParagraphQuickFields blocks={[block]} index={paragraphIndex} dispatch={dispatch} />
+      )}
       {block.type === 'question' && (
         <Row label="难度">
           <Choice
@@ -448,6 +454,31 @@ function TriCheckbox({ checked, label, onChange }: { checked: boolean | null; la
   )
 }
 
+function ParagraphQuickFields({ blocks, index, dispatch }: {
+  blocks: ParagraphBlock[]
+  index?: number
+  dispatch: Dispatch<EditorAction>
+}) {
+  const layouts = blocks.map(b => paragraphLayout(b, index))
+  const lines = commonValue(layouts.map(l => l.spaceAfterLines))
+  const pageBreak = commonValue(layouts.map(l => l.pageBreakBefore))
+  const change = (patch: Pick<ParagraphFormat, 'pageBreakBefore' | 'spaceAfterLines'>): void =>
+    dispatch({
+      type: 'update-blocks',
+      blockIds: blocks.map(b => b.id),
+      update: b => b.type === 'paragraph' ? setParagraphLayout(b, patch, index) : b
+    })
+  return (
+    <>
+      <TriCheckbox checked={pageBreak} label="从新的一页开始" onChange={pageBreakBefore => change({ pageBreakBefore })} />
+      <Row label="段后">
+        <Stepper label="空行" name="段后空行" value={lines ?? layouts[0]!.spaceAfterLines} onChange={spaceAfterLines => change({ spaceAfterLines })} />
+        {lines === null && <span className="field-hint">各段不同</span>}
+      </Row>
+    </>
+  )
+}
+
 /**
  * 大纲多选后右键弹出的批量快捷操作窗口：全部修改与删除均可按 Ctrl+Z 一步撤销。
  * - 全为题目时提供题目完整批量版式、合并综合题、删除与复制/剪切/粘贴；
@@ -625,6 +656,7 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
   if (allParagraph) {
     return (
       <QuickPopover x={x} y={y} title={`已选 ${picked.length} 段正文`} label="批量快捷操作" onClose={onClose}>
+        <ParagraphQuickFields blocks={picked} dispatch={dispatch} />
         <div className="quick-menu-actions">
           <button
             type="button"
@@ -732,7 +764,7 @@ function BatchClipActions({
   )
 }
 
-function title(b: Block, number: string | undefined): string {
+function title(b: Block, number: string | undefined, paragraphIndex?: number): string {
   const cut = (s: string): string => (s.length > 18 ? `${s.slice(0, 18)}…` : s)
   switch (b.type) {
     case 'question':
@@ -752,6 +784,9 @@ function title(b: Block, number: string | undefined): string {
     case 'toc':
       return `目录　${cut(b.title || '目录')}`
     case 'paragraph':
+      if (paragraphIndex !== undefined && b.content.length > 1 && b.content[paragraphIndex]) {
+        return `正文第 ${paragraphIndex + 1} 段　${cut(plainText(b.content[paragraphIndex]))}`
+      }
       return `正文　${cut(plainText(b.content))}`
   }
 }
@@ -782,26 +817,26 @@ export function Choice<T extends string | number>({ value, options, onChange }: 
 }
 
 /** 行数：− / + 按钮与输入框（0～40 行） */
-export function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+export function Stepper({ label, name = `${label}留白`, value, onChange }: { label: string; name?: string; value: number; onChange: (v: number) => void }) {
   const set = (v: number): void => onChange(Math.max(0, Math.min(40, Math.round(v))))
   return (
     <span className="quick-menu-stepper">
       {label}
-      <button type="button" aria-label={`${label}留白减少一行`} onClick={() => set(value - 1)} disabled={value <= 0}>
+      <button type="button" aria-label={`${name}减少一行`} onClick={() => set(value - 1)} disabled={value <= 0}>
         −
       </button>
       <input
         type="number"
         min={0}
         max={40}
-        aria-label={`${label}留白（行）`}
+        aria-label={`${name}（行）`}
         value={value}
         onChange={(e) => {
           const v = Number(e.target.value)
           if (e.target.value !== '' && Number.isFinite(v)) set(v)
         }}
       />
-      <button type="button" aria-label={`${label}留白增加一行`} onClick={() => set(value + 1)}>
+      <button type="button" aria-label={`${name}增加一行`} disabled={value >= 40} onClick={() => set(value + 1)}>
         +
       </button>
       行

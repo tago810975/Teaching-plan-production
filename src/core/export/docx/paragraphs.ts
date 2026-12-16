@@ -30,6 +30,10 @@ export function renderParagraph(ctx: ExportContext, p: DocParagraph): string {
     const rest = p.runs.filter((r) => r.kind !== 'table')
     const hasOther = rest.some((r) => !(r.kind === 'text' && r.text.trim() === ''))
     let out = hasOther || p.label !== undefined ? renderParagraph(ctx, { ...p, runs: rest }) : ''
+    // 纯表格没有可承载段前分页的正文。用极小的空段落与表格同页，避免换页设置在导出时丢失。
+    if (!out && p.pageBreakBefore && !p.restartPageNumber) {
+      out = renderParagraph(ctx, { ...p, runs: [], keepNext: true, spacerTwip: 1 })
+    }
     const indentLeft = p.indentLeftTwip ?? STYLE_SPECS[p.style].indentLeftTwip
     // 居中的表格段落：表格居中（与预览一致）；否则与段落左缩进对齐
     for (const r of p.runs) if (r.kind === 'table') out += renderTable(ctx, r.table, p.align === 'center' ? 0 : indentLeft)

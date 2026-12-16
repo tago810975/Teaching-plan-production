@@ -1,7 +1,7 @@
 /**
  * 单个段落的预览渲染。只依据 DocIR 与 STYLE_SPECS，不包含任何排版规则。
  */
-import { useContext, memo, type CSSProperties, type ReactNode, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useContext, memo, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocParagraph, DocRun, DocTable, InlineRef, OptionImageRef } from '@core/document/ir'
 import { pixelsToTwip, TableResizeContext, trackTableDrag } from './table-resize'
 import { lineHeightFor, previewCss, RULE_LINE_COLOR, RULE_LINE_TWIP, STYLE_SPECS } from '@core/document/styles'
@@ -24,7 +24,7 @@ interface Props {
   /** 选项图片的缩放（单张或全部一起），见 OptionImageHandlers */
   optionImages?: OptionImageHandlers
   /** 右键：弹出快捷版式窗口（不提供时用系统菜单） */
-  onBlockMenu?: (blockId: string, x: number, y: number) => void
+  onBlockMenu?: (blockId: string, x: number, y: number, paragraphIndex?: number) => void
   /**
    * 段落上移的距离（像素）：分页按 WPS 合并段距、页顶省去段前时，省去的间距（PageSlice.pullUp）。
    * 直接加在段落上，不另套一层容器：否则每段都成了容器中的最后一段，
@@ -137,13 +137,19 @@ export const DocParagraphView = memo(function DocParagraphView({
     ...(pullUpPx > 0 ? { marginTop: `${-pullUpPx}px` } : {})
   }
 
+  const openMenu = onBlockMenu === undefined ? undefined : (e: ReactMouseEvent) => {
+    e.preventDefault()
+    onBlockMenu(p.sourceBlockId, e.clientX, e.clientY, p.editTarget?.field === 'content' ? p.editTarget.paragraph : undefined)
+  }
+
   if (p.spacerTwip !== undefined) {
     return (
       <div
         className={`para para--spacer${selected ? ' is-selected' : ''}`}
         style={{ height: `${twipToPt(p.spacerTwip)}pt`, ...(pullUpPx > 0 ? { marginTop: `${-pullUpPx}px` } : {}) }}
         data-block-id={p.sourceBlockId}
-        title="作答留白"
+        title={p.editTarget?.field === 'content' ? '段后空行' : '作答留白'}
+        onContextMenu={p.editTarget?.field === 'content' ? openMenu : undefined}
         onClick={onSelect === undefined ? undefined : () => onSelect(p.sourceBlockId)}
       />
     )
@@ -236,14 +242,7 @@ export const DocParagraphView = memo(function DocParagraphView({
       data-block-id={p.sourceBlockId}
       data-anchor-index={p.anchorIndex}
       data-anchor-group={p.anchorGroup}
-      onContextMenu={
-        onBlockMenu === undefined
-          ? undefined
-          : (e) => {
-              e.preventDefault()
-              onBlockMenu(p.sourceBlockId, e.clientX, e.clientY)
-            }
-      }
+      onContextMenu={openMenu}
       onClick={
         onSelect === undefined
           ? undefined

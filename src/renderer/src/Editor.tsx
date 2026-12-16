@@ -430,7 +430,7 @@ function EditorBody({
   }, [inactive, panPreview, resetPreviewZoom, shortcuts, zoomPreviewIn, zoomPreviewOut])
   // 快捷窗口：右键内容（预览或大纲）弹出版式窗口，右键图片弹出图片窗口
   const [quickMenu, setQuickMenu] = useState<
-    | { kind: 'block'; blockId: string; x: number; y: number; stage?: boolean }
+    | { kind: 'block'; blockId: string; x: number; y: number; stage?: boolean; paragraphIndex?: number }
     | { kind: 'batch-questions'; blockIds: string[]; x: number; y: number }
     | { kind: 'figure'; blockId: string; subQuestionId?: string; figureIndex: number; list?: FigureListName; x: number; y: number }
     | { kind: 'option'; blockId: string; ref: OptionImageRef; x: number; y: number }
@@ -450,11 +450,11 @@ function EditorBody({
   }, [])
   // 在预览中右键：空间大，风格主题可以用更张扬的样式（stage）；大纲里右键保持紧凑的常规样式
   const openStageMenu = useCallback(
-    (blockId: string, x: number, y: number) => {
+    (blockId: string, x: number, y: number, paragraphIndex?: number) => {
       setSelectedBlockIds([])
       setSelectionAnchorId(outlineBlockIds.includes(blockId) ? blockId : null)
       dispatch({ type: 'select', blockId })
-      setQuickMenu({ kind: 'block', blockId, x, y, stage: true })
+      setQuickMenu({ kind: 'block', blockId, x, y, stage: true, paragraphIndex })
     },
     [dispatch, outlineBlockIds]
   )
@@ -946,6 +946,7 @@ function EditorBody({
         <BlockQuickMenu
           key={quickMenu.blockId}
           block={quickBlock}
+          paragraphIndex={quickMenu.paragraphIndex}
           {...(questionNumbers.get(quickBlock.id) !== undefined ? { number: questionNumbers.get(quickBlock.id)! } : {})}
           questionNumbers={questionNumbers}
           x={quickMenu.x}
