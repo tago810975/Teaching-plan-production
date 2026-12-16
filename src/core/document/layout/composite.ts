@@ -90,6 +90,16 @@ export function buildComposite(
     }))
     paras.push(...placeFigures(analysisParas, c.analysisFigures ?? [], c.id, 'analysis', key('anafig')))
     for (let i = start; i < paras.length; i++) paras[i]!.shaded = true
+    const hasFreeFloat =
+      c.figures.some((f) => f.placement === 'free') ||
+      c.items.some(
+        (it) =>
+          it.question.figures.some((f) => f.placement === 'free') ||
+          it.question.subQuestions.some((sq) => (sq.figures ?? []).some((f) => f.placement === 'free'))
+      )
+    if (hasFreeFloat && paras.length > start) {
+      paras[start]!.clearFloats = true
+    }
   }
 
   const spaceLines = variant === 'student' ? c.layout.studentSpaceLines : c.layout.teacherSpaceLines

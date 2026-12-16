@@ -1732,7 +1732,9 @@ function QuestionForm({
         {q.subQuestions.map((sq, i) => {
           const meta = [
             (sq.options?.length ?? 0) > 0 ? `${sq.options!.length} 个选项` : '',
-            (sq.figures?.length ?? 0) > 0 ? `${sq.figures!.length} 张插图` : ''
+            (sq.figures?.length ?? 0) > 0 ? `${sq.figures!.length} 张插图` : '',
+            (sq.studentSpaceLines ?? 0) > 0 ? `学案留${sq.studentSpaceLines}行` : '',
+            (sq.teacherSpaceLines ?? 0) > 0 ? `教案留${sq.teacherSpaceLines}行` : ''
           ]
             .filter(Boolean)
             .join(' · ')
@@ -2009,6 +2011,36 @@ function SubQuestionForm({
           </Field>
         </fieldset>
       )}
+
+      <fieldset className="group">
+        <legend>小问留白</legend>
+        <Field label="学生版后留白" hint="单位：行">
+          <NumberInput
+            label="学生版后留白"
+            value={sub.studentSpaceLines ?? 0}
+            onChange={(v) =>
+              updateSub((s) => {
+                if (v > 0) return { ...s, studentSpaceLines: v }
+                const { studentSpaceLines: _drop, ...rest } = s
+                return rest
+              })
+            }
+          />
+        </Field>
+        <Field label="教师版后留白" hint="单位：行">
+          <NumberInput
+            label="教师版后留白"
+            value={sub.teacherSpaceLines ?? 0}
+            onChange={(v) =>
+              updateSub((s) => {
+                if (v > 0) return { ...s, teacherSpaceLines: v }
+                const { teacherSpaceLines: _drop, ...rest } = s
+                return rest
+              })
+            }
+          />
+        </Field>
+      </fieldset>
     </>
   )
 }

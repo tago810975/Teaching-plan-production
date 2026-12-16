@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { buildDocument } from '@core/document/build'
+import { BODY_LINE_HEIGHT_TWIP } from '@core/document/styles'
 import { writeDocx } from '@core/export/docx-writer'
 import { formatQuestionForPrompt } from '@core/import/ai-analysis'
 import { importDocx } from '@core/import/import-docx'
@@ -380,5 +381,68 @@ describe('排版、导出、.tplan 往返与模型辅助函数', () => {
       answerPreview: ''
     })
     expect(promptText).toContain('（2）若地球表面重力加速度')
+  })
+
+  it('自由位置插图时，教案答案与解析首段标记 clearFloats 并写入 Word 清除环绕换行', async () => {
+    const png = await createAsset(readFileSync('test/fixtures/figure-enhance/第16题.png'), 'image/png')
+    const makeFreeQ = (placement: 'free' | 'right') => ({
+      ...createEmptyProject(),
+      blocks: [
+        {
+          id: 'q1',
+          type: 'question' as const,
+          question: createQuestion({
+            id: 'q1',
+            stem: [para('题目题干')],
+            figures: [{ assetId: png.id, widthEmu: 900000, heightEmu: 600000, placement, offsetXEmu: 100000, offsetYEmu: 100000 }],
+            answer: [para('A')],
+            analysis: [para('【解析】过程')]
+          })
+        }
+      ]
+    })
+
+    const freeIr = buildDocument(makeFreeQ('free'), 'teacher')
+    const ansPara = freeIr.paragraphs.find((p) => p.key === 'q1:ans0')!
+    expect(ansPara.clearFloats).toBe(true)
+
+    const rightIr = buildDocument(makeFreeQ('right'), 'teacher')
+    expect(rightIr.paragraphs.find((p) => p.key === 'q1:ans0')!.clearFloats).toBeUndefined()
+
+    const docxBytes = await writeDocx({ ir: freeIr, assets: { [png.id]: png }, title: '自由图教案', template: TEMPLATE })
+    const xml = await (await JSZip.loadAsync(docxBytes)).file('word/document.xml')!.async('string')
+    expect(xml).toContain('<w:br w:type="textWrapping" w:clear="all"/>')
+  })
+
+  it('小问单独设置 studentSpaceLines / teacherSpaceLines：排版、Word 导出与 .tplan v28 往返保留', async () => {
+    const q = createQuestion({
+      id: 'q1',
+      stem: [para('主干：')],
+      subQuestions: [
+        { id: 'sq1', content: [para('第一小问')], studentSpaceLines: 4, teacherSpaceLines: 2 },
+        { id: 'sq2', content: [para('第二小问')] }
+      ],
+      layout: { studentSpaceLines: 1, teacherSpaceLines: 0 }
+    })
+    const project = { ...createEmptyProject(), blocks: [{ id: 'q1', type: 'question' as const, question: q }] }
+
+    const stuIr = buildDocument(project, 'student')
+    const stuSpacer = stuIr.paragraphs.find((p) => p.key === 'q1:sub0-space')!
+    expect(stuSpacer.sourceBlockId).toBe('sq1')
+    expect(stuSpacer.spacerTwip).toBe(4 * BODY_LINE_HEIGHT_TWIP)
+    expect(stuIr.paragraphs.find((p) => p.key === 'q1:sub1-space')).toBeUndefined()
+
+    const teaIr = buildDocument(project, 'teacher')
+    const teaSpacer = teaIr.paragraphs.find((p) => p.key === 'q1:sub0-space')!
+    expect(teaSpacer.spacerTwip).toBe(2 * BODY_LINE_HEIGHT_TWIP)
+
+    const docxBytes = await writeDocx({ ir: stuIr, assets: {}, title: '小问留白', template: TEMPLATE })
+    const xml = await (await JSZip.loadAsync(docxBytes)).file('word/document.xml')!.async('string')
+    expect(xml).toContain(`w:line="${4 * BODY_LINE_HEIGHT_TWIP}"`)
+
+    const encoded = await encodeBundle({ project, assets: {} }, { appVersion: 'test' })
+    const decoded = await decodeBundle(encoded)
+    const decodedQ = (decoded.project.blocks[0] as QuestionBlock).question
+    expect(decodedQ.subQuestions[0]).toMatchObject({ studentSpaceLines: 4, teacherSpaceLines: 2 })
   })
 })

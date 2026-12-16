@@ -114,12 +114,13 @@ it('放缩圆双版及知识点汇总逐项比较 Word 内容，排除 ZIP 时�
   }
 })
 
-it.each([26, 27])('第 %i 版小问工程读取、保存为 27 版并重开', async version => {
+it.each([26, 27, 28])('第 %i 版小问工程读取、保存为 28 版并重开', async version => {
   const bundle = createEmptyBundle()
   const question = createQuestion({
     subQuestions: [{
       id: 'sub', content: [para('选择')],
-      ...(version === 27 ? { multiChoice: true, options: [{ label: 'A', content: para('甲') }] } : {})
+      ...(version >= 27 ? { multiChoice: true, options: [{ label: 'A', content: para('甲') }] } : {}),
+      ...(version >= 28 ? { studentSpaceLines: 4, teacherSpaceLines: 2 } : {})
     }]
   })
   bundle.project.blocks = [{ type: 'question', id: 'q', question }]
@@ -131,6 +132,6 @@ it.each([26, 27])('第 %i 版小问工程读取、保存为 27 版并重开', as
   expect(opened).toEqual(bundle)
   const saved = await encodeBundle(opened, { appVersion: 'test' })
   const manifest = await (await JSZip.loadAsync(saved)).file('manifest.json')!.async('string')
-  expect(JSON.parse(manifest).formatVersion).toBe(27)
+  expect(JSON.parse(manifest).formatVersion).toBe(28)
   expect(await decodeBundle(saved)).toEqual(bundle)
 })

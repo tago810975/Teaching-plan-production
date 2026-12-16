@@ -22,7 +22,7 @@ import { bodyBottomTwip, FOOTER_DISTANCE_TWIP } from '@core/document/header'
 import { DocParagraphView, type MathRun, type OptionImageHandlers, type ParagraphFocus } from './DocParagraphView'
 import type { FigureChangeHandler } from './FigureImage'
 import { PageHeaderView, PageWatermark } from './PageHeaderView'
-import { measureAndPaginate, PT_TO_PX } from './layout'
+import { groupMeasureParagraphs, measureAndPaginate, PT_TO_PX } from './layout'
 import { computeAltWheelPanDelta, computeCenteredZoomScroll, normalizeWheelDelta, type ViewportZoomSnapshot } from './zoom-scroll'
 
 /** 从大纲选中内容时，内容第一行在预览窗中的位置（自上而下的比例） */
@@ -366,8 +366,12 @@ export function Preview({
     <div className="preview" ref={scrollRef} onScroll={handleScroll}>
       <div className="preview-measure" aria-hidden="true">
         <div ref={measureRef} style={{ width: bodyStyle.width }}>
-          {ir.paragraphs.map((p) => (
-            <DocParagraphView key={p.key} paragraph={p} assetUrls={assetUrls} selected={false} />
+          {groupMeasureParagraphs(ir.paragraphs).map((group) => (
+            <div key={group.key} className="measure-group">
+              {group.paragraphs.map((p) => (
+                <DocParagraphView key={p.key} paragraph={p} assetUrls={assetUrls} selected={false} />
+              ))}
+            </div>
           ))}
         </div>
       </div>

@@ -213,6 +213,8 @@ export interface DocParagraph {
   floatingImages?: FloatingImage[]
   /** 锚定在本段的浮动表格（文字环绕，靠右） */
   floatingTables?: FloatingTable[]
+  /** 排在前面所有浮动插图的最下方（不与上方自由位置/右侧浮动图左右环绕） */
+  clearFloats?: boolean
   /**
    * 本段在属性面板中对应的输入框与段落，供“点击预览定位到编辑框”使用。
    * field 如 stem、answer、analysis、content、background、title、text、sub:1、option:2。

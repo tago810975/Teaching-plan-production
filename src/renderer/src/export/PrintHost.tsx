@@ -15,7 +15,7 @@ import type { Asset, Project } from '@core/model/types'
 import type { PdfRenderJob } from '@shared/ipc'
 import { useAssetUrls } from '../preview/assets'
 import { DocParagraphView } from '../preview/DocParagraphView'
-import { measureAndPaginate } from '../preview/layout'
+import { groupMeasureParagraphs, measureAndPaginate } from '../preview/layout'
 import { PageHeaderView, PageWatermark } from '../preview/PageHeaderView'
 import { StylesContext } from '../preview/styles-context'
 import { applyTemplateCatalog } from '../state/presetsStore'
@@ -195,8 +195,12 @@ export function PrintHost() {
         {activeLayout === null && (
           <div className="preview-measure" aria-hidden="true">
             <div ref={measureRef} style={{ width: bodyStyle.width }}>
-              {ir.paragraphs.map((p) => (
-                <DocParagraphView key={p.key} paragraph={p} assetUrls={assetUrls} selected={false} />
+              {groupMeasureParagraphs(ir.paragraphs).map((group) => (
+                <div key={group.key} className="measure-group">
+                  {group.paragraphs.map((p) => (
+                    <DocParagraphView key={p.key} paragraph={p} assetUrls={assetUrls} selected={false} />
+                  ))}
+                </div>
               ))}
             </div>
           </div>

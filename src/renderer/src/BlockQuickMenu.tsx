@@ -338,6 +338,27 @@ export function SubQuestionQuickMenu({
   const hasOptions = (sub.options?.length ?? 0) > 0
   const totalSubs = parent.question.subQuestions.length
   const titleText = `${parentNumber !== undefined && parentNumber !== '' ? `${parentNumber} ` : ''}小问 (${subQuestionNumber(parent.question, index)})`
+  const updateSub = (patch: Partial<{ optionColumns: OptionColumns; studentSpaceLines?: number; teacherSpaceLines?: number }>): void =>
+    dispatch({
+      type: 'update-block',
+      blockId: parent.id,
+      update: (b) =>
+        b.type === 'question'
+          ? {
+              ...b,
+              question: {
+                ...b.question,
+                subQuestions: b.question.subQuestions.map((s) => {
+                  if (s.id !== sub.id) return s
+                  const next = { ...s, ...patch }
+                  if (patch.studentSpaceLines === 0) delete next.studentSpaceLines
+                  if (patch.teacherSpaceLines === 0) delete next.teacherSpaceLines
+                  return next
+                })
+              }
+            }
+          : b
+    })
   return (
     <QuickPopover x={x} y={y} title={titleText} label="小问快捷菜单" onClose={onClose} stage={stage}>
       {hasOptions && (
@@ -350,25 +371,14 @@ export function SubQuestionQuickMenu({
               [2, '2 项'],
               [4, '4 项']
             ]}
-            onChange={(optionColumns) =>
-              dispatch({
-                type: 'update-block',
-                blockId: parent.id,
-                update: (b) =>
-                  b.type === 'question'
-                    ? {
-                        ...b,
-                        question: {
-                          ...b.question,
-                          subQuestions: b.question.subQuestions.map((s) => (s.id === sub.id ? { ...s, optionColumns } : s))
-                        }
-                      }
-                    : b
-              })
-            }
+            onChange={(optionColumns) => updateSub({ optionColumns })}
           />
         </Row>
       )}
+      <Row label="留白">
+        <Stepper label="教案" value={sub.teacherSpaceLines ?? 0} onChange={(teacherSpaceLines) => updateSub({ teacherSpaceLines })} />
+        <Stepper label="学案" value={sub.studentSpaceLines ?? 0} onChange={(studentSpaceLines) => updateSub({ studentSpaceLines })} />
+      </Row>
       <div className="quick-menu-actions">
         <button type="button" disabled={index <= 0} onClick={() => dispatch({ type: 'move-block', blockId: sub.id, delta: -1 })}>
           ↑ 上移

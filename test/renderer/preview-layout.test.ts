@@ -23,10 +23,11 @@ import { A4_PAGE } from '@core/document/units'
 import { createEmptyProject, createQuestion, newId, para } from '@core/model/factory'
 import { getPreset, layoutFromPreset } from '@core/presets'
 import { findSubQuestion } from '@core/model/sub-questions'
+import { SubQuestionQuickMenu } from '../../src/renderer/src/BlockQuickMenu'
 import { Inspector } from '../../src/renderer/src/panels/Inspector'
 import { Outline } from '../../src/renderer/src/panels/Outline'
 import { DocParagraphView } from '../../src/renderer/src/preview/DocParagraphView'
-import { validTableSplitRowIndices } from '../../src/renderer/src/preview/layout'
+import { groupMeasureParagraphs, measureAndPaginate, validTableSplitRowIndices } from '../../src/renderer/src/preview/layout'
 import { PageHeaderView } from '../../src/renderer/src/preview/PageHeaderView'
 import { StylesContext } from '../../src/renderer/src/preview/styles-context'
 
@@ -306,5 +307,131 @@ describe('预览段落排版细节与导出一致', () => {
     expect(inspHtml).toContain('<legend>小问插图</legend>')
     expect(inspHtml).toContain('<legend>小问选项</legend>')
     expect(inspHtml).toContain('<legend>选项排列</legend>')
+  })
+
+  it('测量区按内容块隔离浮动上下文（measureGroupKey / groupMeasureParagraphs / measureAndPaginate）', () => {
+    const project = createEmptyProject()
+    project.blocks = [
+      {
+        id: 'q1',
+        type: 'question',
+        question: createQuestion({
+          id: 'q1',
+          stem: [para('上一题题干')],
+          figures: [{ assetId: 'f1', widthEmu: 360000, heightEmu: 240000, placement: 'free', offsetXEmu: 100000, offsetYEmu: 100000 }],
+          subQuestions: [{ id: 'sq1', content: [para('第一小问')] }]
+        })
+      },
+      {
+        id: 'q2',
+        type: 'question',
+        question: createQuestion({
+          id: 'q2',
+          stem: [para('下一题题干')],
+          figures: [{ assetId: 'f2', widthEmu: 360000, heightEmu: 240000, placement: 'below' }]
+        })
+      }
+    ]
+    const ir = buildDocument(project, 'student')
+    const groups = groupMeasureParagraphs(ir.paragraphs)
+    expect(groups).toHaveLength(2)
+    expect(groups[0]!.paragraphs.map((p) => p.sourceBlockId)).toEqual(['q1', 'sq1'])
+    expect(groups[1]!.paragraphs.map((p) => p.sourceBlockId)).toEqual(['q2', 'q2'])
+
+    const makeEl = (offsetTop: number, offsetHeight: number, nextElementSibling: unknown = null) => ({
+      offsetTop,
+      offsetHeight,
+      nextElementSibling,
+      children: [] as unknown[],
+      classList: { contains: () => false },
+      getBoundingClientRect: () => ({ top: offsetTop, bottom: offsetTop + offsetHeight, height: offsetHeight, left: 0, right: 0, width: 0 }),
+      querySelector: () => null
+    })
+    const q1p0Next = makeEl(50, 30, null)
+    const q1p0 = makeEl(0, 50, q1p0Next)
+    const g0 = {
+      classList: { contains: (c: string) => c === 'measure-group' },
+      children: [q1p0, q1p0Next],
+      scrollHeight: 400 // 模拟自由浮动图溢出撑高了组容器，但不能影响末段高度
+    }
+    const q2p1 = makeEl(40, 60, null)
+    const q2p0 = makeEl(0, 40, q2p1)
+    const g1 = {
+      classList: { contains: (c: string) => c === 'measure-group' },
+      children: [q2p0, q2p1],
+      scrollHeight: 100
+    }
+    const fakeRoot = { children: [g0, g1], scrollHeight: 500 } as unknown as HTMLElement
+    const prevGCS = (globalThis as unknown as { getComputedStyle?: typeof getComputedStyle }).getComputedStyle
+    ;(globalThis as unknown as { getComputedStyle?: typeof getComputedStyle }).getComputedStyle = (() =>
+      ({ paddingTop: '0px', paddingBottom: '0px' }) as CSSStyleDeclaration) as typeof getComputedStyle
+    try {
+      const measured = measureAndPaginate(fakeRoot, ir, 14000)
+      expect(measured.heights).toEqual([50, 30, 40, 60])
+    } finally {
+      if (prevGCS === undefined) delete (globalThis as unknown as { getComputedStyle?: typeof getComputedStyle }).getComputedStyle
+      else (globalThis as unknown as { getComputedStyle?: typeof getComputedStyle }).getComputedStyle = prevGCS
+    }
+
+    const pageCss = readFileSync('src/renderer/src/styles/page.css', 'utf8')
+    expect(pageCss).toMatch(/\.measure-group\s*\{[^}]*display:\s*flow-root/)
+  })
+
+  it('clearFloats 渲染为 para--clear-floats 且样式明确清除浮动；小问属性面板与右键菜单展示留白设置', () => {
+    const html = renderPara({
+      key: 'q1:ans0',
+      sourceBlockId: 'q1',
+      style: 'answer',
+      clearFloats: true,
+      shaded: true,
+      runs: [{ kind: 'text', text: '【答案】A' }]
+    })
+    expect(html).toContain('para--clear-floats')
+
+    const pageCss = readFileSync('src/renderer/src/styles/page.css', 'utf8')
+    expect(pageCss).toMatch(/\.para--clear-floats\s*\{[^}]*clear:\s*both/)
+
+    const project = createEmptyProject()
+    project.blocks = [
+      {
+        id: 'q1',
+        type: 'question',
+        question: createQuestion({
+          id: 'q1',
+          stem: [para('如图所示')],
+          subQuestions: [{ id: 'sq1', content: [para('求速度')], studentSpaceLines: 3, teacherSpaceLines: 1 }]
+        })
+      }
+    ]
+    const located = findSubQuestion(project.blocks, 'sq1')!
+    const inspHtml = renderToStaticMarkup(
+      createElement(Inspector, {
+        block: null,
+        subQuestion: located,
+        header: null,
+        layout: null,
+        assetUrls: new Map<string, string>(),
+        dispatch: () => {},
+        revision: 0,
+        preset: getPreset(project.presetId)
+      })
+    )
+    expect(inspHtml).toContain('<legend>小问留白</legend>')
+    expect(inspHtml).toContain('学生版后留白')
+    expect(inspHtml).toContain('教师版后留白')
+
+    const menuHtml = renderToStaticMarkup(
+      createElement(SubQuestionQuickMenu, {
+        located,
+        parentNumber: '13.',
+        x: 100,
+        y: 100,
+        dispatch: () => {},
+        onClose: () => {}
+      })
+    )
+    expect(menuHtml).toContain('留白')
+    expect(menuHtml).toContain('教案')
+    expect(menuHtml).toContain('学案')
   })
 })

@@ -1,7 +1,7 @@
 /**
  * 预览与 PDF 打印共用的测量和分页逻辑。
  */
-import type { DocIR, DocTable } from '@core/document/ir'
+import type { DocIR, DocParagraph, DocTable } from '@core/document/ir'
 import { paginate, type PageSlice } from '@core/document/paginate'
 import { computeTocPageInfo, type PageMeta } from '@core/document/toc-pages'
 import { STYLE_SPECS } from '@core/document/styles'
@@ -58,6 +58,34 @@ export function measureTableRowBreaks(el: HTMLElement, rows: DocTable['rows']): 
   return entries
 }
 
+/** 段落所属的排版隔离组键：同一内容块（含其附属小问、选项、插图、答案等）归为同一组 */
+export function measureGroupKey(p: DocParagraph): string {
+  const colon = p.key.indexOf(':')
+  return colon === -1 ? p.sourceBlockId : p.key.slice(0, colon)
+}
+
+export interface MeasureGroup {
+  key: string
+  paragraphs: DocParagraph[]
+}
+
+/** 将连续属于同一内容块的段落归组，在测量区用独立 BFC 隔离各题的浮动插图 */
+export function groupMeasureParagraphs(paragraphs: readonly DocParagraph[]): MeasureGroup[] {
+  const groups: MeasureGroup[] = []
+  let lastGk: string | null = null
+  for (let i = 0; i < paragraphs.length; i++) {
+    const p = paragraphs[i]!
+    const gk = measureGroupKey(p)
+    if (lastGk === gk && groups.length > 0) {
+      groups[groups.length - 1]!.paragraphs.push(p)
+    } else {
+      groups.push({ key: `${gk}#${i}`, paragraphs: [p] })
+      lastGk = gk
+    }
+  }
+  return groups
+}
+
 /**
  * 测量隐藏测量区内各段高度并按正文区高度分页。
  * 与 Preview、PDF 打印窗口共用，保证预览与导出 PDF 的断行、分页完全一致。
@@ -67,14 +95,25 @@ export function measureAndPaginate(
   ir: DocIR,
   bodyHeightTwip: number
 ): { pages: PageSlice[][]; heights: number[]; pageMeta: PageMeta[]; blockPageNumbers: Map<string, number> } {
-  const els = Array.from(root.children) as HTMLElement[]
+  const rootChildren = Array.from(root.children) as HTMLElement[]
+  const grouped = rootChildren.length > 0 && rootChildren[0]!.classList.contains('measure-group')
+  const els = grouped ? rootChildren.flatMap((g) => Array.from(g.children) as HTMLElement[]) : rootChildren
   const bottom = root.scrollHeight
   const styles = ir.styles ?? STYLE_SPECS
   const tableBreakMap = new Map<number, { totalRows: number; breaks: Array<{ row: number; y: number }> }>()
   const items = ir.paragraphs.map((p, i) => {
     const el = els[i]
-    const top = el?.offsetTop ?? 0
-    const next = els[i + 1]?.offsetTop ?? bottom
+    let height = 0
+    if (el !== undefined) {
+      if (grouped) {
+        const nextSibling = el.nextElementSibling as HTMLElement | null
+        height = nextSibling !== null ? nextSibling.offsetTop - el.offsetTop : el.offsetHeight
+      } else {
+        const top = el.offsetTop
+        const next = els[i + 1]?.offsetTop ?? bottom
+        height = next - top
+      }
+    }
     const cs = el === undefined ? null : getComputedStyle(el)
     const spaceAfter = cs === null ? 0 : parseFloat(cs.paddingBottom) || 0
     const spaceBefore = cs === null ? 0 : parseFloat(cs.paddingTop) || 0
@@ -102,7 +141,7 @@ export function measureAndPaginate(
       minLines = 1
     }
     return {
-      height: next - top,
+      height,
       spaceAfter,
       spaceBefore,
       keepNext: p.keepNext,

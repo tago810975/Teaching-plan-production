@@ -292,6 +292,17 @@ export function buildQuestion(
     const list = belowItem.get(i)
     if (list !== undefined) for (const ip of imageParagraphs(key(`fig-sub${i}`), list, blockId)) push(ip)
     for (const k of belowItemTables.get(i) ?? []) push(tablePara(k, `tbl-sub${i}-`, false))
+
+    const sqSpaceLines = variant === 'student' ? (sq.studentSpaceLines ?? 0) : (sq.teacherSpaceLines ?? 0)
+    if (sqSpaceLines > 0) {
+      paras.push({
+        key: key(`sub${i}-space`),
+        sourceBlockId: sq.id,
+        style: 'body',
+        runs: [],
+        spacerTwip: Math.round(sqSpaceLines * BODY_LINE_HEIGHT_TWIP)
+      })
+    }
   })
 
   if (belowAll.length > 0) for (const ip of imageParagraphs(key('fig-all'), belowAll, blockId)) push(ip)
@@ -353,6 +364,13 @@ export function buildQuestion(
     }))
     paras.push(...placeFigures(analysisParas, q.analysisFigures ?? [], blockId, 'analysis', key('anafig')))
     for (let i = teacherStart; i < paras.length; i++) paras[i]!.shaded = true
+    // 题目存在自由位置插图时，教案中的答案与解析统一从图片最下方起排，不与插图左右环绕
+    const hasFreeFloat =
+      q.figures.some((f) => f.placement === 'free') ||
+      q.subQuestions.some((sq) => (sq.figures ?? []).some((f) => f.placement === 'free'))
+    if (hasFreeFloat && paras.length > teacherStart) {
+      paras[teacherStart]!.clearFloats = true
+    }
   }
 
   // 作答留白：在题目末尾追加一个固定高度的空段落。
@@ -378,7 +396,7 @@ export function buildQuestion(
       allowTableSplit && !keepAll && p.runs.length === 1 && p.runs[0]!.kind === 'table' && p.label === undefined
     if (i < keptCount) {
       if (!isSplittableTable) p.keepLines = true
-      if (i < keptCount - 1 && (keepAll || (p.style !== 'option' && !isSplittableTable))) p.keepNext = true
+      if (i < keptCount - 1 && (keepAll || (p.style !== 'option' && !isSplittableTable && p.spacerTwip === undefined))) p.keepNext = true
     }
     if (nextIsSpacer) p.keepNext = true
   })

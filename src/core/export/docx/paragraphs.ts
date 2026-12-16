@@ -11,6 +11,15 @@ import { renderRun, textRun } from './runs'
 import { drawing } from './images'
 
 export function renderParagraph(ctx: ExportContext, p: DocParagraph): string {
+  // 需要位于前面浮动插图最下方时，先写一段仅含清除环绕换行符的极小正文段，再输出当前段落（保证灰底与满栏宽从图底以下开始）
+  if (p.clearFloats === true) {
+    const { clearFloats: _cf, ...rest } = p
+    const bodyStyleId = ctx.styleIds.get(STYLE_SPECS.body.wordStyleName)
+    const pStyle = bodyStyleId !== undefined ? `<w:pStyle w:val="${bodyStyleId}"/>` : ''
+    const keepNext = p.keepNext === true || p.shaded === true ? '<w:keepNext/>' : ''
+    const clearPara = `<w:p><w:pPr>${pStyle}${keepNext}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="textWrapping" w:clear="all"/></w:r></w:p>`
+    return clearPara + renderParagraph(ctx, rest)
+  }
   // 右侧环绕的表格：Word 的浮动表格写在锚定段落之前（垂直位置相对其后的段落）
   if ((p.floatingTables ?? []).length > 0) {
     const { floatingTables, ...rest } = p

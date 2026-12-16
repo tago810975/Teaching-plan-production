@@ -189,6 +189,7 @@ export const DocParagraphView = memo(function DocParagraphView({
     // 字体：段落自身的字体，否则样式的字体（与导出、模板一致）
     `font-${p.font ?? spec.fontRole}`,
     p.shaded === true ? 'para--shaded' : '',
+    p.clearFloats === true ? 'para--clear-floats' : '',
     p.tocEntry !== undefined ? 'para--toc-entry' : '',
     // 题干表格“题干下方”：靠左（与导出一致，缩进与题干对齐）；“居中”时居中
     p.editTarget?.field === 'tables' && p.align !== 'center' ? 'para--table-left' : '',

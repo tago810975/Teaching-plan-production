@@ -205,6 +205,10 @@ export interface SubQuestion {
   optionStops?: OptionStops
   /** 小问是否为多选题 */
   multiChoice?: boolean
+  /** 学生版小问后留白（作答空间），单位：行（按正文行高折算） */
+  studentSpaceLines?: number
+  /** 教师版小问后留白，单位：行 */
+  teacherSpaceLines?: number
 }
 
 export type KeepTogether = 'auto' | 'always' | 'never'

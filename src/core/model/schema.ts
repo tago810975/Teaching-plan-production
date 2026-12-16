@@ -164,7 +164,9 @@ const question = z.object({
       figures: z.array(figure).optional(),
       optionColumns: z.union([z.literal('auto'), z.literal(1), z.literal(2), z.literal(4)]).optional(),
       optionStops: optionStops.optional(),
-      multiChoice: z.boolean().optional()
+      multiChoice: z.boolean().optional(),
+      studentSpaceLines: z.number().min(0).optional(),
+      teacherSpaceLines: z.number().min(0).optional()
     })
   ),
   answer: richText,

@@ -10,7 +10,7 @@ import { STYLE_SPECS } from '@core/document/styles'
 import { contentWidthTwip, twipToPt } from '@core/document/units'
 import type { ProjectBundle, Variant } from '@core/model/types'
 import { DocParagraphView } from '../preview/DocParagraphView'
-import { measureAndPaginate } from '../preview/layout'
+import { groupMeasureParagraphs, measureAndPaginate } from '../preview/layout'
 import { StylesContext } from '../preview/styles-context'
 
 async function waitImages(root: HTMLElement): Promise<void> {
@@ -68,8 +68,14 @@ export async function measureTocPageNumbersForVariants(
               },
               style: { width: `${twipToPt(contentWidthTwip(ir.page))}pt` }
             },
-            ir.paragraphs.map((p) =>
-              createElement(DocParagraphView, { key: p.key, paragraph: p, assetUrls: urls, selected: false })
+            groupMeasureParagraphs(ir.paragraphs).map((group) =>
+              createElement(
+                'div',
+                { key: group.key, className: 'measure-group' },
+                group.paragraphs.map((p) =>
+                  createElement(DocParagraphView, { key: p.key, paragraph: p, assetUrls: urls, selected: false })
+                )
+              )
             )
           )
         )

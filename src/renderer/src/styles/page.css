@@ -46,6 +46,11 @@
   pointer-events: none;
 }
 
+/* 测量区按内容块隔离浮动上下文，防止上一题的浮动插图溢出并挤压下一题的实测宽度 */
+.measure-group {
+  display: flow-root;
+}
+
 .preview-pages {
   display: flex;
   flex-direction: column;
@@ -191,6 +196,9 @@
 }
 .page .para--shaded:hover {
   background-color: #e1e4e8;
+}
+.para--clear-floats {
+  clear: both;
 }
 
 .para-label--hanging {
