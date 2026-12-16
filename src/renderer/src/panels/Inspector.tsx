@@ -8,7 +8,8 @@ import { useOpenFormulaEditor } from '../formula/context'
 import { FieldFocusContext, useFieldFocus } from './fieldFocus'
 import { fromEditable, paragraphFromEditable, paragraphToEditable, toEditable } from '@core/model/markup'
 import { createKnowledge, createQuestion, isBlockIncludedInToc, newId, plainText, tocHeadingText } from '@core/model/factory'
-import { setParagraphFormat } from '@core/model/paragraph-format'
+import { paragraphLayout, setParagraphFormat, setParagraphLayout } from '@core/model/paragraph-format'
+import type { ParagraphBlock } from '@core/model/types'
 import { SECTION_ICON_HEIGHT_EMU } from '@core/model/lesson-modules'
 import { createAsset } from '@core/project-file/codec'
 import { FigureList } from './FigureList'
@@ -199,6 +200,10 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
           />
         ) : block.type === 'paragraph' ? (
           <>
+            <BodyLayoutFields
+              block={block}
+              update={fn => update(b => b.type === 'paragraph' ? fn(b) : b)}
+            />
             <Field
               label="内容"
               aside={
@@ -231,10 +236,12 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
                 灰色底纹（注释框）
               </label>
             </Field>
-            <ParagraphSettings
-              content={block.content.length ? block.content : [{ inlines: [] }]}
-              onUpdateContent={(fn) => update((b) => (b.type === 'paragraph' ? { ...b, content: fn(b.content) } : b))}
-            />
+            {block.content.length > 1 && (
+              <ParagraphSettings
+                content={block.content}
+                onUpdateContent={(fn) => update((b) => (b.type === 'paragraph' ? { ...b, content: fn(b.content) } : b))}
+              />
+            )}
             <Field label="显示版本" hint="如“新试听学生操作指南”只在教案中显示，学案不导出">
               <Segmented<'both' | 'teacher' | 'student'>
                 value={block.onlyIn ?? 'both'}
@@ -1352,6 +1359,45 @@ function KnowledgeForm({
         </p>
       </fieldset>
     </>
+  )
+}
+
+function BodyLayoutFields({ block, update }: {
+  block: ParagraphBlock
+  update: (fn: (current: ParagraphBlock) => ParagraphBlock) => void
+}) {
+  const { pageBreakBefore, spaceAfterLines } = paragraphLayout(block)
+  const multiple = block.content.length > 1
+  return (
+    <fieldset className="group">
+      <legend>正文版式</legend>
+      <Checkbox
+        label="从新的一页开始"
+        checked={pageBreakBefore}
+        onChange={checked => update(b => setParagraphLayout(b, { pageBreakBefore: checked }))}
+      />
+      <Field label="段后空行" hint={multiple ? '整块正文从首段换页，空行加在最后一段之后。' : undefined}>
+        <NumberInput
+          label="正文段后空行"
+          max={40}
+          value={spaceAfterLines}
+          onChange={lines => update(b => setParagraphLayout(b, { spaceAfterLines: lines }))}
+        />
+      </Field>
+      {!multiple && (
+        <Field label="首行缩进">
+          <NumberInput
+            label="第 1 段首行缩进"
+            max={20}
+            unit="格"
+            value={block.content[0]?.format?.firstLineChars ?? 0}
+            onChange={firstLineChars => update(b => ({
+              ...b, content: setParagraphFormat(b.content, 0, { firstLineChars })
+            }))}
+          />
+        </Field>
+      )}
+    </fieldset>
   )
 }
 

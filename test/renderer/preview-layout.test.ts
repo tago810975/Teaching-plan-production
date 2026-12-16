@@ -215,6 +215,35 @@ describe('预览段落排版细节与导出一致', () => {
     expect(tailHtml).toContain('padding-top:0pt')
   })
 
+  it('空正文和单段正文直接显示换页、段后空行和缩进，不重复显示逐段控件', () => {
+    for (const content of [[], [para('正文')]]) {
+      const html = renderToStaticMarkup(createElement(Inspector, {
+        block: { id: 'body', type: 'paragraph', content },
+        header: null, layout: null, assetUrls: new Map(), dispatch: () => {}, revision: 0
+      }))
+      expect(html).toContain('<legend>正文版式</legend>')
+      expect(html.indexOf('正文版式')).toBeLessThan(html.indexOf('<textarea'))
+      expect(html.match(/从新的一页开始/g)).toHaveLength(1)
+      expect(html).toContain('aria-label="正文段后空行（行）"')
+      expect(html).toContain('aria-label="第 1 段首行缩进（格）"')
+    }
+  })
+
+  it('多段正文的整块设置回显首段换页和末段空行，同时保留逐段控制', () => {
+    const html = renderToStaticMarkup(createElement(Inspector, {
+      block: { id: 'body', type: 'paragraph', content: [
+        { ...para('开头'), format: { pageBreakBefore: true, spaceAfterLines: 1 } },
+        { ...para('结尾'), format: { spaceAfterLines: 4 } }
+      ] },
+      header: null, layout: null, assetUrls: new Map(), dispatch: () => {}, revision: 0
+    }))
+    const group = html.split('<legend>正文版式</legend>')[1]?.split('</fieldset>')[0]
+    expect(group).toMatch(/type="checkbox"[^>]*checked/)
+    expect(group).toMatch(/aria-label="正文段后空行（行）"[^>]*value="4"/)
+    expect(html).toContain('第 1 段之后空行')
+    expect(html).toContain('第 2 段之后空行')
+  })
+
   it('版式设置面板渲染“表格”跨页分组并按预设回显默认值', () => {
     const project = createEmptyProject()
     const defaultPreset = getPreset(project.presetId)
