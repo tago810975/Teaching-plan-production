@@ -336,7 +336,7 @@ describe('主题学案图标配色与首页 Word 文件开关', () => {
         createElement(HomeScreen, {
           openPaths: [],
           onOpen: noop,
-          onOpenOther: noop,
+          onOpenOther: async () => false,
           onNew: noop,
           onOpenDemo: noop,
           onRename: async () => null,
@@ -350,6 +350,7 @@ describe('主题学案图标配色与首页 Word 文件开关', () => {
 
     expect(html).toContain('class="checkbox home-word-toggle"')
     expect(html).toContain('显示 Word 文件')
+    expect(html).toContain('按打开时间')
   })
 
   it('CreateFromDocxDialog 渲染生成位置选择器并正确提取 Word 所在目录', () => {

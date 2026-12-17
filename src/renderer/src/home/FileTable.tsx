@@ -24,6 +24,7 @@ export interface FileItem {
   error?: string
   questionCount?: number
   modifiedAt?: string
+  openedAt?: string
   /** “最近”或分组中显示的位置 */
   location?: string
   /** 只在最近打开记录中（不在教学案库里），可以从列表中移除 */
@@ -75,9 +76,11 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
 
   const showGroupsCol = activeGroupName === undefined
   const colCount = 4 + (showGroupsCol ? 1 : 0) + (showLocation ? 1 : 0)
+  const timeField = sort?.field === 'openedAt' ? 'openedAt' : 'modifiedAt'
+  const timeLabel = timeField === 'openedAt' ? '打开时间' : '修改时间'
   const sections = useMemo(
-    () => (sort?.field === 'modifiedAt' ? groupByTimeDistribution(items) : [{ key: 'all', label: '', items }]),
-    [items, sort?.field]
+    () => (sort && sort.field !== 'name' ? groupByTimeDistribution(items, new Date(), timeField) : [{ key: 'all', label: '', items }]),
+    [items, sort?.field, timeField]
   )
   const orderedItems = useMemo(() => sections.flatMap((s) => s.items), [sections])
   const orderedPaths = useMemo(() => orderedItems.map((i) => i.path), [orderedItems])
@@ -384,10 +387,10 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
               {onSortChange !== undefined ? (
                 <button
                   type="button"
-                  className={`home-sort-btn${sort?.field === 'modifiedAt' ? ' is-sorted' : ''}`}
-                  onClick={() => onSortChange('modifiedAt')}
+                  className={`home-sort-btn${sort?.field === timeField ? ' is-sorted' : ''}`}
+                  onClick={() => onSortChange(timeField)}
                 >
-                  修改时间<span className="home-sort-arrow">{sortArrow('modifiedAt')}</span>
+                  {timeLabel}<span className="home-sort-arrow">{sortArrow(timeField)}</span>
                 </button>
               ) : (
                 '修改时间'
@@ -402,7 +405,7 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
         <tbody>
           {sections.map((section) => (
             <Fragment key={section.key}>
-              {sort?.field === 'modifiedAt' && section.label !== '' && (
+              {sort?.field !== 'name' && section.label !== '' && (
                 <tr className="home-time-group">
                   <td colSpan={colCount}>
                     <span className="home-time-group-label">{section.label}</span>
@@ -493,7 +496,7 @@ export function FileTable({ items, actions, showLocation, emptyText, activeGroup
                       </td>
                     )}
                     <td className="num">{item.questionCount ?? ''}</td>
-                    <td className="nowrap">{item.modifiedAt === undefined ? '' : formatTime(item.modifiedAt)}</td>
+                    <td className="nowrap">{item[timeField] === undefined ? '' : formatTime(item[timeField])}</td>
                     {showLocation && (
                       <td className="home-row-path" title={item.path}>
                         {item.location}

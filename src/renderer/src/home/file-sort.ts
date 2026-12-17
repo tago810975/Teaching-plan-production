@@ -1,9 +1,9 @@
 /**
- * 首页文档列表的排序（按名称 / 按最后修改时间）与修改时间分布分组纯函数。
+ * 首页文档列表的排序（按名称 / 修改时间 / 打开时间）与修改时间分布分组纯函数。
  */
 import type { FileItem } from './FileTable'
 
-export type SortField = 'name' | 'modifiedAt'
+export type SortField = 'name' | 'modifiedAt' | 'openedAt'
 export type SortDir = 'asc' | 'desc'
 
 export interface FileSort {
@@ -21,6 +21,7 @@ const COLLATOR = new Intl.Collator('zh-CN', { numeric: true })
 const DAY_MS = 86_400_000
 
 export const HOME_SORT_STORAGE_KEY = 'home.fileSort'
+export const RECENT_SORT: FileSort = { field: 'openedAt', dir: 'desc' }
 export const DEFAULT_HOME_SORT: FileSort = { field: 'modifiedAt', dir: 'desc' }
 
 export function parseSavedFileSort(raw: string | null): FileSort | null {
@@ -95,8 +96,11 @@ export function sortFileItems(items: FileItem[], sort: FileSort): FileItem[] {
       return compareByName(a, b) * (sort.dir === 'desc' ? -1 : 1)
     }
 
-    const ta = validTimestamp(a.modifiedAt)
-    const tb = validTimestamp(b.modifiedAt)
+    const ta = validTimestamp(a[sort.field])
+    const tb = validTimestamp(b[sort.field])
+    if (sort.field === 'openedAt' && ta === null && tb === null) {
+      return (validTimestamp(b.modifiedAt) ?? 0) - (validTimestamp(a.modifiedAt) ?? 0) || compareByName(a, b)
+    }
     if (ta === null && tb === null) return compareByName(a, b)
     if (ta === null) return 1
     if (tb === null) return -1
@@ -115,8 +119,8 @@ function bucketForTime(iso: string | undefined, startOfToday: number): { key: st
   return { key: 'older', label: '更早' }
 }
 
-/** 按最后修改时间把文档分成“今天 / 昨天 / 近 7 天 / 近 30 天 / 更早”，保持原排序顺序 */
-export function groupByTimeDistribution(sortedItems: FileItem[], now: Date = new Date()): FileSection[] {
+/** 按打开或修改时间把文档分成“今天 / 昨天 / 近 7 天 / 近 30 天 / 更早”，保持原排序顺序 */
+export function groupByTimeDistribution(sortedItems: FileItem[], now: Date = new Date(), field: 'modifiedAt' | 'openedAt' = 'modifiedAt'): FileSection[] {
   const folders: FileItem[] = []
   const files: FileItem[] = []
   for (const item of sortedItems) {
@@ -132,7 +136,9 @@ export function groupByTimeDistribution(sortedItems: FileItem[], now: Date = new
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const byKey = new Map<string, FileSection>()
   for (const item of files) {
-    const { key, label } = bucketForTime(item.modifiedAt, startOfToday)
+    const { key, label } = field === 'openedAt' && validTimestamp(item.openedAt) === null
+      ? { key: 'library', label: '其他教学案' }
+      : bucketForTime(item[field], startOfToday)
     let sec = byKey.get(key)
     if (sec === undefined) {
       sec = { key, label, items: [] }

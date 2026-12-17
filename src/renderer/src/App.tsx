@@ -305,7 +305,7 @@ export function App() {
           kbSaveNonce={kbSaveNonce}
           onOpen={(path, focusBlockId) => void files.openAt(path, focusBlockId)}
           onOpenBundle={(bundle, path) => files.openBundle(bundle, path)}
-          onOpenOther={() => void files.openProject()}
+          onOpenOther={files.openProject}
           onNew={files.newProject}
           onOpenDemo={() => void openDemo()}
           onRename={files.renamePath}

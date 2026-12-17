@@ -16,8 +16,8 @@ export interface WorkspaceFiles {
   createProject(title: string, dir: string | null, presetId: string): Promise<void>
   /** 打开文件：已在某个标签页中打开时切换过去；可选定位到指定 blockId */
   openAt(filePath: string, focusBlockId?: string): Promise<void>
-  /** 用“打开”对话框选择文件 */
-  openProject(): Promise<void>
+  /** 成功打开且计入最近记录时返回 true */
+  openProject(): Promise<boolean>
   /** 打开内存中的教学案（示例、从 Word 新建） */
   openBundle(bundle: ProjectBundle, filePath: string | null, isKbPaper?: boolean): void
   /** 关闭标签页；有未保存的修改时询问。返回是否已关闭 */
@@ -95,7 +95,11 @@ export function useWorkspaceFiles(ws: Workspace, dispatch: Dispatch<WorkspaceAct
   const openProject = useCallback(async () => {
     const result = await window.api.openProject()
     if (!result.ok) setError(result.error)
-    else if (result.value !== null) openBundle(result.value.bundle, result.value.filePath, result.value.isKbPaper)
+    else if (result.value !== null) {
+      openBundle(result.value.bundle, result.value.filePath, result.value.isKbPaper)
+      return !result.value.isKbPaper
+    }
+    return false
   }, [openBundle])
 
   const save = useCallback(

@@ -33,6 +33,7 @@ import { ExtractSectionsDialog } from '../ExtractSectionsDialog'
 import { ExportDialog, ExportDoneNotice } from '../export/ExportDialog'
 import {
   DEFAULT_HOME_SORT,
+  RECENT_SORT,
   filterFileItems,
   readSavedFileSort,
   sortFileItems,
@@ -61,7 +62,7 @@ interface Props {
   kbSaveNonce?: number
   onOpen: (filePath: string, focusBlockId?: string) => void
   onOpenBundle?: (bundle: ProjectBundle, filePath: string | null) => void
-  onOpenOther: () => void
+  onOpenOther: () => Promise<boolean>
   onNew: () => void
   onOpenDemo: () => void
   onRename: (filePath: string, newStem: string) => Promise<string | null>
@@ -144,7 +145,11 @@ export function HomeScreen({ active = true, openPaths, kbSaveNonce = 0, onOpen, 
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
   }, [])
-  const [sort, setSort] = useState<FileSort>(() => readSavedFileSort() ?? DEFAULT_HOME_SORT)
+  const [fileSort, setSort] = useState<FileSort>(() => readSavedFileSort() ?? DEFAULT_HOME_SORT)
+  const [recentSort, setRecentSort] = useState<FileSort>(RECENT_SORT)
+  const sort = view.kind === 'recent' ? recentSort : fileSort
+  const mainRef = useRef<HTMLElement>(null)
+  const refreshId = useRef(0)
   const [showWordFiles, setShowWordFiles] = useState<boolean>(() => readShowWordFiles())
   const toggleShowWordFiles = useCallback((show: boolean) => {
     setShowWordFiles(show)
@@ -191,7 +196,9 @@ export function HomeScreen({ active = true, openPaths, kbSaveNonce = 0, onOpen, 
   }, [])
 
   const refresh = useCallback(async () => {
+    const id = ++refreshId.current
     const [projRes, nextOrg] = await Promise.all([window.api.listProjects(), window.api.getHomeOrganization()])
+    if (id !== refreshId.current) return
     if (projRes.ok) setListing(projRes.value)
     else setError(projRes.error)
     setOrg(nextOrg)
@@ -240,12 +247,16 @@ export function HomeScreen({ active = true, openPaths, kbSaveNonce = 0, onOpen, 
     if (v.kind === 'group') setGroupFiles(null)
     if (v.kind !== view.kind && readSavedFileSort() === null) {
       if (v.kind === 'folder') setSort({ field: 'name', dir: 'asc' })
-      else if (v.kind === 'recent' || v.kind === 'group') setSort({ field: 'modifiedAt', dir: 'desc' })
+      else if (v.kind === 'group') setSort({ field: 'modifiedAt', dir: 'desc' })
     }
     setView(v)
   }
 
   const handleSortChange = (field: SortField): void => {
+    if (view.kind === 'recent') {
+      setRecentSort(prev => toggleSort(prev, field))
+      return
+    }
     setSort((prev) => {
       const next = toggleSort(prev, field)
       writeSavedFileSort(next)
@@ -552,7 +563,14 @@ export function HomeScreen({ active = true, openPaths, kbSaveNonce = 0, onOpen, 
         onView={go}
         onNew={onNew}
         onCreateFromDocx={() => onCreateFromDocx()}
-        onOpenOther={onOpenOther}
+        onOpenOther={async () => {
+          if (!await onOpenOther()) return
+          // 文件选择框关闭时触发的焦点刷新可能早于最近记录写入。
+          refreshId.current++
+          go({ kind: 'recent' })
+          setRecentSort(RECENT_SORT)
+          if (mainRef.current) mainRef.current.scrollTop = 0
+        }}
         onTemplates={() => setTemplatesOpen(true)}
         onSettings={() => setSettingsOpen(true)}
         onPinFolder={(dirPath) => void pinFolder(dirPath)}
@@ -584,7 +602,7 @@ export function HomeScreen({ active = true, openPaths, kbSaveNonce = 0, onOpen, 
         }}
       />
 
-      <main className="home-main">
+      <main ref={mainRef} className="home-main">
         {view.kind === 'kb' ? (
           <KbView
             refreshNonce={kbRefreshNonce}
@@ -621,6 +639,16 @@ export function HomeScreen({ active = true, openPaths, kbSaveNonce = 0, onOpen, 
           {view.kind !== 'groups-overview' && (
             <>
               <div className="segmented home-sort" role="group" aria-label="排序方式">
+                {view.kind === 'recent' && (
+                  <button
+                    type="button"
+                    className={sort.field === 'openedAt' ? 'is-active' : undefined}
+                    title="按最近打开时间排序"
+                    onClick={() => handleSortChange('openedAt')}
+                  >
+                    按打开时间{sortIcon('openedAt')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className={sort.field === 'name' ? 'is-active' : undefined}
@@ -934,6 +962,7 @@ function fromListItem(item: ProjectListItem, libraryDir: string): FileItem {
     ...(item.error !== undefined ? { error: item.error } : {}),
     ...(item.summary !== undefined ? { questionCount: item.summary.questionCount } : {}),
     ...(item.modifiedAt !== undefined ? { modifiedAt: item.modifiedAt } : {}),
+    openedAt: item.openedAt,
     location: item.inLibrary ? relativeToLibrary(item.filePath, libraryDir) : parentDir(item.filePath),
     recentOnly: !item.inLibrary
   }

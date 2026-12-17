@@ -4,6 +4,7 @@ import {
   filterFileItems,
   groupByTimeDistribution,
   HOME_SORT_STORAGE_KEY,
+  RECENT_SORT,
   readSavedFileSort,
   sortFileItems,
   toggleSort,
@@ -130,4 +131,17 @@ describe('首页文件排序与修改时间分布', () => {
     store.set(HOME_SORT_STORAGE_KEY, JSON.stringify({ field: 'unknown', dir: 'asc' }))
     expect(readSavedFileSort(mockStorage)).toBeNull()
   })
+})
+
+it('最近按打开时间分组，未修改的旧学案排在今天，未打开的库文件单列', () => {
+  const old = item({ path: 'a', name: '旧学案', modifiedAt: '2020-01-01', openedAt: '2026-12-16T09:00:00' })
+  const yesterday = item({ path: 'b', name: '昨天', openedAt: '2026-12-15T12:00:00' })
+  const library = item({ path: 'c', name: '库文件', modifiedAt: '2026-12-16T10:00:00' })
+  const sorted = sortFileItems([library, yesterday, old], RECENT_SORT)
+  expect(groupByTimeDistribution(sorted, new Date(2026, 11, 16), 'openedAt')).toMatchObject([
+    { key: 'today', items: [old] },
+    { key: 'yesterday', items: [yesterday] },
+    { key: 'library', items: [library] }
+  ])
+  expect(sortFileItems(sorted, { field: 'modifiedAt', dir: 'desc' })[0]).toBe(library)
 })
