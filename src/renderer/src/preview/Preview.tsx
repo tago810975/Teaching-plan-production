@@ -107,8 +107,7 @@ export function Preview({
     blockPageNumbers: Map<string, number>
   } | null>(null)
   const [fontsReady, setFontsReady] = useState(false)
-  const [fitZoom, setFitZoom] = useState(1)
-  const zoom = Math.max(0.1, fitZoom * (Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1))
+  const [fitWidth, setFitWidth] = useState(0)
 
   // 选项图片“全部一起缩放”的拖动过程：哪道题、当前比例。松开后由工程数据接手
   const [groupDraft, setGroupDraft] = useState<{ blockId: string; scale: number } | null>(null)
@@ -133,6 +132,8 @@ export function Preview({
   const bodyHeightTwip = page.heightTwip - ir.bodyTopTwip - bodyBottomTwip(page)
   const pageWidthPt = twipToPt(page.widthTwip)
   const pageHeightPt = twipToPt(page.heightTwip)
+  const fitZoom = fitWidth > 0 ? Math.min(1.5, Math.max(0.4, (fitWidth - 64) / (pageWidthPt * PT_TO_PX))) : 1
+  const zoom = Math.max(0.1, fitZoom * (Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1))
 
   useEffect(() => {
     void document.fonts.ready.then(() => setFontsReady(true))
@@ -158,17 +159,15 @@ export function Preview({
     if (el === null) return
     const fit = (contentWidth: number): void => {
       if (contentWidth <= 0) return
-      const pagePx = pageWidthPt * PT_TO_PX
-      const next = Math.min(1.5, Math.max(0.4, (contentWidth - 64) / pagePx))
-      // 只在变化明显时更新，避免亚像素抖动引起的反复重排
-      setFitZoom((z) => (Math.abs(z - next) < 0.002 ? z : next))
+      // 即便自适应比例已到上下限，窗格宽度变化时仍要重新计算水平中心。
+      setFitWidth(Math.round(contentWidth))
     }
     const style = getComputedStyle(el)
     fit(el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
     const observer = new ResizeObserver(([entry]) => fit(entry?.contentRect.width ?? 0))
     observer.observe(el)
     return () => observer.disconnect()
-  }, [pageWidthPt])
+  }, [])
 
   // 在大纲中选中（或新添加）内容时，把它的第一行滚动到预览窗约 20% 高度处（靠上，便于往下查看整题）；
   // 到了文档开头或末尾滚不动时，尽量靠近。
@@ -218,27 +217,17 @@ export function Preview({
     container.scrollBy({ left: panRequest.deltaX, behavior: 'smooth' })
   }, [panRequest])
 
-  // 还原默认比例时水平居中滚动位置
-  useEffect(() => {
-    if (resetScrollNonce === 0) return
-    const container = scrollRef.current
-    if (container !== null) {
-      const nextLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2)
-      container.scrollLeft = nextLeft
-      if (viewportSnapRef.current !== null) viewportSnapRef.current.scrollLeft = nextLeft
-    }
-  }, [resetScrollNonce])
-
-  // 中心放大：缩放比例变化后，保持视口水平中心与垂直中心对应的页面位置不动
+  // 首次排版时水平居中，之后记住用户平移的位置。
   const viewportSnapRef = useRef<ViewportZoomSnapshot | null>(null)
+  const lastResetRef = useRef(resetScrollNonce)
   const latestMetricsRef = useRef({ zoom, zoomFactor })
   latestMetricsRef.current = { zoom, zoomFactor }
 
-  const syncViewportSnapshot = useCallback((el: HTMLDivElement) => {
+  const readViewport = useCallback((el: HTMLDivElement): ViewportZoomSnapshot => {
     const style = getComputedStyle(el)
     const padTop = parseFloat(style.paddingTop) || 0
     const padBottom = parseFloat(style.paddingBottom) || 0
-    viewportSnapRef.current = {
+    return {
       zoom: latestMetricsRef.current.zoom,
       zoomFactor: latestMetricsRef.current.zoomFactor,
       scrollWidth: el.scrollWidth,
@@ -254,48 +243,20 @@ export function Preview({
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current
-    if (el !== null) syncViewportSnapshot(el)
-  }, [syncViewportSnapshot])
+    if (el !== null) viewportSnapRef.current = readViewport(el)
+  }, [readViewport])
 
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el === null) return
-    const prev = viewportSnapRef.current
-    const style = getComputedStyle(el)
-    const padTop = parseFloat(style.paddingTop) || 0
-    const padBottom = parseFloat(style.paddingBottom) || 0
-    if (
-      prev !== null &&
-      prev.zoomFactor !== zoomFactor &&
-      prev.zoom > 0 &&
-      prev.scrollWidth > 0 &&
-      prev.scrollHeight > 0
-    ) {
-      const target = computeCenteredZoomScroll(prev, {
-        zoom,
-        scrollWidth: el.scrollWidth,
-        scrollHeight: el.scrollHeight,
-        clientWidth: el.clientWidth,
-        clientHeight: el.clientHeight,
-        padTop,
-        padBottom
-      })
-      el.scrollLeft = target.scrollLeft
-      el.scrollTop = target.scrollTop
-    }
-    viewportSnapRef.current = {
-      zoom,
-      zoomFactor,
-      scrollWidth: el.scrollWidth,
-      scrollHeight: el.scrollHeight,
-      scrollLeft: el.scrollLeft,
-      scrollTop: el.scrollTop,
-      clientWidth: el.clientWidth,
-      clientHeight: el.clientHeight,
-      padTop,
-      padBottom
-    }
-  }, [zoom, zoomFactor, layout])
+    if (el === null || layout === null || fitWidth === 0) return
+    const next = readViewport(el)
+    const reset = lastResetRef.current !== resetScrollNonce
+    lastResetRef.current = resetScrollNonce
+    const target = computeCenteredZoomScroll(viewportSnapRef.current, next, reset)
+    if (target.scrollLeft !== next.scrollLeft) el.scrollLeft = target.scrollLeft
+    if (target.scrollTop !== next.scrollTop) el.scrollTop = target.scrollTop
+    viewportSnapRef.current = { ...next, scrollLeft: el.scrollLeft, scrollTop: el.scrollTop }
+  }, [zoom, zoomFactor, fitWidth, layout, resetScrollNonce, readViewport])
 
   // Ctrl + 滚轮：快捷放缩预览；Alt + 滚轮：左右平移预览
   const onZoomStepRef = useRef(onZoomStep)
@@ -332,7 +293,7 @@ export function Preview({
         const dx = computeAltWheelPanDelta(e, el.clientWidth)
         if (dx !== 0) {
           el.scrollLeft += dx
-          syncViewportSnapshot(el)
+          viewportSnapRef.current = readViewport(el)
         }
       }
     }
@@ -344,7 +305,7 @@ export function Preview({
         wheelAccumRef.current.timer = null
       }
     }
-  }, [syncViewportSnapshot])
+  }, [readViewport])
 
   const bodyStyle: CSSProperties = {
     position: 'absolute',

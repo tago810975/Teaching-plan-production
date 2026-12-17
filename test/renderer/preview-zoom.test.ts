@@ -67,6 +67,26 @@ describe('预览窗格放缩与左右平移支持', () => {
     expect(previewTsx).toContain('computeAltWheelPanDelta')
   })
 
+  const viewport = {
+    zoom: 1.2, zoomFactor: 1.2, clientWidth: 800, clientHeight: 600,
+    scrollWidth: 884, scrollHeight: 2000, scrollLeft: 0, scrollTop: 0, padTop: 24, padBottom: 48
+  }
+
+  it.each([
+    [0.5, 800, 0], [1, 800, 0], [1.2, 884, 42], [1.5, 1101, 150.5], [2.5, 1800, 500]
+  ])('新打开教学案时按实际可滚动宽度居中，倍率 %s', (zoomFactor, scrollWidth, expected) => {
+    const next = { ...viewport, zoomFactor, zoom: zoomFactor, scrollWidth }
+    expect(computeCenteredZoomScroll(null, next)).toEqual({ scrollLeft: expected, scrollTop: 0 })
+  })
+
+  it('窗格宽度变化和还原默认倍率时回正，普通编辑保留手动平移和阅读高度', () => {
+    const panned = { ...viewport, scrollLeft: 64, scrollTop: 350 }
+    expect(computeCenteredZoomScroll(panned, { ...panned, clientWidth: 830 })).toEqual({ scrollLeft: 27, scrollTop: 350 })
+    expect(computeCenteredZoomScroll(panned, { ...panned, scrollHeight: 3000 })).toEqual({ scrollLeft: 64, scrollTop: 350 })
+    expect(computeCenteredZoomScroll(panned, panned, true)).toEqual({ scrollLeft: 42, scrollTop: 350 })
+    expect(computeCenteredZoomScroll(panned, { ...panned, zoomFactor: 1.5, zoom: 1.5, scrollWidth: 1100 }, true).scrollLeft).toBe(150)
+  })
+
   it('中心放大保持水平与垂直视口中心点对齐', () => {
     // 从 1x 居中放大到 1.5x：水平中心 (0 + 400 - 400 = 0) 放大后仍位于新宽度 1168 的中心 => scrollLeft = (1168 - 800) / 2 = 184
     const centered = computeCenteredZoomScroll(
@@ -83,6 +103,8 @@ describe('预览窗格放缩与左右平移支持', () => {
         padBottom: 48
       },
       {
+        ...viewport,
+        zoomFactor: 1.5,
         zoom: 1.5,
         scrollWidth: 1168,
         scrollHeight: 1572,
@@ -111,6 +133,8 @@ describe('预览窗格放缩与左右平移支持', () => {
         padBottom: 48
       },
       {
+        ...viewport,
+        zoomFactor: 1.8,
         zoom: 1.8,
         scrollWidth: 1388.8,
         scrollHeight: 1872,
@@ -138,6 +162,8 @@ describe('预览窗格放缩与左右平移支持', () => {
         padBottom: 48
       },
       {
+        ...viewport,
+        zoomFactor: 1,
         zoom: 1,
         scrollWidth: 800,
         scrollHeight: 1072,

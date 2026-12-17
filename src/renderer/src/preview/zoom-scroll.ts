@@ -16,24 +16,26 @@ export interface ViewportZoomSnapshot {
 }
 
 export function computeCenteredZoomScroll(
-  prev: ViewportZoomSnapshot,
-  next: {
-    zoom: number
-    scrollWidth: number
-    scrollHeight: number
-    clientWidth: number
-    clientHeight: number
-    padTop: number
-    padBottom: number
-  }
+  prev: ViewportZoomSnapshot | null,
+  next: ViewportZoomSnapshot,
+  reset = false
 ): { scrollLeft: number; scrollTop: number } {
+  const maxScrollLeft = Math.max(0, next.scrollWidth - next.clientWidth)
+  // 打开文档时没有上一次缩放可供参照。只对齐纸张的水平中心，不改变阅读高度。
+  if (prev === null || prev.clientWidth === 0 || prev.scrollHeight === 0) {
+    return { scrollLeft: maxScrollLeft / 2, scrollTop: next.scrollTop }
+  }
+  if (prev.zoomFactor === next.zoomFactor) {
+    const resize = prev.clientWidth !== next.clientWidth || prev.scrollWidth !== next.scrollWidth
+    return { scrollLeft: reset || resize ? maxScrollLeft / 2 : next.scrollLeft, scrollTop: next.scrollTop }
+  }
+
   const scaleRatio = prev.zoom > 0 && next.zoom > 0 ? next.zoom / prev.zoom : 1
 
   // 水平方向：页面列在 .preview-pages 中居中排布，中心始终位于 scrollWidth / 2
   const prevCenterOffsetX = prev.scrollLeft + prev.clientWidth / 2 - prev.scrollWidth / 2
   const rawScrollLeft = next.scrollWidth / 2 + prevCenterOffsetX * scaleRatio - next.clientWidth / 2
-  const maxScrollLeft = Math.max(0, next.scrollWidth - next.clientWidth)
-  const scrollLeft = Math.min(maxScrollLeft, Math.max(0, rawScrollLeft))
+  const scrollLeft = reset ? maxScrollLeft / 2 : Math.min(maxScrollLeft, Math.max(0, rawScrollLeft))
 
   // 垂直方向：保持视口中心点在正文页面堆栈中的相对比例不变
   const prevContentHeight = Math.max(1, prev.scrollHeight - prev.padTop - prev.padBottom)
