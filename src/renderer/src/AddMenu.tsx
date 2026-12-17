@@ -3,7 +3,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { createComposite, createKnowledge, createQuestion, createToc, newId } from '@core/model/factory'
-import { createCourseSignificance, createLessonSkeleton, createTrialStudentGuide } from '@core/model/lesson-modules'
+import { createCourseSignificance, createGuidedExample, createLessonSkeleton, createTrialStudentGuide } from '@core/model/lesson-modules'
 import { circledItems, createNoteBox, createThinkWriteTable, createTypeSummarySkeleton } from '@core/model/type-summary'
 import type { Asset, Block, HeaderImage } from '@core/model/types'
 import type { FormatPreset } from '@core/presets'
@@ -207,6 +207,16 @@ export function AddMenu({
               整份教学案骨架（试听指引、课程意义、知识必备、例题、练习、总结）
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              onAdd(createGuidedExample())
+            }}
+          >
+            典型题模型（双栏推理，学生版右栏留白）
+          </button>
           <button
             type="button"
             role="menuitem"

@@ -1,11 +1,12 @@
 import type { DocParagraph, DocRun } from '../ir'
 import type { FormatPreset } from '../../presets'
+import { ROOMY_CELL_TWIP, RULE_LINE_TWIP } from '../styles'
 
 // ---------------- 学生版书写横线 ----------------
 
 /**
  * 学生版：表格中设了 studentLines 的单元格，内容换成同样行数的书写横线（教师版照常显示内容）。
- * 用于题型整理“思维过程 / 书写过程”对照表：教师版右栏是书写示范，学生版是空白的虚线格。
+ * 题型整理保留虚线，典型题模型按书写行数预留白底空间，教师版原文不变。
  */
 export function applyStudentLines(p: DocParagraph): DocParagraph {
   const lined = (runs: DocRun[]): boolean =>
@@ -19,16 +20,25 @@ export function applyStudentLines(p: DocParagraph): DocParagraph {
             ...r,
             table: {
               ...r.table,
-              rows: r.table.rows.map((row) => ({
-                ...row,
-                cells: row.cells.map((c) => {
+              rows: r.table.rows.map((row) => {
+                let blankLines = 0
+                const cells = row.cells.map((c) => {
                   const { studentLines, ...rest } = c
                   if (studentLines !== undefined && studentLines > 0) {
+                    if (r.table.studentUnruled) {
+                      blankLines = Math.max(blankLines, studentLines)
+                      const { shading: _shading, ...plain } = rest
+                      return { ...plain, paragraphs: [{ runs: [] }] }
+                    }
                     return { ...rest, paragraphs: Array.from({ length: studentLines }, () => ({ runs: [], ruleLine: true })) }
                   }
                   return { ...rest, paragraphs: c.paragraphs.map((cp) => ({ ...cp, runs: mapRuns(cp.runs) })) }
                 })
-              }))
+                // 仅在未手调行高时按原书写行数留白。预览和 Word 共用最小行高。
+                if (!blankLines || row.minHeightTwip !== undefined) return { ...row, cells }
+                const padding = r.table.borderColor !== undefined ? 2 * ROOMY_CELL_TWIP.top : 0
+                return { cells, minHeightTwip: blankLines * RULE_LINE_TWIP + padding }
+              })
             }
           }
     )

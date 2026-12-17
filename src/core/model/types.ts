@@ -109,6 +109,8 @@ export interface TableInline {
   valign?: 'top'
   /** 第一行是表头：跨页时在续页重复 */
   headerRow?: boolean
+  /** 学案中设有 studentLines 的格子保留书写空间，去掉虚线和底色。 */
+  studentUnruled?: boolean
   /** 表格内文字的行距（倍数，1–3）；不设时跟随版式设置中的“表格”行距 */
   lineSpacing?: number
 }

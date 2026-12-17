@@ -53,7 +53,7 @@ function cell(content: RichText, shading: string, extra: Partial<TableCell> = {}
  * “思维过程 / 书写过程”对照表（一个正文段落块，内容是一张表格）。
  * header 为 false 时没有表头（样张中接在上一张表后面的续表）。
  */
-export function createThinkWriteTable(rows: ThinkWriteRow[], header = true): ParagraphBlock {
+export function createThinkWriteTable(rows: ThinkWriteRow[], header = true, writing: 'ruled' | 'blank' = 'ruled'): ParagraphBlock {
   const width = contentWidthTwip(A4_PAGE)
   const left = Math.round(width * THINK_RATIO)
   const headCell = (text: string): TableCell => ({
@@ -71,6 +71,7 @@ export function createThinkWriteTable(rows: ThinkWriteRow[], header = true): Par
     colWidthsTwip: [left, width - left],
     borderColor: TYPE_SUMMARY_COLORS.blue,
     valign: 'top',
+    ...(writing === 'blank' ? { studentUnruled: true } : {}),
     ...(header ? { headerRow: true } : {})
   }
   // 表后空一行，与下一张续表或易错提醒分开

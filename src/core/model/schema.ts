@@ -107,6 +107,7 @@ const tableInline: z.ZodType<TableInline> = z.object({
     .optional(),
   valign: z.literal('top').optional(),
   headerRow: z.boolean().optional(),
+  studentUnruled: z.boolean().optional(),
   lineSpacing: spacingFactor.optional()
 })
 

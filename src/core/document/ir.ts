@@ -129,6 +129,8 @@ export interface DocTable {
   valign?: 'top'
   /** 第一行是表头（跨页时在续页重复） */
   headerRow?: boolean
+  /** 学案的书写区域留白，不画横线。 */
+  studentUnruled?: boolean
   /** 是否允许跨页拆分（由版式设置 / 格式预设 keepTableTogether 决定；缺省或 false 为整表同页） */
   allowSplit?: boolean
   /** 单元格文字行距（240 = 单倍，与 Word 的 w:lineRule="auto" 一致）；不设时为单倍。学生版书写横线不受影响 */

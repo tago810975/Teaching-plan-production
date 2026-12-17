@@ -271,8 +271,8 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
             跟随版式
           </button>
         )}
-        <label title="学生版中，这个单元格的内容换成若干行虚线，供学生书写；教师版照常显示内容。0 表示两版相同">
-          当前单元格在学生版换成书写横线
+        <label title="学生版为该单元格预留书写空间，教师版照常显示内容。0 表示两版均显示原文">
+          {state.shape.studentUnruled ? '当前单元格在学生版留白' : '当前单元格在学生版换成书写横线'}
           <input
             type="number"
             min={0}

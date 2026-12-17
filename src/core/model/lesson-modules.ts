@@ -5,12 +5,41 @@
  * - 整份教学案骨架：一键生成一节课的完整结构
  */
 import { createKnowledge, newId, para } from './factory'
+import { createThinkWriteTable } from './type-summary'
 import type { Block, HeaderImage, ParagraphBlock, RichParagraph, SectionBlock } from './types'
 
 const SECTION_ICON_HEIGHT_EMU = 228600 // 18 pt
 
 function boldLead(lead: string, rest: string): RichParagraph {
   return { inlines: [{ type: 'text', text: lead, marks: { bold: true } }, { type: 'text', text: rest }] }
+}
+
+/** 接在原题后，仅插入双栏表。共用左栏，右栏教案显示推导、学案留白。 */
+export function createGuidedExample(): ParagraphBlock[] {
+  return [
+    createThinkWriteTable([
+      {
+        think: [boldLead('① 读条件　', '圈出题干中的关键条件，把它标在图上或用自己的话写出来。')],
+        write: [para('写出题干原话和它对应的条件，标清对象。')],
+        lines: 2
+      },
+      {
+        think: [boldLead('② 作判断　', '先研究谁？哪条关系可以用？写出它在这里成立的理由。')],
+        write: [para('标明研究对象，写出关键关系及适用条件。')],
+        lines: 3
+      },
+      {
+        think: [boldLead('③ 写推理　', '从这条关系出发，怎样得到题目所求？写出推理依据，核对结果。')],
+        write: [para('示范必要的图、式或推理，指出最容易漏掉的一步。')],
+        lines: 4
+      },
+      {
+        think: [boldLead('④ 找边界　', '改掉哪个条件，刚才的做法就要变？指出最先需要重做的一步。')],
+        write: [para('给出一个条件变化，说明哪一步失效及原因。')],
+        lines: 2
+      }
+    ], true, 'blank')
+  ]
 }
 
 function section(text: string, icon?: HeaderImage, extra: Partial<SectionBlock> = {}): SectionBlock {

@@ -67,6 +67,7 @@ export function toDocTable(t: TableInline, base?: RefBase, maxTableWidthTwip = c
     ...(t.borderColor !== undefined ? { borderColor: t.borderColor.toUpperCase() } : {}),
     ...(t.valign !== undefined ? { valign: t.valign } : {}),
     ...(t.headerRow === true ? { headerRow: true } : {}),
+    ...(t.studentUnruled === true ? { studentUnruled: true } : {}),
     ...(lineAuto !== undefined ? { lineAuto } : {})
   }
 }
