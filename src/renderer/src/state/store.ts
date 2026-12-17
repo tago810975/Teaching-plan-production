@@ -6,11 +6,12 @@
  * （两次修改间隔不到 MERGE_MS）。撤销时选中改动所在的内容，便于看到改了哪里。
  */
 import { createEmptyBundle } from '@core/model/factory'
+import { getAt, replaceAt } from '@core/model/inline-path'
 import type { FigureRef, InlineRef } from '@core/document/ir'
 import type { Asset, Block, Inline, PageHeader, ProjectBundle, ProjectLayout, Question, QuestionBlock, QuestionFigure, RichParagraph, RichText, Variant } from '@core/model/types'
 import { moveFigure, moveImage, withFigures, type MoveFigureTarget, type TransferImageSource, type TransferImageTarget } from '@core/model/figure-lists'
 import { formatParagraphRange, type FormatOp, type InlinePos } from '@core/model/markup'
-import { setColumnWidths, setRowHeight } from '@core/model/table'
+import { setColumnWidths, setRowHeight, tableImageSize } from '@core/model/table'
 import { liftAllTables } from '@core/model/question-tables'
 import { moveQuestion, moveQuestionAt, moveQuestionTo, type QuestionDrop } from '@core/model/move-question'
 import { mergeQuestionsToComposite, splitComposite } from '@core/model/composite-ops'
@@ -167,6 +168,7 @@ export type EditorAction =
   /** 在预览中拖动表格列边框后设置列宽（twip） */
   | { type: 'set-table-widths'; ref: InlineRef; widths: number[] }
   | { type: 'set-table-row-height'; ref: InlineRef; row: number; heightTwip: number | undefined }
+  | { type: 'set-table-image-width'; ref: InlineRef; assetId: string; widthEmu: number }
   | { type: 'undo'; focus?: CaretAt }
   | { type: 'redo'; focus?: CaretAt }
   /** 切换到另一套格式预设（或保存覆盖当前预设后清除已被预设接管的行距 / 可选项覆写） */
@@ -337,12 +339,20 @@ function baseReducer(state: EditorState, action: Exclude<EditorAction, { type: '
       return changed ? { ...next, revision: next.revision + 1 } : state
     }
     case 'set-table-widths':
+    case 'set-table-image-width':
     case 'set-table-row-height': {
       const { ref } = action
       let changed = false
       const next = withBlocks(state, (blocks) =>
         mapBlockById(blocks, ref.blockId, (b) => {
           const t = getAt(b, ref.path) as Inline | undefined
+          if (action.type === 'set-table-image-width') {
+            if (t?.type !== 'image' || t.assetId !== action.assetId || !Number.isFinite(action.widthEmu) || action.widthEmu <= 0) return b
+            const size = tableImageSize(t, action.widthEmu)
+            if (size.widthEmu === t.widthEmu) return b
+            changed = true
+            return replaceAt(b, ref.path, { ...t, ...size }) as Block
+          }
           if (t?.type !== 'table') return b
           const resized = action.type === 'set-table-widths'
             ? setColumnWidths(t, action.widths)
@@ -723,30 +733,6 @@ function touch(state: EditorState, project: ProjectBundle['project']): EditorSta
       project: { ...project, meta: { ...project.meta, updatedAt: new Date().toISOString() } }
     }
   }
-}
-
-/**
- * 按路径不可变地替换对象中的值。路径最后一项是数组下标时，value 为 null 表示删除该项。
- */
-function getAt(obj: unknown, path: ReadonlyArray<string | number>): unknown {
-  let cur = obj
-  for (const k of path) {
-    if (cur === null || typeof cur !== 'object') return undefined
-    cur = (cur as Record<string | number, unknown>)[k]
-  }
-  return cur
-}
-
-function replaceAt(obj: unknown, path: ReadonlyArray<string | number>, value: unknown): unknown {
-  const [head, ...rest] = path
-  if (head === undefined) return value
-  if (Array.isArray(obj)) {
-    const i = head as number
-    if (rest.length === 0 && value === null) return obj.filter((_, j) => j !== i)
-    return obj.map((item, j) => (j === i ? replaceAt(item, rest, value) : item))
-  }
-  const record = obj as Record<string, unknown>
-  return { ...record, [head]: replaceAt(record[head as string], rest, value) }
 }
 
 export { findSubQuestion, mapSubQuestionById, type LocatedSubQuestion }

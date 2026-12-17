@@ -196,6 +196,11 @@ describe('与 WorkBuddy 的连接：MCP 脚本 + 本机服务（模拟 WorkBuddy
     ])
     const content = (got!['result'] as { content: Array<{ type: string; text?: string }> }).content
     expect(content[0]!.text).toMatch(/第一要求是忠实还原[\s\S]*共 2 张插图：图1、图2/)
+    const guide = content[0]!.text!
+    expect(guide.match(/【螺线管、变压器与互感器绕组】/g)).toHaveLength(1)
+    for (const rule of ['保留原有线圈符号', '一根连续导线', '黑色细短虚线', '独立绕组之间不连线', '右手螺旋定则复核']) {
+      expect(guide).toContain(rule)
+    }
     expect(content.filter((c) => c.type === 'image')).toHaveLength(2)
     expect(content.some((c) => c.text === '图1（原图 300×200 像素，宽高比 1.50）：')).toBe(true)
     expect(content.some((c) => c.text === '图2（原图 100×100 像素，宽高比 1.00；viewBox 宽 600 时字号 42、主线宽 4、细线宽 2.5、箭头 24×16）：')).toBe(true)

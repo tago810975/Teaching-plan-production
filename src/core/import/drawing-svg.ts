@@ -68,9 +68,10 @@ export function drawingToSvg(
   graphicData: Element,
   widthEmu: number,
   heightEmu: number,
-  resolveImage: (rid: string) => ResolvedImage | undefined
+  resolveImage: (rid: string) => ResolvedImage | undefined,
+  themeLines: readonly Element[] = []
 ): DrawingSvg | null {
-  const ctx: Ctx = { defs: new Map(), resolveImage, idCounter: 0 }
+  const ctx: Ctx = { defs: new Map(), resolveImage, themeLines, idCounter: 0 }
   const rootMap: CoordMap = { chOffX: 0, chOffY: 0, scaleX: 1, scaleY: 1 }
   let body = ''
   for (const c of children(graphicData)) {
@@ -90,6 +91,7 @@ export function drawingToSvg(
 
 interface Ctx {
   defs: Map<string, string>
+  themeLines: readonly Element[]
   resolveImage: (rid: string) => ResolvedImage | undefined
   idCounter: number
 }
@@ -446,11 +448,17 @@ function customPath(cust: Element, w: number, h: number): Geometry | null {
 function lineStyle(wsp: Element, spPr: Element, ctx: Ctx): { attrs: string; markers: string } {
   const ln = child(spPr, A, 'ln')
   if (!hasVisibleLine(wsp, spPr)) return { attrs: 'stroke="none"', markers: '' }
-  const color = colorOf(ln) ?? styleColor(wsp, 'lnRef') ?? '#000000'
-  const width = Number(ln?.getAttribute('w') ?? 9525)
+  // 同一匝的弯头常显式设宽，直线只指定颜色，线宽和端点由主题的 lnRef（从 1 开始）补齐。
+  const ref = descendants(wsp, A, 'lnRef')[0]
+  const color = colorOf(ln) ?? colorFromFill(ref) ?? '#000000'
+  const themeLine = ctx.themeLines[Number(ref?.getAttribute('idx')) - 1]
+  const themeWidth = Number(themeLine?.getAttribute('w'))
+  const width = Number(ln?.getAttribute('w') ?? (Number.isFinite(themeWidth) && themeWidth > 0 ? themeWidth : 9525))
+  const cap = ln?.getAttribute('cap') ?? themeLine?.getAttribute('cap')
+  const lineCap = cap === 'flat' ? 'butt' : cap === 'sq' ? 'square' : 'round'
   const dash = attr(ln && child(ln, A, 'prstDash'), A, 'val') ?? (ln && child(ln, A, 'prstDash')?.getAttribute('val')) ?? 'solid'
   const dashArray = DASHES[dash]
-  let attrs = `stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"`
+  let attrs = `stroke="${color}" stroke-width="${width}" stroke-linecap="${lineCap}" stroke-linejoin="round"`
   if (dashArray !== undefined) attrs += ` stroke-dasharray="${dashArray.map((d) => d * width).join(' ')}"`
   let markers = ''
   const head = ln && child(ln, A, 'headEnd')
@@ -541,7 +549,20 @@ function colorFromFill(el: Element | undefined): string | undefined {
   const srgb = child(el, A, 'srgbClr')
   if (srgb !== undefined) return `#${srgb.getAttribute('val') ?? '000000'}`
   const scheme = child(el, A, 'schemeClr')
-  if (scheme !== undefined) return SCHEME[scheme.getAttribute('val') ?? ''] ?? '#000000'
+  if (scheme !== undefined) {
+    const base = SCHEME[scheme.getAttribute('val') ?? ''] ?? '#000000'
+    // 铁芯等灰色填充常由黑白主题色调整亮度得到，例如 bg1 + 95% 亮度。
+    if (base !== '#ffffff' && base !== '#000000') return base
+    let lightness = base === '#ffffff' ? 1 : 0
+    for (const mod of children(scheme, A)) {
+      const amount = Number(mod.getAttribute('val')) / 100000
+      if (!Number.isFinite(amount)) continue
+      if (mod.localName === 'lumMod') lightness *= amount
+      if (mod.localName === 'lumOff') lightness += amount
+    }
+    const gray = Math.round(Math.min(1, Math.max(0, lightness)) * 255)
+    return '#' + gray.toString(16).padStart(2, '0').repeat(3)
+  }
   const prst = child(el, A, 'prstClr')
   if (prst !== undefined) return PRESET[prst.getAttribute('val') ?? ''] ?? '#000000'
   const sys = child(el, A, 'sysClr')
@@ -551,10 +572,6 @@ function colorFromFill(el: Element | undefined): string | undefined {
     return sys.getAttribute('val') === 'window' ? '#ffffff' : '#000000'
   }
   return undefined
-}
-
-function styleColor(wsp: Element, refName: string): string | undefined {
-  return colorFromFill(descendants(wsp, A, refName)[0])
 }
 
 /** Office 默认主题色 */

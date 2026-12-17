@@ -34,7 +34,7 @@ export interface TextSrc {
 export type DocRun =
   | { kind: 'text'; text: string; marks?: TextMarks; src?: TextSrc }
   | ({ kind: 'math'; ref?: InlineRef } & Omit<MathInline, 'type'>)
-  | { kind: 'image'; assetId: string; widthEmu: number; heightEmu: number; ref?: FigureRef; optionRef?: OptionImageRef }
+  | { kind: 'image'; assetId: string; widthEmu: number; heightEmu: number; ref?: FigureRef; optionRef?: OptionImageRef; cellRef?: InlineRef }
   | { kind: 'blank'; widthChars: number }
   /** 表格：独占一段；预览中画成表格，导出为 <w:tbl> */
   | { kind: 'table'; table: DocTable; ref?: InlineRef }

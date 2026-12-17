@@ -35,6 +35,16 @@ function sampleBlocks(): Block[] {
 }
 
 describe('大纲标题收起 / 展开折叠逻辑', () => {
+  it('缩进跟随实际的折叠层级，缺少栏目时不额外缩进，空分组与相邻分组对齐', () => {
+    const blocks = sampleBlocks()
+    for (const list of [blocks, blocks.filter((b) => b.type !== 'section')]) {
+      const { headingDepth } = computeOutlineFoldState(list, new Set(['tp1']))
+      for (const block of list) {
+        expect(headingDepth.get(block.id)).toBe(findAncestorFoldIds(list, block.id).length)
+      }
+    }
+  })
+
   it('各级标题层级判定准确', () => {
     const blocks = sampleBlocks()
     expect(outlineHeadingLevel(blocks[0]!)).toBe(1) // title

@@ -1,10 +1,10 @@
 /**
- * 批量处理插图：列出整份教学案的插图（题图、答案 / 解析插图、知识点插图、背景配图），勾选后
+ * 批量处理插图：列出整份教学案的插图（题图、答案 / 解析插图、知识点插图、背景配图、表格图片），勾选后
  * “变清晰”（后台处理，一步撤销）或“让 AI 重绘”（支持 WorkBuddy / Antigravity 反重力，逐张收到 SVG，与原图对照后选用，统一应用、一步撤销）。
  * 属性栏与预览右键菜单中的单张“AI 重绘”也打开这里：只勾选那一张并立即交出；等待期间可收起到后台继续编辑。
  */
 import { useEffect, useMemo, useRef, useState, type Dispatch } from 'react'
-import { figureRefKey, isOptionFigureRef, listFigures, type EditableFigureRef, type FigureEntry } from '@core/model/figure-refs'
+import { figureRefKey, isTableFigureRef, listFigures, type EditableFigureRef, type FigureEntry } from '@core/model/figure-refs'
 import type { FigureBatchInitial } from '../state/figureRedrawSession'
 import type { Asset, Block } from '@core/model/types'
 import type { McpClientStatus } from '@shared/ipc'
@@ -35,18 +35,23 @@ const opName = (mode: 'normal' | 'none', o: EnhanceOptions): string =>
   mode === 'none' ? (o.transparent === true ? '去白底' : o.autoLevels === true ? '加深' : '处理') : `变清晰${o.transparent === true ? '并去白底' : ''}`
 
 const keyOf = figureRefKey
+const ownerNames = { paragraph: '正文', knowledge: '知识点', composite: '综合题', question: '题目' }
 
 /** 插图的说明：第 3 题 解析插图 1、第 2 题 选项 A 图片、知识点“加速电场”插图 2…… */
 export function figureLabel(e: FigureEntry, numbers: ReadonlyMap<string, string>): string {
+  const n = numbers.get(e.ref.blockId)?.replace(/[．.、\s]+$/, '')
+  if (e.tablePosition) {
+    const { table, row, column, image } = e.tablePosition
+    const owner = n ? `第 ${n} 题` : e.title || ownerNames[e.owner]
+    return `${owner} · 表 ${table} · ${row}行${column}列 · 图${image}`
+  }
   if (e.list === 'option') {
-    const n = numbers.get(e.ref.blockId)?.replace(/[．.、\s]+$/, '')
     const suffix = (e.optionImageCount ?? 1) > 1 ? ` ${(e.optionImageIndex ?? 0) + 1}` : ''
     return `${n !== undefined ? `第 ${n} 题` : '题目'} 选项 ${e.optionLabel ?? '?'} 图片${suffix}`
   }
-  const i = (isOptionFigureRef(e.ref) ? 0 : e.ref.figureIndex) + 1
+  const i = 'figureIndex' in e.ref ? e.ref.figureIndex + 1 : 1
   if (e.owner === 'question') {
     // 题号映射中的值带着标点（如“1.”）
-    const n = numbers.get(e.ref.blockId)?.replace(/[．.、\s]+$/, '')
     const name = e.list === 'answer' ? '答案插图' : e.list === 'analysis' ? '解析插图' : '题图'
     return `${n !== undefined ? `第 ${n} 题` : '题目'} ${name} ${i}`
   }
@@ -77,7 +82,7 @@ export function FigureBatchDialog({
   const [connectClients, setConnectClients] = useState<McpClientStatus[]>([])
   const [copiedPhrase, setCopiedPhrase] = useState(false)
   // 重绘：交出时的图号 → 插图；收到的 SVG；选用的
-  const [redraw, setRedraw] = useState<{ taskId: string; byNumber: Map<number, string> } | null>(null)
+  const [redraw, setRedraw] = useState<{ taskId: string; byNumber: Map<number, string>; received: Set<number> } | null>(null)
   const redrawRef = useRef<typeof redraw>(null)
   redrawRef.current = redraw
   const [svgs, setSvgs] = useState<Map<string, string>>(new Map())
@@ -94,6 +99,7 @@ export function FigureBatchDialog({
       if (el.open) el.close()
     } else if (!el.open) {
       el.showModal()
+      if (initial?.refs?.length === 1) el.querySelector('.figure-card.is-picked')?.scrollIntoView({ block: 'nearest' })
     }
   }, [minimized])
   useEffect(
@@ -108,7 +114,11 @@ export function FigureBatchDialog({
         setSvgs(nextSvgs)
         setUseSvg((s) => new Set(s).add(key))
         const total = cur.byNumber.size
-        const receivedCount = [...cur.byNumber.values()].filter((k) => nextSvgs.has(k)).length
+        // 收到的数量与尚未应用的数量分开，分批应用时进度不倒退。
+        const nextTask = { ...cur, received: new Set(cur.received).add(r.figure) }
+        redrawRef.current = nextTask
+        setRedraw(nextTask)
+        const receivedCount = nextTask.received.size
         onSessionUpdateRef.current?.({
           redrawProgress: { received: receivedCount, total },
           unappliedCount: nextSvgs.size,
@@ -125,7 +135,10 @@ export function FigureBatchDialog({
   )
 
   const assetOf = (e: FigureEntry): Asset | undefined => assets[e.figure.assetId]
-  const selected = entries.filter((e) => picked.has(keyOf(e.ref)) && !isVector(assetOf(e)))
+  const selectable = entries.filter((e) => assetOf(e) !== undefined && !isVector(assetOf(e)))
+  const tableImages = selectable.filter((e) => e.list === 'table')
+  const selected = selectable.filter((e) => picked.has(keyOf(e.ref)))
+  const selectOnly = (list: FigureEntry[]): void => setPicked(new Set(list.map((e) => keyOf(e.ref))))
 
   const sharpen = async (mode: 'normal' | 'none', options: EnhanceOptions = {}): Promise<void> => {
     setNote(null)
@@ -149,6 +162,14 @@ export function FigureBatchDialog({
       changes.push({ ref: e.ref, assetId: next.id })
     }
     dispatch({ type: 'replace-figure-assets', assets: newAssets, changes })
+    // 表格图片的键包含原图 ID，处理后把勾选状态转到更新后的图片。
+    setPicked((prev) => {
+      const next = new Set(prev)
+      for (const { ref, assetId } of changes) {
+        if (isTableFigureRef(ref) && next.delete(keyOf(ref))) next.add(keyOf({ ...ref, assetId }))
+      }
+      return next
+    })
     setProgress(null)
     setNote(`已${opName(mode, options)} ${changes.length} 张插图（可用 Ctrl+Z 撤销）。`)
   }
@@ -178,7 +199,7 @@ export function FigureBatchDialog({
     }
     if (redrawRef.current !== null) await window.api.workbuddyRedrawCancel(redrawRef.current.taskId)
     const taskId = await window.api.workbuddyRedrawStart(figures)
-    setRedraw({ taskId, byNumber })
+    setRedraw({ taskId, byNumber, received: new Set() })
     setProgress(null)
   }
 
@@ -207,8 +228,7 @@ export function FigureBatchDialog({
   useEffect(() => {
     if (started.current || initial?.redraw !== true) return
     started.current = true
-    const only = entries.filter((e) => picked.has(keyOf(e.ref)) && !isVector(assetOf(e)))
-    if (only.length > 0) void sendRedraw(only)
+    if (selected.length > 0) void sendRedraw(selected)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -231,11 +251,16 @@ export function FigureBatchDialog({
       for (const c of changes) next.delete(keyOf(c.ref))
       return next
     })
+    if (redraw && redraw.received.size === redraw.byNumber.size) {
+      void window.api.workbuddyRedrawCancel(redraw.taskId)
+      setRedraw(null)
+    }
     setNote(`已换成重绘的 SVG：${changes.length} 张（可用 Ctrl+Z 撤销）。`)
   }
 
-  const received = redraw === null ? 0 : [...redraw.byNumber.values()].filter((k) => svgs.has(k)).length
-  const chosen = [...svgs.keys()].filter((k) => useSvg.has(k)).length
+  const received = redraw?.received.size ?? 0
+  const available = entries.map((e) => keyOf(e.ref)).filter((key) => svgs.has(key))
+  const chosen = available.filter((key) => useSvg.has(key)).length
   const redrawProgress = redraw === null ? null : { received, total: redraw.byNumber.size }
   useEffect(() => {
     onSessionUpdateRef.current?.({
@@ -296,15 +321,22 @@ export function FigureBatchDialog({
         </p>
       )}
       <div className="figure-batch-tools">
-        <span>共 {entries.length} 张，已选 {selected.length} 张</span>
-        <button type="button" className="link" onClick={() => setPicked(new Set(entries.filter((e) => !isVector(assetOf(e))).map((e) => keyOf(e.ref))))}>
+        <button type="button" disabled={selected.length === selectable.length} onClick={() => selectOnly(selectable)}>
           全选
         </button>
-        <button type="button" className="link" onClick={() => setPicked(new Set())}>
-          全不选
+        {tableImages.length > 0 && (
+          <button type="button" onClick={() => selectOnly(tableImages)}>只选表格图片（{tableImages.length}）</button>
+        )}
+        <button type="button" disabled={selected.length === 0} onClick={() => selectOnly([])}>
+          取消全选
         </button>
-        <span className="field-hint">矢量图本来就清晰，不能变清晰、也不需要重绘。</span>
+        <span>共 {entries.length} 张，已选 {selected.length} 张</span>
+        {selectable.length < entries.length && <span className="field-hint">自动跳过矢量图和缺失的图片。</span>}
+        {available.length > 0 && (
+          <button type="button" disabled={chosen === available.length} onClick={() => setUseSvg(new Set(available))}>全选重绘结果</button>
+        )}
       </div>
+      {svgs.size > available.length && <p role="status" className="field-hint">有 {svgs.size - available.length} 张原图已更改或移除，已跳过对应的重绘结果。</p>}
       {redraw !== null && (
         <div className="image-import-wb is-waiting" role="status">
           <span>
@@ -345,13 +377,15 @@ export function FigureBatchDialog({
             const key = keyOf(e.ref)
             const asset = assetOf(e)
             const vector = isVector(asset)
+            const disabled = vector || asset === undefined
             const svg = svgs.get(key)
             return (
-              <div key={key} className={['figure-card', picked.has(key) && !vector ? 'is-picked' : '', svg !== undefined ? 'has-svg' : ''].join(' ')}>
+              <div key={key} className={['figure-card', picked.has(key) && !disabled ? 'is-picked' : '', svg !== undefined ? 'has-svg' : ''].join(' ')}>
                 <label className="figure-card-head">
-                  <input type="checkbox" disabled={vector} checked={picked.has(key) && !vector} onChange={(ev) => toggle(key, ev.target.checked)} />
+                  <input type="checkbox" disabled={disabled} checked={picked.has(key) && !disabled} onChange={(ev) => toggle(key, ev.target.checked)} />
                   <span>{figureLabel(e, questionNumbers)}</span>
                   {vector && <span className="figure-card-tag">矢量图</span>}
+                  {asset === undefined && <span className="figure-card-tag">图片缺失</span>}
                 </label>
                 {svg === undefined ? (
                   <img src={urls.get(e.figure.assetId)} alt="" />

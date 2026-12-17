@@ -13,9 +13,9 @@ exports[`Word 分段与题目识别分别保持一致 2026秋季高二物理东�
 
 exports[`Word 分段与题目识别分别保持一致 物理知识点手册_光/教案_T_知识点清单-光.docx 1`] = `
 {
-  "blocks": "f8cba711106b80bba6bb76a7c2457e4213a60dd78f59ad42538aac7269ee14cb",
-  "images": "0169fae374df819999e49f93aa193756178511cf1dccb8c3770fb6d13014f4f6",
-  "paragraphs": "98857022c7a82cd9e5917801114ca2ca97954283e2b264f172831e39b8be5e20",
+  "blocks": "cffb1bc0c1be66c19123f63f7f205d87a23322baa432dbbec8bd02958d6ed275",
+  "images": "f1b04a28c54a8c56adae584ea9ac89dac0134f96dc8b3f17d778f37891fcfb95",
+  "paragraphs": "589bfc38caccd6975e4d778a02d6813d127c2ff2bd994a608e87cc811477928c",
   "questionCount": 25,
   "title": "光的折射 全反射",
   "warnings": [
@@ -53,7 +53,7 @@ exports[`放缩圆双版及知识点汇总逐项比较 Word 内容，排除 ZIP 
   "docProps/core.xml": "80b5bb6c31e3a629ca7d7d9808292eb8c96ce6b69b0a9b07f79f027713c46039",
   "word/_rels/document.xml.rels": "7c1487d362f742a211ffdcd3178176c890381b2d49ca091dc155995907cd6efa",
   "word/_rels/header1.xml.rels": "36aea7c8f724c95d88d112f6e75443e25d5fa55fcc0ca45c0f10637a88261a2c",
-  "word/document.xml": "d8923a7f99f4d3b1a417808b897dcc2380557dd9e80e6d5ca0b36b7b45c02c7a",
+  "word/document.xml": "d58d0675ebb0d153bec2a6822be1af7dce3faf0fcbf9138ea3bbf7dc80d1886a",
   "word/fontTable.xml": "a6ebd1066006ebfddcf067940591ba9e57cc109a5bffa00d1c69788a45a3101b",
   "word/footer1.xml": "b157fbfd59bf55849178130d5a8ab9bdda4e9391f28710b186f1923ad7d615f3",
   "word/header1.xml": "1dd75d1b4a225a691f8dfc668b6e8f941fec9c2ad9d673d50dbb6118aca40a7e",
@@ -75,7 +75,7 @@ exports[`放缩圆双版及知识点汇总逐项比较 Word 内容，排除 ZIP 
   "docProps/core.xml": "80b5bb6c31e3a629ca7d7d9808292eb8c96ce6b69b0a9b07f79f027713c46039",
   "word/_rels/document.xml.rels": "7c1487d362f742a211ffdcd3178176c890381b2d49ca091dc155995907cd6efa",
   "word/_rels/header1.xml.rels": "36aea7c8f724c95d88d112f6e75443e25d5fa55fcc0ca45c0f10637a88261a2c",
-  "word/document.xml": "9d695dcd6b288ac9d533eb9f3bd3608912b50941ba44f6ca938eddaea9bdb9d9",
+  "word/document.xml": "e1dbca4bee9b9a71d6f853f51a690457b934d98a95d6c1d3d5b519d1de946a71",
   "word/fontTable.xml": "a6ebd1066006ebfddcf067940591ba9e57cc109a5bffa00d1c69788a45a3101b",
   "word/footer1.xml": "b157fbfd59bf55849178130d5a8ab9bdda4e9391f28710b186f1923ad7d615f3",
   "word/header1.xml": "1dd75d1b4a225a691f8dfc668b6e8f941fec9c2ad9d673d50dbb6118aca40a7e",

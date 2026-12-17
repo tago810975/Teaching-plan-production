@@ -143,9 +143,18 @@ let userPresets: readonly FormatPreset[] = []
 /** 内置预设的自定义版式覆盖（用户点击“覆盖当前内置预设”时保存在 settings.json，升级软件不丢失） */
 let builtinOverrides: Readonly<Record<string, PresetLayoutDefaults>> = {}
 
+// 旧模板复制了当时的默认蓝色。只更新工具栏中的旧默认项，保留自定义色和模板原文件。
+const legacyBlues = new Set(['2F5597', '1F4E79'])
+const defaultBlue = lessonV1.textColors.find(c => c.label === '蓝')!.color
+
 /** 登记用户模板的预设（整体替换）；与内置预设 ID 相同的忽略 */
 export function setUserPresets(list: readonly FormatPreset[]): void {
-  userPresets = list.filter((p) => !isBuiltinPreset(p.id))
+  userPresets = list.filter((p) => !isBuiltinPreset(p.id)).map(p => ({
+    ...p,
+    textColors: p.textColors.map(c =>
+      c.label === '蓝' && c.color && legacyBlues.has(c.color.toUpperCase()) ? { ...c, color: defaultBlue } : c
+    )
+  }))
 }
 
 export function setBuiltinPresetOverrides(overrides: Readonly<Record<string, PresetLayoutDefaults>>): void {

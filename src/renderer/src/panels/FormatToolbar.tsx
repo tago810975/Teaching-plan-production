@@ -125,13 +125,13 @@ export function FormatToolbar({
   onApply,
   colors,
   keyPoint,
-  showAlign = true
+  cellAlign
 }: {
   active: boolean
   onApply: (op: FormatOp | AlignOp) => void
   colors: FormatPreset['textColors']
-  /** 显示段落对齐按钮（表格单元格中不显示） */
-  showAlign?: boolean
+  /** 表格中对齐整格，null 表示选区内对齐方式不同。其他编辑框按段落对齐。 */
+  cellAlign?: AlignOp['align'] | null
   /** 知识点中提供“重点”快捷按钮（红色加粗下划线，以后做默写单时挖空） */
   keyPoint?: FormatPreset['keyPoint'] | undefined
 }) {
@@ -185,27 +185,28 @@ export function FormatToolbar({
           {c.label}
         </button>
       ))}
-      {showAlign && (
-        <>
-          <span className="format-divider" aria-hidden="true" />
-          {ALIGNS.map(([align, label, title]) => (
-            <button
-              key={align}
-              type="button"
-              className="format-button format-align"
-              title={title}
-              aria-label={title}
-              disabled={!active}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => onApply({ align })}
-            >
-              <AlignIcon align={align} />
-              <span className="visually-hidden">{label}</span>
-            </button>
-          ))}
-        </>
-      )}
-      <span className="format-toolbar-hint">{active ? '作用于选中的文字或公式；对齐作用于光标所在的段' : '在下方文本框中选中文字后使用'}</span>
+      <span className="format-divider" aria-hidden="true" />
+      {ALIGNS.map(([align, label, title]) => (
+        <button
+          key={align}
+          type="button"
+          className="format-button format-align"
+          title={cellAlign === undefined ? title : `将当前或选中的单元格设为${label}`}
+          aria-label={cellAlign === undefined ? title : label}
+          aria-pressed={cellAlign === undefined ? undefined : cellAlign === align}
+          disabled={cellAlign === undefined && !active}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onApply({ align })}
+        >
+          <AlignIcon align={align} />
+          <span className="visually-hidden">{label}</span>
+        </button>
+      ))}
+      <span className="format-toolbar-hint">
+        {cellAlign !== undefined
+          ? '对齐作用于当前或选中的单元格，其他格式作用于选中的文字或公式。'
+          : active ? '作用于选中的文字或公式；对齐作用于光标所在的段' : '在下方文本框中选中文字后使用'}
+      </span>
     </div>
   )
 }

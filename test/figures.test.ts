@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildDocument } from '@core/document/build'
 import { writeDocx } from '@core/export/docx-writer'
 import { importDocx } from '@core/import/import-docx'
-import { createEmptyProject, createKnowledge, createQuestion, para } from '@core/model/factory'
+import { createComposite, createEmptyProject, createKnowledge, createQuestion, para } from '@core/model/factory'
 import type { Project, QuestionFigure } from '@core/model/types'
 import { createAsset } from '@core/project-file/codec'
 
@@ -108,6 +108,49 @@ describe('题目图片的位置', () => {
 })
 
 describe('知识点的插图与段落设置', () => {
+  it('两张居中图各自紧跟指定段落，教案、学案和 Word 均在图片段写入居中', async () => {
+    const png = await createAsset(new Uint8Array(readFileSync('resources/templates/physics-default/header/phone-icon.png')), 'image/png')
+    const p = createEmptyProject()
+    p.blocks = [createKnowledge({
+      title: '知识点',
+      content: Array.from({ length: 7 }, (_, i) => para(`第 ${i + 1} 段`)),
+      figures: [0, 4].map(anchorParagraph => fig('center', { assetId: png.id, anchorParagraph }))
+    })]
+    const template = new Uint8Array(readFileSync('resources/templates/physics-default/template.docx'))
+    for (const variant of ['teacher', 'student'] as const) {
+      const ir = buildDocument(p, variant)
+      const positions = ir.paragraphs.flatMap((dp, i) => {
+        const run = dp.runs[0]
+        return run?.kind === 'image' ? [[ir.paragraphs[i - 1]?.anchorIndex, run.ref?.figureIndex, dp.align]] : []
+      })
+      expect(positions).toEqual([[0, 0, 'center'], [4, 1, 'center']])
+      const bytes = await writeDocx({ ir, assets: { [png.id]: png }, title: 'test', template })
+      const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string')
+      const pictures = xml.split('</w:p>').filter(s => s.includes('<wp:inline'))
+      expect(pictures).toHaveLength(2)
+      for (const picture of pictures) expect(picture).toContain('<w:jc w:val="center"/>')
+    }
+  })
+
+  it('同一段后的普通图与居中图分开排，居中图可并排，留白在所有图片之后，空背景也支持居中', () => {
+    const p = createEmptyProject()
+    p.blocks = [
+      createKnowledge({
+        content: [{ ...para('说明'), format: { spaceAfterLines: 1 } }],
+        figures: [fig('center'), fig('below'), fig('center')]
+      }),
+      createComposite({ figures: [fig('center')] })
+    ]
+    const rows = buildDocument(p, 'student').paragraphs
+    expect(rows[1]!.align).toBeUndefined()
+    expect(rows[1]!.runs[0]).toMatchObject({ ref: { figureIndex: 1 } })
+    expect(rows[2]!.align).toBe('center')
+    expect(rows[2]!.runs.filter(r => r.kind === 'image').map(r => r.ref?.figureIndex)).toEqual([0, 2])
+    expect(rows[3]!.spacerTwip).toBeGreaterThan(0)
+    expect(rows[4]).toMatchObject({ align: 'center', runs: [{ kind: 'image' }] })
+    expect(new Set(rows.map(row => row.key)).size).toBe(rows.length)
+  })
+
   it('插图紧跟锚定段落；段后空行与段前换页', () => {
     const p = createEmptyProject()
     const k = createKnowledge({

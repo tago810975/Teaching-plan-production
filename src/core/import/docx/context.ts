@@ -1,5 +1,6 @@
 import type JSZip from 'jszip'
 import type { Asset, Inline, ParagraphFormat, TextMarks } from '../../model/types'
+import type { Element } from '../../xml/dom'
 
 export interface DocxImage {
   assetId: string
@@ -49,6 +50,7 @@ export interface ReadResult {
 export interface ReadContext {
   readonly zip: JSZip
   readonly rels: ReadonlyMap<string, string>
+  readonly themeLines: readonly Element[]
   readonly assets: Record<string, Asset>
   readonly commentsById: Map<string, ReadParagraph[]>
   readonly referencedComments: Set<string>
@@ -76,10 +78,11 @@ export interface ReadContext {
   readonly fields: Array<{ instr: string; phase: 'instr' | 'result'; skip: boolean; marks: TextMarks }>
 }
 
-export function createReadContext(zip: JSZip, rels: ReadonlyMap<string, string>): ReadContext {
+export function createReadContext(zip: JSZip, rels: ReadonlyMap<string, string>, themeLines: readonly Element[] = []): ReadContext {
   return {
     zip,
     rels,
+    themeLines,
     assets: {},
     commentsById: new Map(),
     referencedComments: new Set(),

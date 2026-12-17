@@ -35,6 +35,8 @@ export function isOutlineFoldableType(block: Block): boolean {
 }
 
 export interface OutlineFoldState {
+  /** 顶层块实际所属的标题层数，跳过不存在的栏目层级 */
+  headingDepth: Map<string, number>
   /** 下方有内容（或有小题）可以折叠的块 ID */
   canFold: Set<string>
   /** 因外层标题收起而被隐藏的顶层块 ID */
@@ -51,6 +53,7 @@ export function computeOutlineFoldState(
   blocks: readonly Block[],
   collapsedIds: ReadonlySet<string>
 ): OutlineFoldState {
+  const headingDepth = new Map<string, number>()
   const canFold = new Set<string>()
   const hiddenTopIds = new Set<string>()
   const hiddenCompositeItems = new Set<string>()
@@ -67,6 +70,7 @@ export function computeOutlineFoldState(
       }
     }
 
+    headingDepth.set(b.id, stack.length)
     if (stack.some((h) => h.collapsed)) {
       hiddenTopIds.add(b.id)
     }
@@ -108,7 +112,7 @@ export function computeOutlineFoldState(
     }
   }
 
-  return { canFold, hiddenTopIds, hiddenCompositeItems, hiddenSubQuestions, childCounts }
+  return { headingDepth, canFold, hiddenTopIds, hiddenCompositeItems, hiddenSubQuestions, childCounts }
 }
 
 /** 查找包含目标块（顶层块、综合题小题或题目附属小问）的所有外层折叠 ID（用于从预览点击定位时自动展开） */

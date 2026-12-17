@@ -153,6 +153,7 @@ export interface ChoiceOption {
 /**
  * 图片位置：
  * - below：题目中为“题干下方”（选项之前）；知识点中为“第 anchorParagraph 段之后”
+ * - center：与 below 的位置相同，图片所在行居中
  * - right：锚定段落右侧，文字环绕
  * - right-items：题干下方，位于选项或小问右侧（文字环绕）
  * - below-item：第 anchorItem 个小问之后
@@ -168,7 +169,7 @@ export interface QuestionFigure {
   placement: FigurePlacement
   /**
    * 锚定的段落序号（题干或知识点正文）：
-   * right / free 时为图片所在的段落；知识点的 below 时图片排在这一段之后（不填则在正文末尾）
+   * right / free 时为图片所在的段落；知识点的 below / center 时图片排在这一段之后（不填则在正文末尾）
    */
   anchorParagraph?: number
   /** below-item：排在第几个小问之后 */

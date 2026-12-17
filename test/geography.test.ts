@@ -272,9 +272,13 @@ describe.skipIf(!existsSync(REAL_GEO_DOCX) || !existsSync(REAL_GEO_TEMPLATE_DIR)
     for (const other of ['physics-v1', 'physics-handbook-v1', 'physics-typesummary-v1']) {
       const otherPath = `E:\\教学案库\\模板\\${other}\\preset.json`
       if (!existsSync(otherPath)) continue
-      const otherPreset = parsePreset(JSON.parse(readFileSync(otherPath, 'utf8')))
+      const raw = JSON.parse(readFileSync(otherPath, 'utf8'))
+      const otherPreset = parsePreset(raw)
       expect(otherPreset.ok).toBe(true)
-      if (otherPreset.ok) expect(resolveKeepTableTogether({}, otherPreset.preset)).toEqual({ teacher: true, student: true })
+      // 私有模板可以显式允许跨页，只有未配置时才应使用整表同页的默认值。
+      if (otherPreset.ok) {
+        expect(resolveKeepTableTogether({}, otherPreset.preset)).toEqual(raw.keepTableTogether ?? { teacher: true, student: true })
+      }
     }
     setUserPresets([parsed.preset])
     const templateBytes = new Uint8Array(readFileSync(`${REAL_GEO_TEMPLATE_DIR}\\template.docx`))

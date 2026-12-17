@@ -190,6 +190,12 @@ export function setColumnWidths(t: TableInline, widths: number[] | undefined): T
   return widths === undefined ? rest : { ...rest, colWidthsTwip: widths.map((w) => Math.max(200, Math.round(w))) }
 }
 
+/** 表格图片保持原比例。导入的图片可能比单元格宽，排版时只缩小显示尺寸。 */
+export function tableImageSize(image: { widthEmu: number; heightEmu: number }, widthEmu: number) {
+  const width = Math.max(1, Math.round(widthEmu))
+  return { widthEmu: width, heightEmu: Math.max(1, Math.round(image.heightEmu * width / image.widthEmu)) }
+}
+
 /** 各列宽度：表格自带的（列数相符时），否则平分 totalTwip */
 export function columnWidths(t: TableInline, totalTwip: number): number[] {
   const cols = Math.max(1, layoutTable(t.rows).cols)

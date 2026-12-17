@@ -440,6 +440,11 @@ textarea {
   outline: none;
 }
 /* 拖动时整个窗口保持调整光标，且不选中文字 */
+body.is-resizing-image,
+body.is-resizing-image * {
+  cursor: nwse-resize !important;
+  user-select: none !important;
+}
 body.is-resizing-row,
 body.is-resizing-row * {
   cursor: row-resize !important;
@@ -566,33 +571,29 @@ body.is-resizing * {
   margin-top: 6px;
   font-weight: 700;
 }
-.outline-item--section {
+.outline-item--section,
+.outline-item--topic {
   margin-top: 4px;
-  padding-left: 16px;
   font-weight: 600;
 }
-.outline-item--topic {
-  padding-left: 28px;
-  color: var(--ink-soft);
-}
-.outline-item--foldable {
+/* 同一层的题号与标题左对齐，无小问时也预留折叠箭头的位置。 */
+.outline-list .outline-item {
+  --outline-indent: calc(2px + var(--outline-depth) * 14px);
+  --toggle-width: 16px;
+  --toggle-gap: 2px;
   align-items: center;
-  gap: 2px;
-  padding-left: 2px;
+  padding-left: calc(var(--outline-indent) + var(--toggle-width) + var(--toggle-gap));
 }
-.outline-item--section.outline-item--foldable {
-  padding-left: 14px;
-}
-.outline-item--topic.outline-item--foldable,
-.outline-item--composite.outline-item--foldable {
-  padding-left: 26px;
+.outline-list .outline-item--foldable {
+  gap: var(--toggle-gap);
+  padding-left: var(--outline-indent);
 }
 .outline-toggle {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  width: var(--toggle-width);
   height: 20px;
   padding: 0;
   border: none;
@@ -637,25 +638,11 @@ body.is-resizing * {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.outline-item--paragraph,
-.outline-item--question {
-  padding-left: 34px;
-}
-.outline-item--question.outline-item--foldable {
-  padding-left: 16px;
-}
 .outline-item--subquestion {
-  padding-left: 48px;
   color: var(--ink-soft);
-}
-.outline-item--subquestion-nested {
-  padding-left: 60px;
 }
 .outline-item--subquestion.is-selected {
   color: var(--ink);
-}
-.outline-item--knowledge {
-  padding-left: 28px;
 }
 .outline-item--knowledge .outline-text::before {
   content: '知';
@@ -673,6 +660,19 @@ body.is-resizing * {
   min-width: 1.8em;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
+}
+.outline-item--question .outline-no:where(:not(:empty)) {
+  min-width: 24px;
+  padding: 0 3px;
+  border: var(--hairline) solid color-mix(in srgb, currentColor 32%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .outline-actions {
@@ -2456,45 +2456,107 @@ body.is-dragging-outline * {
 .figure-free-hint {
   margin: 0;
 }
+.group--paragraphs {
+  min-inline-size: 0;
+}
 .para-settings {
+  container-type: inline-size;
   margin: 4px 0 0;
   padding: 0;
   list-style: none;
-  max-height: 280px;
+  max-height: 300px;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 .para-settings-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
-  padding: 4px 0;
-  border-bottom: var(--hairline) solid var(--rule-soft);
+  column-gap: 8px;
+}
+.para-settings-row > .para-settings-lines:first-child,
+.para-settings-controls {
+  grid-column: 1 / -1;
+}
+.para-settings-row + .para-settings-row {
+  border-top: var(--hairline) solid var(--rule-soft);
+}
+button.link.para-settings-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  color: var(--ink);
+  outline-offset: -2px;
+}
+button.link.para-settings-toggle:hover:not(:disabled) {
+  text-decoration: none;
+}
+.para-settings-toggle::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+button.link.para-settings-toggle[aria-expanded='true'] {
+  background: var(--red-pen-soft);
+  font-weight: 600;
+}
+.para-settings-toggle[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+.para-settings-index {
+  min-width: 2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
 }
 .para-settings-text {
-  flex: 1 1 140px;
+  flex: 1;
+}
+.para-settings-text,
+.para-settings-summary {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.para-settings-summary {
+  max-width: 48%;
+  font-size: 12px;
   color: var(--ink-soft);
+}
+/* 窄面板中把留白和换页摘要放到文字下方，缩进按钮保持在右侧。 */
+@container (max-width: 410px) {
+  button.link.para-settings-toggle {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 0 5px;
+    padding-block: 3px;
+  }
+  .para-settings-summary {
+    grid-column: 3;
+    max-width: 100%;
+  }
 }
 .para-settings-controls {
   display: flex;
   flex-wrap: wrap;
+  max-width: 344px;
   align-items: center;
-  gap: 6px 8px;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 6px 2px 2px;
 }
-.para-settings-controls label {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  white-space: nowrap;
-}
-.para-settings-controls :not(.num-stepper) > input[type='number'] {
-  width: 3.5em;
-  padding: 2px 4px;
+.para-settings-controls .variant-layout {
+  flex-basis: 100%;
 }
 
 .figure-offsets {
@@ -2517,13 +2579,6 @@ body.is-dragging-outline * {
 
 .outline-item--composite {
   font-weight: 600;
-  padding-left: 28px;
-}
-.outline-item--nested {
-  padding-left: 46px;
-}
-.outline-item--nested.outline-item--foldable {
-  padding-left: 28px;
 }
 .subquestion-parent-bar {
   display: flex;
@@ -3276,6 +3331,15 @@ body.is-dragging-outline * {
 }
 .table-editor-widths input {
   width: 4.6em;
+}
+.table-editor-images {
+  margin-top: 8px;
+  column-gap: 16px;
+}
+.table-editor-images label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .table-editor-total {
   color: var(--ink-soft);
@@ -5080,6 +5144,9 @@ input[type='checkbox']:disabled {
   background: var(--ink);
   color: var(--on-ink);
   text-decoration: none;
+}
+/* 段落标题占满整行，倾斜会超出滚动区域。 */
+:root[data-theme='noir'] button.link:not(.para-settings-toggle):hover:not(:disabled) {
   transform: skewX(-8deg);
 }
 :root[data-theme='noir'] button.link.danger:hover:not(:disabled) {
@@ -5496,6 +5563,11 @@ input[type='checkbox']:disabled {
   align-items: center;
   justify-content: center;
   min-width: 28px;
+}
+.format-align[aria-pressed='true'] {
+  background: var(--focus-soft);
+  border-color: var(--focus);
+  color: var(--focus);
 }
 
 /* 后台标签页的编辑器：保留着但隐藏，尺寸与当前的相同（切回来时不必重新测量分页） */
@@ -7802,8 +7874,10 @@ input[type='checkbox']:disabled {
   gap: 6px;
   font-size: 12.5px;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 .figure-card-tag {
+  flex: none;
   margin-left: auto;
   padding: 0 5px;
   border-radius: var(--radius-sm);
@@ -8260,6 +8334,13 @@ canvas.checker {
 
 .quick-menu-body {
   display: contents;
+}
+
+.quick-menu-row > .quick-menu-controls:has(> .variant-layout) {
+  width: 100%;
+}
+.quick-menu-row .variant-layout--compact > span:not(.variant-lines) {
+  color: inherit;
 }
 
 /* ====================================================================
@@ -8787,6 +8868,7 @@ canvas.checker {
 }
 /* 白刃底上：未选中分段按钮/加减按钮/输入框保持深蓝底浅字，防止白底白字 */
 :root[data-theme='tide']:not([data-fx-off~='stage']) .quick-menu--stage .quick-menu-controls .segmented button:not(.is-active),
+:root[data-theme='tide']:not([data-fx-off~='stage']) .quick-menu--stage .quick-menu-controls .variant-lines button,
 :root[data-theme='tide']:not([data-fx-off~='stage']) .quick-menu--stage .quick-menu-controls .quick-menu-stepper button {
   background: var(--p3r-navy);
   border-color: var(--p3r-navy);
@@ -8907,6 +8989,15 @@ canvas.checker {
 }
 :root[data-theme='tide'][data-reduce-motion='true']:not([data-fx-off~='stage']) .quick-menu--stage :is(.quick-menu-head, .quick-menu-row, .quick-menu-check, .quick-menu-actions) {
   animation: none !important;
+}
+
+/* 版式数字框占满一侧，固定位置方便连续点击加减，保留主题背景和悬停变色。 */
+:root:is([data-theme='noir'], [data-theme='tide']):not([data-fx-off~='stage'])
+  .quick-menu--stage .quick-menu-body > .quick-menu-row:has(.variant-layout) {
+  width: 100%;
+  translate: none;
+  rotate: none;
+  scale: none;
 }
 
 /* ====================================================================

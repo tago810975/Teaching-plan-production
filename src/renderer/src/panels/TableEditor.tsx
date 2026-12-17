@@ -9,7 +9,7 @@
  *   点“确定”后整个修改在教学案中也是一步，可以再撤销。
  */
 import { useContext, useEffect, useRef, useState } from 'react'
-import { fromEditable, toEditable } from '@core/model/markup'
+import { toDraft, toTable, type CellAlignment, type CellDraft, type EditState } from './table-draft'
 import {
   columnWidths,
   deleteColumn,
@@ -22,9 +22,11 @@ import {
   normalizeTable,
   setColumnWidths,
   splitCell,
+  tableImageSize,
   type CellRect
 } from '@core/model/table'
-import { A4_PAGE, contentWidthTwip } from '@core/document/units'
+import { A4_PAGE, cmToEmu, contentWidthTwip } from '@core/document/units'
+import { cellContentWidthTwip } from '@core/document/layout/runs'
 import type { Inline, TableInline } from '@core/model/types'
 import { FormatTargetProvider, FormatToolbar, useFormatTargets, useFormattable } from './FormatToolbar'
 import { PresetContext } from './preset-context'
@@ -37,35 +39,7 @@ interface Props {
   onCancel: () => void
 }
 
-/** 编辑中的单元格：可编辑文字与其中的标记对象（改格式时换成新的对象表，不在原表上修改） */
-interface CellDraft {
-  text: string
-  objects: Map<number, Inline>
-}
-
-interface EditState {
-  shape: TableInline
-  cells: CellDraft[][]
-}
-
 const MERGE_MS = 1000
-
-const toDraft = (t: TableInline): CellDraft[][] =>
-  t.rows.map((r) =>
-    r.cells.map((c) => {
-      const e = toEditable(c.content)
-      return { text: e.text, objects: new Map(e.objects) }
-    })
-  )
-
-/** 把输入的内容写回表格 */
-const toTable = (s: EditState): TableInline => ({
-  ...s.shape,
-  rows: s.shape.rows.map((r, i) => ({
-    ...r,
-    cells: r.cells.map((c, j) => ({ ...c, content: fromEditable(s.cells[i]?.[j]?.text ?? '', s.cells[i]?.[j]?.objects ?? new Map()) }))
-  }))
-})
 
 export function TableEditor({ table, title, onSave, onCancel }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -133,6 +107,42 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
   const rectCells = rect === null ? 0 : new Set(grid.owner.slice(rect.r0, rect.r1 + 1).flatMap((row) => row.slice(rect.c0, rect.c1 + 1))).size
   const inRect = (p: { row: number; col: number; rowSpan: number; colSpan: number }): boolean =>
     rect !== null && p.row <= rect.r1 && p.row + p.rowSpan - 1 >= rect.r0 && p.col <= rect.c1 && p.col + p.colSpan - 1 >= rect.c0
+
+  const selected = (r: number, j: number) =>
+    rect ? inRect(grid.placed[r]![j]!) : r === focus.row && j === focus.index
+  const activeCell = state.cells[focus.row]?.[focus.index]
+  const focusAlign = activeCell?.align ?? null
+  const maxImageWidth = focused ? cellContentWidthTwip(effective, focused, state.shape.borderColor !== undefined) * 635 : 0
+  const imageInputs = !rect && activeCell && [...activeCell.objects].map(([id, image]) => {
+    if (image.type !== 'image' || !activeCell.text.includes(`⟦图${id}⟧`)) return null
+    const width = Math.min(image.widthEmu, maxImageWidth)
+    return (
+      <label key={`${focus.row}:${focus.index}:${id}`}>
+        图{id} 宽
+        <WidthInput
+          label={`图${id} 的宽度（厘米）`}
+          cm={Math.round(width / 3600) / 100}
+          min={0.1}
+          onCommit={(v) => {
+            const next = Math.min(cmToEmu(v), maxImageWidth)
+            if (next === width) return
+            const objects = new Map(activeCell.objects)
+            objects.set(id, { ...image, ...tableImageSize(image, next) })
+            const cells = state.cells.map((row, r) => r !== focus.row ? row : row.map((c, j) => j === focus.index ? { ...c, objects } : c))
+            commit({ ...state, cells }, `image:${focus.row}:${focus.index}:${id}`)
+          }}
+        />
+        厘米
+      </label>
+    )
+  }).filter(Boolean)
+  const mixed = rect && state.cells.some((row, r) => row.some((c, j) => selected(r, j) && c.align !== focusAlign))
+  const cellAlign = mixed ? null : focusAlign
+  const alignCells = (align: CellAlignment): void => {
+    if (align === cellAlign || !focused) return
+    const cells = state.cells.map((row, r) => row.map((c, j) => selected(r, j) ? { ...c, align } : c))
+    commit({ ...state, cells })
+  }
 
   // 撤销 / 重做快捷键：在窗口上监听（焦点不一定在对话框中的输入框里）
   const travelRef = useRef(travel)
@@ -221,7 +231,13 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
           拆分单元格
         </button>
       </div>
-      <FormatToolbar active={format.active} onApply={format.apply} colors={preset.textColors} keyPoint={preset.keyPoint} showAlign={false} />
+      <FormatToolbar
+        active={format.active}
+        onApply={op => 'align' in op ? alignCells(op.align) : format.apply(op)}
+        colors={preset.textColors}
+        keyPoint={preset.keyPoint}
+        cellAlign={cellAlign}
+      />
       <div className="table-editor-widths" role="group" aria-label="列宽">
         <span className="table-editor-size">列宽（厘米）</span>
         {widths.map((w, i) => (
@@ -308,7 +324,7 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
         </label>
       </div>
       <p className="field-hint">
-        按住 Shift 点另一个单元格可选中一片范围（用于合并）。
+        按住 Shift 点另一个单元格可选中一片范围，统一对齐或合并。
       </p>
       <FormatTargetProvider value={format.provider}>
         <div className="table-editor-grid">
@@ -328,14 +344,17 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
                       {...(p.rowSpan > 1 ? { rowSpan: p.rowSpan } : {})}
                       className={inRect(p) ? 'is-selected' : undefined}
                       onMouseDownCapture={(e) => {
-                        if (!e.shiftKey || focused === undefined) return
+                        if (!e.shiftKey || focused === undefined) {
+                          setSel(null)
+                          return
+                        }
                         // Shift+点击：从当前单元格到这里选中一片范围
                         e.preventDefault()
                         setSel({ r0: focused.row, c0: focused.col, r1: p.row + p.rowSpan - 1, c1: p.col + p.colSpan - 1 })
                       }}
                     >
                       <CellInput
-                        cell={state.cells[r]?.[j] ?? { text: '', objects: new Map() }}
+                        cell={state.cells[r]![j]!}
                         label={`第 ${r + 1} 行第 ${p.col + 1} 列`}
                         focused={focus.row === r && focus.index === j}
                         autoFocus={r === focus.row && j === focus.index}
@@ -360,7 +379,14 @@ export function TableEditor({ table, title, onSave, onCancel }: Props) {
           </table>
         </div>
       </FormatTargetProvider>
-      <p className="field-hint">单元格中换行即分段；公式写作 $LaTeX$。</p>
+      {imageInputs && imageInputs.length > 0 ? (
+        <div className="table-editor-widths table-editor-images" role="group" aria-label="当前单元格图片">
+          {imageInputs}
+          <span className="field-hint">等比例缩放，最宽 {(maxImageWidth / 360000).toFixed(2)} 厘米。</span>
+        </div>
+      ) : (
+        <p className="field-hint">单元格中换行即分段，公式写作 $LaTeX$。选中含图的单元格可设置图片宽度。</p>
+      )}
       <div className="dialog-actions">
         <button type="button" onClick={onCancel}>
           取消
@@ -410,20 +436,20 @@ function TableLineSpacingInput({ value, onCommit }: { value: number | undefined;
 }
 
 /** 列宽输入框：输入过程中允许暂时无效的数字，有效时立即生效，离开时恢复为实际值 */
-function WidthInput({ cm: value, label, onCommit }: { cm: number; label: string; onCommit: (cm: number) => void }) {
+function WidthInput({ cm: value, label, min = 0.5, onCommit }: { cm: number; label: string; min?: number; onCommit: (cm: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
   return (
     <input
       type="number"
       step={0.1}
-      min={0.5}
+      min={min}
       max={30}
       aria-label={label}
       value={draft ?? value}
       onChange={(e) => {
         setDraft(e.target.value)
         const v = Number(e.target.value)
-        if (e.target.value !== '' && Number.isFinite(v) && v >= 0.5 && v <= 30) onCommit(v)
+        if (e.target.value !== '' && Number.isFinite(v) && v >= min && v <= 30) onCommit(v)
       }}
       onBlur={() => setDraft(null)}
     />
@@ -449,7 +475,7 @@ function CellInput(props: {
       working.current = new Map(cell.objects)
       return { text: cell.text, objects: working.current }
     },
-    (text) => onChange({ text, objects: working.current }, false)
+    (text) => onChange({ ...cell, text, objects: working.current }, false)
   )
   return (
     <textarea
@@ -461,9 +487,10 @@ function CellInput(props: {
       spellCheck={false}
       aria-label={label}
       className={focused ? 'is-focused' : undefined}
+      style={{ textAlign: cell.align ?? 'left' }}
       value={cell.text}
       autoFocus={autoFocus}
-      onChange={(e) => onChange({ text: e.target.value, objects: cell.objects }, true)}
+      onChange={(e) => onChange({ ...cell, text: e.target.value }, true)}
       onFocus={() => {
         onFocus()
         formattable.onFocus()

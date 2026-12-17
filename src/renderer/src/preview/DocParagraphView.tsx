@@ -1,8 +1,11 @@
 /**
  * 单个段落的预览渲染。只依据 DocIR 与 STYLE_SPECS，不包含任何排版规则。
  */
-import { useContext, memo, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useContext, memo, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocParagraph, DocRun, DocTable, InlineRef, OptionImageRef } from '@core/document/ir'
+import { layoutTable } from '@core/model/table'
+import { cellContentWidthTwip } from '@core/document/layout/runs'
+import { TableImage } from './TableImage'
 import { pixelsToTwip, TableResizeContext, trackTableDrag } from './table-resize'
 import { lineHeightFor, previewCss, RULE_LINE_COLOR, RULE_LINE_TWIP, STYLE_SPECS } from '@core/document/styles'
 import { StylesContext } from './styles-context'
@@ -217,12 +220,12 @@ export const DocParagraphView = memo(function DocParagraphView({
   const content =
     p.tocEntry !== undefined ? (
       <span className="toc-entry">
-        <span className="toc-entry-title">{renderRuns(p.runs, assetUrls, onEditMath, figures, tableRowRange)}</span>
+        <span className="toc-entry-title">{renderRuns(p.runs, assetUrls, onEditMath, { figures, tableRowRange })}</span>
         <span className={`toc-entry-leader toc-entry-leader--${p.tocEntry.leader}`} aria-hidden="true" />
         <span className="toc-entry-page">{tocPageNumber ?? p.tocEntry.pageNumber ?? ''}</span>
       </span>
     ) : p.tabStopsTwip === undefined ? (
-      renderRuns(p.runs, assetUrls, onEditMath, figures, tableRowRange)
+      renderRuns(p.runs, assetUrls, onEditMath, { figures, tableRowRange })
     ) : (
       <TabbedRuns
         runs={p.runs}
@@ -289,11 +292,11 @@ function TabbedRuns(props: {
         const width = i + 1 < edges.length ? edges[i + 1]! - edges[i]! : undefined
         return width === undefined ? (
           <span key={i} data-cell={i} className="tab-tail" style={rowNoWrap}>
-            {renderRuns(seg, props.assetUrls, props.onEditMath, props.figures)}
+            {renderRuns(seg, props.assetUrls, props.onEditMath, { figures: props.figures })}
           </span>
         ) : (
           <span key={i} data-cell={i} className="tab-cell" style={{ width: `${twipToPt(width)}pt`, ...rowNoWrap }}>
-            {renderRuns(seg, props.assetUrls, props.onEditMath, props.figures)}
+            {renderRuns(seg, props.assetUrls, props.onEditMath, { figures: props.figures })}
           </span>
         )
       })}
@@ -301,12 +304,22 @@ function TabbedRuns(props: {
   )
 }
 
+/** 只校正全角字的加粗宽度。数字、英文、空格保留原字距，选区仍以外层文字为单位。 */
+function boldCellText(text: string): ReactNode {
+  return text.split(/([\p{Script=Han}\u3000-\u303f\uff01-\uff60]+)/u).map((part, i) =>
+    i % 2 === 1 ? <span key={i} className="doc-table-bold-cjk">{part}</span> : part
+  )
+}
+
 function renderRuns(
   runs: DocRun[],
   assetUrls: ReadonlyMap<string, string>,
   onEditMath?: (run: MathRun) => void,
-  figures?: FigureOptions,
-  tableRowRange?: { start: number; end: number }
+  { figures, tableRowRange, cellWidthEmu }: {
+    figures?: FigureOptions
+    tableRowRange?: { start: number; end: number }
+    cellWidthEmu?: number
+  } = {}
 ): ReactNode[] {
   return runs.map((run, i) => {
     switch (run.kind) {
@@ -324,7 +337,7 @@ function renderRuns(
         const Tag = m.script === 'sup' ? 'sup' : m.script === 'sub' ? 'sub' : 'span'
         return (
           <Tag key={i} style={style} {...(m.font !== undefined ? { className: `font-${m.font}` } : {})} {...src}>
-            {run.text}
+            {cellWidthEmu !== undefined && m.bold ? boldCellText(run.text) : run.text}
           </Tag>
         )
       }
@@ -386,6 +399,9 @@ function renderRuns(
             />
           )
         }
+        if (cellWidthEmu !== undefined) {
+          return <TableImage key={i} run={run} src={assetUrls.get(run.assetId)} maxWidthEmu={cellWidthEmu} />
+        }
         return (
           <img
             key={i}
@@ -441,11 +457,13 @@ function TableView({
 }) {
   const onResize = useContext(TableResizeContext)
   // 拖动时预览尺寸，松开后才写回工程数据。
-  const [draft, setDraft] = useState<number[] | null>(null)
+  const [draft, setDraft] = useState<{ col: number; widths: number[] } | null>(null)
   const [rowDraft, setRowDraft] = useState<{ row: number; height: number | undefined } | null>(null)
-  const widths = draft ?? table.colWidthsTwip
+  const widths = draft?.widths ?? table.colWidthsTwip
   const total = widths.reduce((a, b) => a + b, 0)
   const resizable = onResize !== null && tableRef !== undefined
+  // 跨行、跨列时，单元格在这一行中的序号不一定是它的网格列号。
+  const placed = useMemo(() => layoutTable(table.rows).placed, [table.rows])
   const cellLineHeight = lineHeightFor(STYLE_SPECS.body, table.lineAuto ?? STYLE_SPECS.body.lineAuto)
 
   /** 拖动第 i 条竖线（第 i 列的右边）：中间的线左右两列此消彼长，最右边的线改变表格总宽（不超过版心） */
@@ -464,7 +482,7 @@ function TableView({
         next[i] = Math.max(MIN_COL_TWIP, Math.min(CONTENT_TWIP - (sum - start[i]!), start[i]! + d))
       }
       current = next.map((w) => Math.round(w))
-      setDraft(current)
+      setDraft({ col: i, widths: current })
     }, (commit) => {
       setDraft(null)
       if (commit && current.some((w, k) => w !== start[k])) onResize({ type: 'set-table-widths', ref: tableRef, widths: current })
@@ -485,7 +503,7 @@ function TableView({
     tr.style.height = saved
     const original = table.rows[row]?.minHeightTwip
     let height = original
-    trackTableDrag(e, 'row', (delta) => {
+    trackTableDrag(e, 'row', (_, delta) => {
       const next = start + delta
       height = delta === 0 ? original : next <= natural ? undefined : next
       setRowDraft({ row, height })
@@ -495,25 +513,9 @@ function TableView({
     })
   }
 
-  let x = 0
   return (
     <span className="doc-table-wrap">
-      <span className={draft !== null ? 'doc-table-box is-resizing' : 'doc-table-box'} style={{ width: `${twipToPt(total)}pt` }}>
-      {resizable &&
-        widths.map((w, i) => {
-          x += w
-          return (
-            <span
-              key={i}
-              className="col-resize"
-              style={{ left: `${twipToPt(x)}pt` }}
-              title="拖动调整列宽"
-              aria-hidden="true"
-              onPointerDown={(e) => startDrag(e, i)}
-              onClick={(e) => e.stopPropagation()}
-            />
-          )
-        })}
+      <span className="doc-table-box" style={{ width: `${twipToPt(total)}pt` }}>
       <table
         className={table.borderColor !== undefined ? 'doc-table doc-table--roomy' : 'doc-table'}
         style={{
@@ -533,6 +535,9 @@ function TableView({
             return (
               <tr key={r} style={height !== undefined ? { height: `${twipToPt(height)}pt` } : undefined}>
                 {row.cells.map((c, j) => {
+                  const cell = placed[r]![j]!
+                  const cellWidthEmu = cellContentWidthTwip(widths, cell, table.borderColor !== undefined) * 635
+                  const rightCol = resizable ? cell.col + cell.colSpan - 1 : undefined
                   const bottomRow = Math.min(r + (c.rowSpan ?? 1), table.rows.length) - 1
                   return (
                     <td
@@ -544,6 +549,15 @@ function TableView({
                         ...(table.valign !== undefined ? { verticalAlign: table.valign } : {})
                       }}
                     >
+                      {rightCol !== undefined && (
+                        <span
+                          className={draft?.col === rightCol ? 'col-resize is-active' : 'col-resize'}
+                          title="拖动调整列宽"
+                          aria-hidden="true"
+                          onPointerDown={(e) => startDrag(e, rightCol)}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      )}
                       {resizable && (
                         <span
                           className={rowDraft?.row === bottomRow ? 'row-resize is-active' : 'row-resize'}
@@ -566,7 +580,7 @@ function TableView({
                             className={cp.font !== undefined ? `doc-table-para font-${cp.font}` : 'doc-table-para'}
                             style={{ lineHeight: cellLineHeight, ...(cp.align !== undefined ? { textAlign: cp.align } : {}) }}
                           >
-                            {cp.runs.length > 0 ? renderRuns(cp.runs, assetUrls, onEditMath) : '\u00a0'}
+                            {cp.runs.length > 0 ? renderRuns(cp.runs, assetUrls, onEditMath, { cellWidthEmu }) : '\u00a0'}
                           </div>
                         )
                       )}

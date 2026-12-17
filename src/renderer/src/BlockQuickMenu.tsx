@@ -9,7 +9,7 @@ import { VariantLayoutFields } from './VariantLayoutFields'
  * 所有修改都可撤销（删除也是），所以删除不再确认。上移下移后窗口保持打开，可连续调整。
  * 右键图片时弹出的是图片的快捷窗口（ImageQuickMenu.tsx），两者互不冲突。
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type Dispatch, type ReactNode } from 'react'
 import { CollageText } from './theme/CollageText'
 import { difficultyOf, type FormatPreset } from '@core/presets'
 import { plainText } from '@core/model/factory'
@@ -112,7 +112,7 @@ export function BlockQuickMenu({ block, paragraphIndex, number, questionNumbers 
               onChange={(keepTogether) => setLayout({ keepTogether })}
             />
           </Row>
-          <VariantLayoutFields layouts={[layout]} onChange={setLayout} />
+          <QuickLayoutFields layouts={[layout]} onChange={setLayout} />
           {block.type === 'question' && (
             <label className="checkbox quick-menu-check" title="从本题开始题号重新从 1 编号（与变式题互斥）">
               <input
@@ -211,7 +211,7 @@ export function BlockQuickMenu({ block, paragraphIndex, number, questionNumbers 
       )}
       {(block.type === 'title' || block.type === 'section' || block.type === 'topic') && (
         <>
-          <VariantLayoutFields layouts={[block]} onChange={patch => update(b => ({ ...b, ...patch }))} />
+          <QuickLayoutFields layouts={[block]} onChange={patch => update(b => ({ ...b, ...patch }))} />
           <label className="checkbox quick-menu-check">
             <input type="checkbox" checked={block.restartNumbering === true} onChange={(e) => setFlag('restartNumbering', e.target.checked)} />
             之后的题号从 1 重新开始
@@ -377,7 +377,7 @@ export function SubQuestionQuickMenu({
           />
         </Row>
       )}
-      <VariantLayoutFields layouts={[sub]} onChange={updateSub} />
+      <QuickLayoutFields layouts={[sub]} onChange={updateSub} />
       <div className="quick-menu-actions">
         <button type="button" disabled={index <= 0} onClick={() => dispatch({ type: 'move-block', blockId: sub.id, delta: -1 })}>
           ↑ 上移
@@ -445,7 +445,7 @@ function ParagraphQuickFields({ blocks, index, dispatch }: {
       blockIds: blocks.map(b => b.id),
       update: b => b.type === 'paragraph' ? setParagraphLayout(b, patch, index) : b
     })
-  return <VariantLayoutFields layouts={layouts} onChange={change} />
+  return <QuickLayoutFields layouts={layouts} onChange={change} />
 }
 
 /**
@@ -775,6 +775,17 @@ function title(b: Block, number: string | undefined, paragraphIndex?: number): s
 
 /** 是否在预览中打开的快捷窗口里（字段名用拼贴字，赤黑主题下画成战斗指令的样子） */
 const StageContext = createContext(false)
+
+/** 预览菜单按 Row 分配左右列并绘制背景，中间的空列留给鼠标。 */
+function QuickLayoutFields(props: ComponentProps<typeof VariantLayoutFields>) {
+  const stage = useContext(StageContext)
+  if (!stage) return <VariantLayoutFields {...props} />
+  return (
+    <Row label="版式">
+      <VariantLayoutFields {...props} compact />
+    </Row>
+  )
+}
 
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   const stage = useContext(StageContext)

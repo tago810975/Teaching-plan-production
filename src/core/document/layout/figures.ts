@@ -148,7 +148,6 @@ export function contentWithFigures(
   variant: Variant = 'teacher'
 ): DocParagraph[] {
   const out: DocParagraph[] = []
-  const last = Math.max(0, content.length - 1)
   const key = (suffix: string): string => `${blockId}:${field}:${suffix}`
   const layouts = content.map(p => resolveLayout(p.format, variant))
   const paras: DocParagraph[] = content.map((p, i) => ({
@@ -160,42 +159,23 @@ export function contentWithFigures(
     ...formatProps(p, layouts[i]!.pageBreakBefore),
     runs: toRuns(p, { blockId, path: [field, i] }, undefined, tableSpacing)
   }))
-  const after = new Map<number, FigItem[]>()
-  for (const [index, fig] of figures.entries()) {
-    const anchor = Math.min(fig.anchorParagraph ?? last, last)
-    const host = paras[anchor]
-    if (fig.placement === 'right' && host !== undefined && !hasRightAligned(host)) {
-      addFloating(host, rightFloating(fig, blockId, index, 'vertical'))
-    } else if (fig.placement === 'free' && host !== undefined) {
-      addFloating(host, freeFloating(fig, blockId, index))
-    } else {
-      const list = after.get(anchor) ?? []
-      list.push({ fig, index })
-      after.set(anchor, list)
-    }
-  }
+  const pushAfter = prepareFigures(paras, figures, blockId, key('fig'))
   paras.forEach((p, i) => {
     out.push(p)
     insertBeforeSpace(out, out.length - 1, layouts[i]!.spaceBeforeLines)
-    const figsAfter = after.get(i)
-    if (figsAfter !== undefined) out.push(...imageParagraphs(key(`fig${i}`), figsAfter, blockId))
+    pushAfter(out, i)
     const spacer = spacerAfter(layouts[i]!.spaceAfterLines, key(`gap${i}`), blockId)
     if (spacer !== null) out.push(spacer)
   })
-  if (paras.length === 0) {
-    const figsAfter = after.get(0)
-    if (figsAfter !== undefined) out.push(...imageParagraphs(key('fig0'), figsAfter, blockId))
-  }
+  if (paras.length === 0) pushAfter(out, 0)
   return out
 }
 
 /**
- * 答案 / 解析中的插图：与知识点插图相同的规则——右侧环绕、自由位置挂在锚定段落上，
- * “某段之后”的图紧跟该段（同一位置的多张并排）。paras 与答案 / 解析的段落一一对应。
- * 答案 / 解析为空而有图时，图单独成段。
+ * 知识点、综合题背景、答案和解析共用。环绕图挂在原段落上；
+ * 段后图按对齐方式分行，同一行内的图片作为整体对齐。
  */
-export function placeFigures(paras: DocParagraph[], figures: QuestionFigure[], blockId: string, list: FigureListName, keyPrefix: string): DocParagraph[] {
-  if (figures.length === 0) return paras
+function prepareFigures(paras: DocParagraph[], figures: QuestionFigure[], blockId: string, keyPrefix: string, list?: FigureListName) {
   const last = Math.max(0, paras.length - 1)
   const after = new Map<number, { left: FigItem[]; center: FigItem[] }>()
   for (const [index, fig] of figures.entries()) {
@@ -210,12 +190,18 @@ export function placeFigures(paras: DocParagraph[], figures: QuestionFigure[], b
       after.set(anchor, entry)
     }
   }
-  const pushAfter = (out: DocParagraph[], i: number): void => {
+  return (out: DocParagraph[], i: number): void => {
     const figs = after.get(i)
     if (figs === undefined) return
     if (figs.left.length > 0) out.push(...imageParagraphs(`${keyPrefix}${i}`, figs.left, blockId, list))
     if (figs.center.length > 0) out.push(...imageParagraphs(`${keyPrefix}c${i}`, figs.center, blockId, list, 'center'))
   }
+}
+
+/** 答案 / 解析为空而有图时，图单独成段。 */
+export function placeFigures(paras: DocParagraph[], figures: QuestionFigure[], blockId: string, list: FigureListName, keyPrefix: string): DocParagraph[] {
+  if (figures.length === 0) return paras
+  const pushAfter = prepareFigures(paras, figures, blockId, keyPrefix, list)
   const out: DocParagraph[] = []
   paras.forEach((p, i) => {
     out.push(p)

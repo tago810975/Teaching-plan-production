@@ -122,6 +122,22 @@ describe('行距', () => {
 describe('用户模板', () => {
   afterEach(() => setUserPresets([]))
 
+  it('内置和沿用旧默认蓝色的模板使用深蓝文字，保留自定义色和模板原值', () => {
+    for (const preset of PRESETS) {
+      expect(preset.textColors).toContainEqual({ label: '蓝', color: '2F3C94' })
+    }
+    for (const color of ['2F5597', '1f4e79', '123456']) {
+      const textColors = [{ label: '蓝', color }, { label: '靛', color: '2F5597' }, { label: '黑' }]
+      setUserPresets([{ ...PRESETS[0]!, id: 'physics-v1', textColors }])
+      expect(getPreset('physics-v1').textColors).toEqual([
+        { label: '蓝', color: color === '123456' ? color : '2F3C94' },
+        { label: '靛', color: '2F5597' },
+        { label: '黑' }
+      ])
+      expect(textColors[0]!.color).toBe(color)
+    }
+  })
+
   it('preset.json 校验：字段错误、id 格式给出中文说明', () => {
     expect(parsePreset({ ...lessonV1, id: 'my-preset' }).ok).toBe(true)
     const bad = parsePreset({ ...lessonV1, kind: 'exam' })

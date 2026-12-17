@@ -1,4 +1,6 @@
+import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
+import { readDocx } from '@core/import/docx-reader'
 import { drawingToSvg, isPlainTextBox, isShapeDrawing } from '@core/import/drawing-svg'
 import { parseXml, type Element } from '@core/xml/dom'
 
@@ -16,6 +18,44 @@ const xfrm = (x: number, y: number, cx: number, cy: number, attrs = ''): string 
 const line = '<a:ln w="9525"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:tailEnd type="triangle"/></a:ln>'
 
 describe('形状示意图 → SVG', () => {
+  it('Word 变压器保留空心铁芯，绕组直线继承主题线宽并与旋转的弯头等粗', async () => {
+    const zip = new JSZip()
+    zip.file('word/_rels/document.xml.rels',
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/custom.xml"/></Relationships>')
+    zip.file('word/theme/custom.xml',
+      `<a:theme ${NSDECL}><a:themeElements><a:fmtScheme><a:lnStyleLst>` +
+      '<a:ln w="6350" cap="flat"/><a:ln w="12700" cap="sq"/></a:lnStyleLst></a:fmtScheme></a:themeElements></a:theme>')
+    const ref = (index: number) => `<wps:style><a:lnRef idx="${index}"/></wps:style>`
+    const core = wsp(xfrm(0, 0, 500000, 600000) +
+      '<a:prstGeom prst="frame"><a:avLst><a:gd name="adj1" fmla="val 12000"/></a:avLst></a:prstGeom>' +
+      '<a:solidFill><a:schemeClr val="bg1"><a:lumMod val="95000"/></a:schemeClr></a:solidFill>', ref(2))
+    const wire = wsp(xfrm(0, 100000, 60000, 0) +
+      '<a:prstGeom prst="line"/><a:ln><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln>', ref(1))
+    const bend = wsp(xfrm(50000, 70000, 40000, 20000, ' rot="5400000"') +
+      '<a:custGeom><a:pathLst><a:path w="4" h="2"><a:moveTo><a:pt x="4" y="2"/></a:moveTo>' +
+      '<a:cubicBezTo><a:pt x="4" y="0"/><a:pt x="0" y="0"/><a:pt x="0" y="2"/></a:cubicBezTo>' +
+      '</a:path></a:pathLst></a:custGeom><a:ln w="6350" cap="flat"/>', ref(2))
+    zip.file('word/document.xml',
+      `<w:document ${NSDECL} xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
+      '<w:body><w:p><w:r><w:drawing><wp:inline><wp:extent cx="500000" cy="600000"/><a:graphic><a:graphicData>' +
+      '<wpg:wgp><wpg:grpSpPr><a:xfrm><a:ext cx="500000" cy="600000"/><a:chExt cx="500000" cy="600000"/></a:xfrm></wpg:grpSpPr>' +
+      core + wire + bend + '</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>')
+    const { assets } = await readDocx(await zip.generateAsync({ type: 'uint8array' }))
+    const svg = new TextDecoder().decode(Object.values(assets)[0]!.data)
+    expect(svg).toContain('M60000 60000H440000V540000H60000Z" fill="#f2f2f2" fill-rule="evenodd"')
+    expect(svg).toContain('stroke-width="12700" stroke-linecap="square"')
+    expect(svg).toContain('M0 0L60000 0')
+    expect(svg).toContain('rotate(90 20000 10000)')
+    expect(svg).toContain('M40000 20000C40000 0 0 0 0 20000')
+    expect(svg.match(/stroke-width="6350" stroke-linecap="butt"/g)).toHaveLength(2)
+  })
+
+  it('找不到主题线条样式时仍能显示绕组连接线', () => {
+    const wire = wsp(xfrm(0, 0, 1000, 0) + '<a:prstGeom prst="line"/><a:ln/>', '<wps:style><a:lnRef idx="1"/></wps:style>')
+    expect(drawingToSvg(gd(wire), 1000, 100, () => undefined)!.svg).toContain('stroke-width="9525"')
+  })
+
   it('带箭头的直线：红色描边并带线端箭头', () => {
     const svg = drawingToSvg(gd(wsp(`${xfrm(0, 0, 1000, 0)}<a:prstGeom prst="straightConnector1"/>${line}`)), 1000, 100, () => undefined)!
     expect(svg.svg).toContain('stroke="#FF0000"')

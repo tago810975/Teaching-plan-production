@@ -4,12 +4,13 @@ import { VariantLayoutFields } from '../VariantLayoutFields'
  *
  * 过渡期用“文字 + $公式$”的文本框编辑；接入 TipTap + MathLive 后替换各个 MarkupField。
  */
-import { useCallback, useContext, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type RefObject } from 'react'
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject } from 'react'
 import { useOpenFormulaEditor } from '../formula/context'
 import { FieldFocusContext, useFieldFocus } from './fieldFocus'
 import { fromEditable, paragraphFromEditable, paragraphToEditable, toEditable } from '@core/model/markup'
 import { createKnowledge, createQuestion, isBlockIncludedInToc, newId, plainText, tocHeadingText } from '@core/model/factory'
 import { paragraphLayout, setParagraphFormat, setParagraphLayout } from '@core/model/paragraph-format'
+import { resolveLayout } from '@core/model/variant-layout'
 import type { ParagraphBlock } from '@core/model/types'
 import { SECTION_ICON_HEIGHT_EMU } from '@core/model/lesson-modules'
 import { createAsset } from '@core/project-file/codec'
@@ -233,6 +234,10 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
                 灰色底纹（注释框）
               </label>
             </Field>
+            <BodyLayoutFields
+              block={block}
+              update={fn => update(b => b.type === 'paragraph' ? fn(b) : b)}
+            />
             {block.content.length > 1 && (
               <ParagraphSettings
                 content={block.content}
@@ -256,10 +261,6 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
                 }
               />
             </Field>
-            <BodyLayoutFields
-              block={block}
-              update={fn => update(b => b.type === 'paragraph' ? fn(b) : b)}
-            />
             <fieldset className="group">
               <legend>转换类型</legend>
               <div className="group-actions">
@@ -1371,11 +1372,13 @@ function BodyLayoutFields({ block, update }: {
   return (
     <fieldset className="group">
       <legend>正文版式</legend>
-      <VariantLayoutFields prefix="正文" layouts={[layout]} onChange={patch => update(b => setParagraphLayout(b, patch))} />
+      <VariantLayoutFields compact prefix="正文" layouts={[layout]} onChange={patch => update(b => setParagraphLayout(b, patch))} />
       {multiple && <p className="field-hint">换页和前留白作用于首段，后留白作用于末段。</p>}
       {!multiple && (
-        <Field label="首行缩进">
+        <span className="para-settings-lines">
+          首行缩进
           <NumberInput
+            compact
             label="第 1 段首行缩进"
             max={20}
             unit="格"
@@ -1384,16 +1387,32 @@ function BodyLayoutFields({ block, update }: {
               ...b, content: setParagraphFormat(b.content, 0, { firstLineChars })
             }))}
           />
-        </Field>
+        </span>
       )}
     </fieldset>
   )
 }
 
-/**
- * 知识点与正文段落的段落设置：每段的首行缩进格数、段后空行、从此段换页；
- * 知识点还可以从某一段拆分出新的知识点，拆出的部分拥有独立的版式设置。
- */
+/** 摘要使用实际生效的值，同一项两版相同时只显示一次。 */
+function paragraphSummary(format: RichParagraph['format']): string {
+  const teacher = resolveLayout(format, 'teacher')
+  const student = resolveLayout(format, 'student')
+  const parts: string[] = []
+  const add = (a: string, b: string) => {
+    if (a && a === b) parts.push(a)
+    else {
+      if (a) parts.push('教案' + a)
+      if (b) parts.push('学案' + b)
+    }
+  }
+  add(teacher.pageBreakBefore ? '换页' : '', student.pageBreakBefore ? '换页' : '')
+  const lines = (label: string, n: number) => n ? `${label} ${n} 行` : ''
+  add(lines('段前', teacher.spaceBeforeLines), lines('段前', student.spaceBeforeLines))
+  add(lines('段后', teacher.spaceAfterLines), lines('段后', student.spaceAfterLines))
+  return parts.join(' · ')
+}
+
+/** 缩进由教案和学案共用，始终可调。只为展开段挂载分版本的版式控件。 */
 function ParagraphSettings({
   content,
   onUpdateContent,
@@ -1403,44 +1422,55 @@ function ParagraphSettings({
   onUpdateContent: (fn: (content: RichParagraph[]) => RichParagraph[]) => void
   onSplit?: (index: number) => void
 }) {
+  const [expanded, setExpanded] = useState<number | null>(null)
+  const activeRow = useRef<HTMLLIElement>(null)
+  useLayoutEffect(() => {
+    if (expanded !== null) activeRow.current?.scrollIntoView({ block: 'nearest' })
+  }, [expanded])
   if (content.length === 0) return null
   const setFormat = (i: number, patch: NonNullable<RichParagraph['format']>): void =>
     onUpdateContent((list) => setParagraphFormat(list, i, patch))
 
   return (
-    <fieldset className="group">
+    <fieldset className="group group--paragraphs">
       <legend>段落设置</legend>
-      <p className="field-hint">
-        每段可分别设置缩进、段前后空行和换页
-        {onSplit !== undefined ? '；也可以从某段拆分出新的知识点，单独设置版式。' : '。'}
-      </p>
       <ol className="para-settings">
-        {content.map((p, i) => (
-          <li key={i} className="para-settings-row">
-            <span className="para-settings-text" title={plainText(p)}>
-              {i + 1}. {plainText(p).replace(/\$[^$]*\$/g, '…').slice(0, 18) || '（空）'}
-            </span>
-            <span className="para-settings-controls">
-              <span className="para-settings-lines" title="这一段的首行缩进字数（0 表示不缩进）">
-                缩进
-                <NumberInput
-                  compact
-                  max={20}
-                  unit="格"
-                  label={`第 ${i + 1} 段首行缩进`}
-                  value={p.format?.firstLineChars ?? 0}
-                  onChange={(n) => setFormat(i, { firstLineChars: n })}
-                />
-              </span>
-              <VariantLayoutFields prefix={`第 ${i + 1} 段`} layouts={[p.format ?? {}]} onChange={patch => setFormat(i, patch)} />
-              {onSplit !== undefined && i > 0 && (
-                <button type="button" className="link" title="从这一段起拆分为新的知识点" onClick={() => onSplit(i)}>
-                  拆分
+        {content.map((p, i) => {
+          const single = content.length === 1
+          const open = single || expanded === i
+          const text = plainText(p)
+          const summary = paragraphSummary(p.format)
+          return (
+            <li key={i} className="para-settings-row" ref={open ? activeRow : undefined}>
+              {!single && (
+                <button type="button" className="link para-settings-toggle" aria-expanded={open}
+                  onClick={() => setExpanded(open ? null : i)}>
+                  <span className="para-settings-index">{i + 1}</span>
+                  <span className="para-settings-text" title={text}>
+                    {text.replace(/\$[^$]*\$/g, '[公式]').trim() || '（空段）'}
+                  </span>
+                  {!open && summary && <span className="para-settings-summary" title={summary}>{summary}</span>}
                 </button>
               )}
-            </span>
-          </li>
-        ))}
+              <span className="para-settings-lines" title="教案和学案共用首行缩进，0 表示不缩进">
+                {single ? '首行缩进' : '缩进'}
+                <NumberInput compact max={20} unit="格" label={`第 ${i + 1} 段首行缩进`}
+                  value={p.format?.firstLineChars ?? 0}
+                  onChange={(n) => setFormat(i, { firstLineChars: n })} />
+              </span>
+              {open && (
+                <div className="para-settings-controls">
+                  {onSplit && i > 0 && (
+                    <button type="button" className="link" title="从这一段起拆分为新的知识点" onClick={() => onSplit(i)}>
+                      从此段拆分
+                    </button>
+                  )}
+                  <VariantLayoutFields compact prefix={`第 ${i + 1} 段`} layouts={[p.format ?? {}]} onChange={patch => setFormat(i, patch)} />
+                </div>
+              )}
+            </li>
+          )
+        })}
       </ol>
     </fieldset>
   )

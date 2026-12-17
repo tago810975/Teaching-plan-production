@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createComposite, createEmptyBundle, createQuestion, newId } from '@core/model/factory'
+import { createComposite, createEmptyBundle, createKnowledge, createQuestion, newId, para } from '@core/model/factory'
+import { buildDocument } from '@core/document/build'
+import { blankKeyPoints } from '@core/document/layout/student'
+import { createAsset, decodeBundle, encodeBundle } from '@core/project-file/codec'
 import { figureFieldId, figureRefKey, listFigures, optionFigureRef, replaceFigureAssets } from '@core/model/figure-refs'
-import type { Block, QuestionFigure } from '@core/model/types'
+import type { Block, ImageInline, QuestionFigure, TableInline } from '@core/model/types'
 import { initEditorState, reduceAt } from '../../src/renderer/src/state/store'
 
 const fig = (assetId: string): QuestionFigure => ({ assetId, widthEmu: 1000, heightEmu: 500, placement: 'below' })
@@ -21,6 +24,77 @@ function sample(): Block[] {
 }
 
 describe('工程中的插图', () => {
+  it('学案挖空合并文字后，图片仍指向原来的单元格内容', () => {
+    const { project } = createEmptyBundle()
+    const image: ImageInline = { type: 'image', assetId: 'img', widthEmu: 360000, heightEmu: 180000 }
+    const text = { type: 'text' as const, text: '重点', marks: { color: 'FF0000' } }
+    const content = [{ inlines: [text, text, image] }]
+    const table: TableInline = { type: 'table', rows: [{ cells: [{ content }] }] }
+    project.blocks = [{ type: 'paragraph', id: 'p', content: [{ inlines: [table] }] }]
+    const p = buildDocument(project, 'teacher').paragraphs[0]!
+    const run = blankKeyPoints(p, { enabled: true, colors: ['FF0000'], bold: false, minChars: 2 }).runs[0]!
+    if (run.kind !== 'table') throw new Error('预览缺少表格')
+    const preview = run.table.rows[0]!.cells[0]!.paragraphs[0]!.runs[1]!
+    if (preview.kind !== 'image') throw new Error('挖空后图片应紧跟空白')
+    expect(listFigures(project.blocks)[0]!.ref).toEqual({ ...preview.cellRef, kind: 'table', assetId: 'img' })
+  })
+
+  it('跨行合并后用实际列号显示，右键与批量列表定位同一张图，重复用图可独立重绘、保存和撤销', async () => {
+    const bundle = createEmptyBundle()
+    const original = await createAsset(new Uint8Array([1, 2, 3]), 'image/png')
+    const svg = await createAsset(new TextEncoder().encode('<svg width="40" height="10"/>'), 'image/svg+xml')
+    bundle.assets[original.id] = original
+    const image: ImageInline = { type: 'image', assetId: original.id, widthEmu: 360000, heightEmu: 180000 }
+    const table: TableInline = {
+      type: 'table',
+      rows: [
+        { cells: [{ rowSpan: 2, content: [para('合并')] }, { content: [{ inlines: [image] }] }] },
+        { cells: [{ content: [para('说明'), { inlines: [image, { type: 'text', text: '图' }, image] }] }] }
+      ]
+    }
+    bundle.project.blocks = [{ type: 'paragraph', id: 'p', content: [{ inlines: [table] }] }]
+    const entries = listFigures(bundle.project.blocks)
+    expect(new Set(entries.map((e) => figureRefKey(e.ref))).size).toBe(3)
+    const target = entries[2]!
+    expect(target.tablePosition).toEqual({ table: 1, row: 2, column: 2, image: 2 })
+    const run = buildDocument(bundle.project, 'teacher').paragraphs[0]!.runs[0]!
+    if (run.kind !== 'table') throw new Error('预览缺少表格')
+    const preview = run.table.rows[1]!.cells[0]!.paragraphs[1]!.runs[2]!
+    if (preview.kind !== 'image') throw new Error('预览缺少图片')
+    expect(target.ref).toEqual({ ...preview.cellRef, kind: 'table', assetId: original.id })
+    const state = reduceAt(initEditorState(bundle), {
+      type: 'replace-figure-assets', assets: [svg], changes: [{ ref: target.ref, assetId: svg.id, aspect: 4 }]
+    }, 1000)
+    const reopened = await decodeBundle(await encodeBundle(state.bundle, { appVersion: '0.8.0' }))
+    const after = listFigures(reopened.project.blocks)
+    expect(after.map((e) => e.figure.assetId)).toEqual([original.id, original.id, svg.id])
+    expect(after[2]!.figure).toMatchObject({ widthEmu: 360000, heightEmu: 90000 })
+    expect(reopened.assets[svg.id]?.mime).toBe('image/svg+xml')
+    const stale = replaceFigureAssets(reopened.project.blocks, [{ ref: target.ref, assetId: 'stale' }])
+    expect(listFigures(stale)[2]!.figure.assetId).toBe(svg.id)
+    expect(listFigures(reduceAt(state, { type: 'undo' }, 2000).bundle.project.blocks)).toEqual(entries)
+  })
+
+  it('批量处理知识点、独立题干表格、嵌套表格、综合题与小问中的图片', () => {
+    const image: ImageInline = { type: 'image', assetId: 'old', widthEmu: 100, heightEmu: 80 }
+    const table: TableInline = { type: 'table', rows: [{ cells: [{ content: [{ inlines: [image] }] }] }] }
+    const content = [{ inlines: [table] }]
+    const question = createQuestion({
+      tables: [{ table, placement: 'right' }],
+      subQuestions: [{ id: 'sub', content, options: [{ label: 'A', content: { inlines: [table] } }] }],
+      answer: content, review: content, analysis: content, figures: [fig('stem')]
+    })
+    const blocks: Block[] = [
+      createKnowledge({ content: [{ inlines: [{ type: 'table', rows: [{ cells: [{ content }] }] }] }] }),
+      createComposite({ background: content, analysis: content, items: [{ id: 'q', type: 'question', question }] })
+    ]
+    const entries = listFigures(blocks)
+    expect(entries.filter((e) => e.list === 'table')).toHaveLength(9)
+    const updated = replaceFigureAssets(blocks, entries.map((e, i) => ({ ref: e.ref, assetId: String(i) })))
+    expect(listFigures(updated).map((e) => e.figure.assetId)).toEqual(entries.map((_, i) => String(i)))
+    expect(listFigures(blocks)).toEqual(entries)
+  })
+
   it('按文档顺序列出全部 6 个位置的插图', () => {
     const list = listFigures(sample())
     expect(list.map((e) => `${e.owner}/${e.list}/${e.figure.assetId}`)).toEqual([

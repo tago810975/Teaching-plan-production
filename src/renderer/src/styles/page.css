@@ -409,6 +409,11 @@
 .doc-table-para {
   text-indent: 0;
 }
+/* Windows 宋体合成粗体时会加宽汉字。1ic 是当前字体的“水”字宽，
+   只扣除超出全角字格的部分，避免行末文字连同标点提前换行。 */
+.doc-table-bold-cjk {
+  letter-spacing: min(0px, 1em - 1ic);
+}
 /* 彩色边框的表格（题型整理对照表）：边框颜色由 --table-border 给出，单元格留白与导出一致
    （core/document/styles.ts 的 ROOMY_CELL_TWIP：上下 100、左右 160 twip，即 5pt / 8pt） */
 .doc-table--roomy td {
@@ -425,8 +430,28 @@
   max-width: 100% !important;
   height: auto !important;
 }
+.table-image > img {
+  display: block;
+  height: auto;
+}
+/* 手柄放在图内，留出表格底边用于调整行高。 */
+.table-image > .figure-handle {
+  right: 1pt;
+  bottom: 4pt;
+  opacity: 0;
+  pointer-events: none;
+}
+.table-image:has(> .figure-handle):is(:hover, :focus-within, .is-resizing-image) {
+  outline: 1px dashed #2f6fb5;
+  outline-offset: -1px;
+}
+.table-image:is(:hover, :focus-within, .is-resizing-image) > .figure-handle {
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 3;
+}
 
-/* 只在可编辑单元格的真实底边放置手柄，不在跨行单元格内部画线。交点优先调列宽。 */
+/* 手柄仅覆盖单元格的真实右边和底边，交点优先调列宽。 */
 .doc-table td:has(> .row-resize) {
   position: relative;
 }
@@ -440,7 +465,7 @@
   cursor: row-resize;
   touch-action: none;
 }
-.doc-table-box:hover .row-resize::after,
+.row-resize:hover::after,
 .row-resize.is-active::after {
   content: '';
   position: absolute;
@@ -448,37 +473,28 @@
   left: 0;
   right: 0;
   height: 1pt;
-  background: rgba(var(--page-accent, 47, 111, 181), 0.55);
-}
-.row-resize:hover::after,
-.row-resize.is-active::after {
-  background: rgba(var(--page-accent, 47, 111, 181), 0.9) !important;
+  background: rgba(var(--page-accent, 47, 111, 181), 0.9);
 }
 
-/* 拖动列边框调整列宽：鼠标移到表格上时显示 */
 .col-resize {
   position: absolute;
   top: 0;
   bottom: 0;
+  right: -3.5pt;
   z-index: 2;
   width: 7pt;
-  margin-left: -3.5pt;
   cursor: col-resize;
   touch-action: none;
 }
-.doc-table-box:hover .col-resize::after,
-.doc-table-box.is-resizing .col-resize::after {
+.col-resize:hover::after,
+.col-resize.is-active::after {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
   left: 3pt;
   width: 1pt;
-  background: rgba(var(--page-accent, 47, 111, 181), 0.55);
-}
-.col-resize:hover::after,
-.doc-table-box.is-resizing .col-resize::after {
-  background: rgba(var(--page-accent, 47, 111, 181), 0.9) !important;
+  background: rgba(var(--page-accent, 47, 111, 181), 0.9);
 }
 
 /* 公式字母的正体 / 斜体（设置中修改，默认正体）。浏览器自动的数学斜体（text-transform: math-auto）换成数学斜体字符，

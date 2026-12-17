@@ -87,7 +87,7 @@ export function FigureQuickMenu(props: {
         <Row label="段落">
           <select
             aria-label="图片所在段落"
-            value={Math.min(f.anchorParagraph ?? (kind === 'knowledge' && f.placement === 'below' ? paragraphs.length - 1 : 0), paragraphs.length - 1)}
+            value={Math.min(f.anchorParagraph ?? (kind === 'knowledge' ? paragraphs.length - 1 : 0), paragraphs.length - 1)}
             onChange={(e) => patch({ anchorParagraph: Number(e.target.value) })}
           >
             {paragraphs.map((p, j) => (

@@ -1,6 +1,7 @@
 import type { TableInline, RichParagraph } from '../../model/types'
 import type { DocRun, DocTable } from '../ir'
-import { columnWidths } from '../../model/table'
+import { columnWidths, layoutTable, tableImageSize } from '../../model/table'
+import { ROOMY_CELL_TWIP } from '../styles'
 import { A4_PAGE, contentWidthTwip } from '../units'
 
 // 富文本与表格可以互相嵌套，转换时始终传递原工程中的编辑位置。
@@ -25,8 +26,16 @@ export function toRuns(p: RichParagraph, base?: RefBase, maxTableWidthTwip = con
         const ref = base === undefined ? undefined : { blockId: base.blockId, path: [...base.path, 'inlines', index] }
         return { kind: 'math', ...rest, ...(ref !== undefined ? { ref } : {}) }
       }
-      case 'image':
-        return { kind: 'image', assetId: i.assetId, widthEmu: i.widthEmu, heightEmu: i.heightEmu }
+      case 'image': {
+        // 学案挖空会合并前面的文字，保留表格图片在原文中的位置。
+        const cellRef = base?.path.includes('cells') ? { blockId: base.blockId, path: [...base.path, 'inlines', index] } : undefined
+        const maxWidth = maxTableWidthTwip * 635
+        const size = cellRef && i.widthEmu > maxWidth ? tableImageSize(i, maxWidth) : i
+        return {
+          kind: 'image', assetId: i.assetId, widthEmu: size.widthEmu, heightEmu: size.heightEmu,
+          ...(cellRef ? { cellRef } : {})
+        }
+      }
       case 'blank':
         return { kind: 'blank', widthChars: i.widthChars }
       case 'table': {
@@ -38,12 +47,20 @@ export function toRuns(p: RichParagraph, base?: RefBase, maxTableWidthTwip = con
   })
 }
 
+/** 合并后的可用宽度扣除左右内边距和两侧各半条边框，单位 twip。 */
+export function cellContentWidthTwip(widths: readonly number[], cell: { col: number; colSpan: number }, roomy: boolean): number {
+  const span = widths.slice(cell.col, cell.col + cell.colSpan).reduce((a, b) => a + b, 0)
+  return Math.max(1, span - (roomy ? 2 * ROOMY_CELL_TWIP.side + 15 : 2 * 80 + 10))
+}
+
 /** 表格 → DocTable：列宽不超过栏宽，单元格内容转为 DocRun */
 export function toDocTable(t: TableInline, base?: RefBase, maxTableWidthTwip = contentWidthTwip(A4_PAGE), defaultTableSpacing = 1): DocTable {
   const factor = t.lineSpacing ?? defaultTableSpacing
   const lineAuto = factor !== 1 ? Math.round(240 * factor) : undefined
+  const widths = columnWidths(t, maxTableWidthTwip)
+  const { placed } = layoutTable(t.rows)
   return {
-    colWidthsTwip: columnWidths(t, maxTableWidthTwip),
+    colWidthsTwip: widths,
     rows: t.rows.map((r, ri) => ({
       ...(r.minHeightTwip !== undefined ? { minHeightTwip: r.minHeightTwip } : {}),
       cells: r.cells.map((c, ci) => ({
@@ -52,7 +69,7 @@ export function toDocTable(t: TableInline, base?: RefBase, maxTableWidthTwip = c
           runs: toRuns(
             p,
             base === undefined || c.content.length === 0 ? undefined : { blockId: base.blockId, path: [...base.path, 'rows', ri, 'cells', ci, 'content', k] },
-            undefined,
+            cellContentWidthTwip(widths, placed[ri]![ci]!, t.borderColor !== undefined),
             defaultTableSpacing
           ),
           ...(p.format?.align !== undefined ? { align: p.format.align } : {}),

@@ -29,6 +29,16 @@ it('教学案中的典型题模型可重复插入，读回后不占题号，学�
   const sheets = tables(student)
   expect(originals).toHaveLength(2)
   expect(sheets).toHaveLength(2)
+  for (const table of [...originals, ...sheets]) {
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        for (const p of cell.paragraphs) {
+          if (!p.ruleLine && p.runs.length) expect(p.font).toBe('song')
+          for (const run of p.runs) if (run.kind === 'text') expect(run.marks?.font).toBe('song')
+        }
+      }
+    }
+  }
   sheets.forEach((sheet, i) => {
     const rows = originals[i]!.rows
     expect(sheet.rows[0]).toEqual(rows[0])

@@ -71,7 +71,7 @@ async function shapeDrawing(ctx: ReadContext, holder: Element, graphicData: Elem
     const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
     images.set(rid, { mime: mimeForExt(ext === 'jpeg' ? 'jpg' : ext), base64: toBase64(data) })
   }
-  const rendered = drawingToSvg(graphicData, cx, cy, (rid) => images.get(rid))
+  const rendered = drawingToSvg(graphicData, cx, cy, (rid) => images.get(rid), ctx.themeLines)
   if (rendered === null) return undefined
   const asset = await createAsset(new TextEncoder().encode(rendered.svg), 'image/svg+xml')
   ctx.assets[asset.id] = asset

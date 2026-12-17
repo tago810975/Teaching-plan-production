@@ -21,26 +21,27 @@ function Lines({ values, label, change }: { values: number[]; label: string; cha
 }
 
 /** 每次只发送一个字段，保留另一版以及批量选择中的其他差异。 */
-export function VariantLayoutFields({ layouts, onChange, prefix = '' }: {
+export function VariantLayoutFields({ layouts, onChange, prefix = '', compact = false }: {
   layouts: LayoutSource[]
   onChange: (patch: VariantLayout) => void
   prefix?: string
+  compact?: boolean
 }) {
   const resolved = versions.map(v => layouts.map(l => resolveLayout(l, v)))
   return (
-    <span className="variant-layout">
-      <span>留白（行）</span><strong>教案</strong><strong>学案</strong>
-      <span>前留白</span>
+    <span className={compact ? 'variant-layout variant-layout--compact' : 'variant-layout'}>
+      <span>{compact ? '版本' : '留白（行）'}</span><strong>教案</strong><strong>学案</strong>
+      <span>{compact ? '段前（行）' : '前留白'}</span>
       {versions.map((v, i) => (
         <Lines key={v} label={prefix + names[v] + '前留白'} values={resolved[i]!.map(l => l.spaceBeforeLines)}
           change={n => onChange({ [layoutKeys[v].before]: n })} />
       ))}
-      <span>后留白</span>
+      <span>{compact ? '段后（行）' : '后留白'}</span>
       {versions.map((v, i) => (
         <Lines key={v} label={prefix + names[v] + '后留白'} values={resolved[i]!.map(l => l.spaceAfterLines)}
           change={n => onChange({ [layoutKeys[v].after]: n })} />
       ))}
-      <span>从新的一页开始</span>
+      {compact ? <span title="从新的一页开始">换页</span> : <span>从新的一页开始</span>}
       {versions.map((v, i) => {
         const rows = resolved[i]!
         const checked = rows[0]?.pageBreakBefore ?? false

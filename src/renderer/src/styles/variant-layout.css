@@ -25,3 +25,18 @@
   text-align: center;
 }
 .variant-lines input::-webkit-inner-spin-button { appearance: none; }
+
+/* 段落设置以版本为行，复用留白和换页控件。 */
+.variant-layout--compact {
+  grid-auto-flow: column;
+  grid-template-rows: auto repeat(2, 26px);
+  grid-template-columns: 3em repeat(2, minmax(0, 1fr)) 3em;
+  max-width: 340px;
+  gap: 4px;
+  margin: 4px 0;
+}
+.variant-layout--compact > span:not(.variant-lines) {
+  justify-self: center;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}

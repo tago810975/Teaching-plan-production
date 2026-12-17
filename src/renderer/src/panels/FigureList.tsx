@@ -156,7 +156,7 @@ export function FigureList({
               <select
                 className="figure-anchor"
                 aria-label={`${title} ${i + 1} 所在段落`}
-                value={Math.min(f.anchorParagraph ?? (kind === 'knowledge' && f.placement === 'below' ? paragraphs.length - 1 : 0), paragraphs.length - 1)}
+                value={Math.min(f.anchorParagraph ?? (kind === 'knowledge' ? paragraphs.length - 1 : 0), paragraphs.length - 1)}
                 onChange={(e) => update(i, { anchorParagraph: Number(e.target.value) })}
               >
                 {paragraphs.map((p, j) => (

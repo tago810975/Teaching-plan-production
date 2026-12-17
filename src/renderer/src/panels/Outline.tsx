@@ -1,7 +1,7 @@
 /**
  * 大纲：按顺序列出全部内容块，用于定位、选择和调整顺序。
  */
-import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent } from 'react'
 import { useOutlineDrag } from './useOutlineDrag'
 import {
   computeOutlineFoldState,
@@ -52,6 +52,16 @@ interface Props {
 }
 
 const SETTINGS_COLLAPSED_KEY = 'editor.outlineSettingsCollapsed'
+
+function outlineDepth(depth: number): CSSProperties {
+  return { '--outline-depth': depth } as CSSProperties
+}
+
+function QuestionNumber({ label }: { label: string | undefined }) {
+  // 仅大纲的题号框省去末尾分隔符，保留题号前缀和内部编号。
+  const number = label?.replace(/[．.、\s]+$/, '')
+  return <span className="outline-no" aria-label={number ? `题号 ${number}` : undefined}>{number}</span>
+}
 
 function loadSettingsCollapsed(): boolean {
   try {
@@ -207,6 +217,7 @@ export function Outline({
         <ol className="outline-list" ref={listRef} data-total-top={blocks.length}>
           {blocks.flatMap((block, topIndex) => {
             if (fold.hiddenTopIds.has(block.id)) return []
+            const depth = fold.headingDepth.get(block.id) ?? 0
             const isQ = block.type === 'question'
             const isMultiItem = multiSet?.has(block.id) ?? false
             const isSel = block.id === selectedBlockId || isMultiItem
@@ -226,7 +237,7 @@ export function Outline({
               }
             }
             const showNested = block.type === 'composite' && !fold.hiddenCompositeItems.has(block.id)
-            const renderSubQuestions = (qBlock: QuestionBlock, insideComposite: boolean) =>
+            const renderSubQuestions = (qBlock: QuestionBlock, subDepth: number) =>
               qBlock.question.subQuestions.length === 0 || fold.hiddenSubQuestions.has(qBlock.id)
                 ? []
                 : qBlock.question.subQuestions.map((sq, sqIdx) => {
@@ -242,6 +253,7 @@ export function Outline({
                     return (
                       <li
                         key={sq.id}
+                        style={outlineDepth(subDepth)}
                         data-sub-question-id={sq.id}
                         className={[
                           'outline-subquestion',
@@ -253,7 +265,7 @@ export function Outline({
                       >
                         <button
                           type="button"
-                          className={`outline-item outline-item--subquestion${insideComposite ? ' outline-item--subquestion-nested' : ''}${isSubSel ? ' is-selected' : ''}`}
+                          className={`outline-item outline-item--subquestion${isSubSel ? ' is-selected' : ''}`}
                           title="点击选中编辑小问内容、选项与插图；右键打开小问快捷菜单"
                           onContextMenu={menu(sq.id)}
                           onClick={() => {
@@ -272,6 +284,7 @@ export function Outline({
             return [
               <li
                 key={block.id}
+                style={outlineDepth(depth)}
                 data-drag-id={block.id}
                 data-top-index={topIndex}
                 {...(block.type === 'composite' ? { 'data-composite-id': block.id, 'data-item-count': block.items.length } : {})}
@@ -307,7 +320,7 @@ export function Outline({
                       }}
                       onClick={mainClick}
                     >
-                      {isQ && <span className="outline-no">{questionNumbers.get(block.id) ?? ''}</span>}
+                      {isQ && <QuestionNumber label={questionNumbers.get(block.id)} />}
                       <span className="outline-text">{label}</span>
                       {isQ && <Difficulty {...difficultyOf(block.question, preset)} />}
                       {(block.type === 'section' || block.type === 'paragraph') && block.onlyIn !== undefined && (
@@ -334,7 +347,7 @@ export function Outline({
                     onContextMenu={menu(block.id)}
                     onClick={mainClick}
                   >
-                    {isQ && <span className="outline-no">{questionNumbers.get(block.id) ?? ''}</span>}
+                    {isQ && <QuestionNumber label={questionNumbers.get(block.id)} />}
                     <span className="outline-text">{label}</span>
                     {block.type === 'paragraph' && block.onlyIn !== undefined && (
                       <span className="outline-fold-count" title={block.onlyIn === 'teacher' ? '仅在教案中显示' : '仅在学案中显示'}>
@@ -345,7 +358,7 @@ export function Outline({
                   </button>
                 )}
               </li>,
-              ...(block.type === 'question' ? renderSubQuestions(block, false) : []),
+              ...(block.type === 'question' ? renderSubQuestions(block, depth + 1) : []),
               // 综合题的小题：缩进列在综合题之下；拖综合题时一起移动，也可单独拖进拖出
               ...(showNested
                 ? block.items.flatMap((item, itemIndex) => {
@@ -358,6 +371,7 @@ export function Outline({
                     return [
                       <li
                         key={item.id}
+                        style={outlineDepth(depth + 1)}
                         data-drag-id={item.id}
                         data-parent-id={block.id}
                         data-item-index={itemIndex}
@@ -406,7 +420,7 @@ export function Outline({
                                 }
                               }}
                             >
-                              <span className="outline-no">{questionNumbers.get(item.id) ?? ''}</span>
+                              <QuestionNumber label={questionNumbers.get(item.id)} />
                               <span className="outline-text">{itemLabel}</span>
                               <Difficulty {...difficultyOf(item.question, preset)} />
                               {itemFolded && itemCount > 0 && (
@@ -436,13 +450,13 @@ export function Outline({
                               }
                             }}
                           >
-                            <span className="outline-no">{questionNumbers.get(item.id) ?? ''}</span>
+                            <QuestionNumber label={questionNumbers.get(item.id)} />
                             <span className="outline-text">{itemLabel}</span>
                             <Difficulty {...difficultyOf(item.question, preset)} />
                           </button>
                         )}
                       </li>,
-                      ...renderSubQuestions(item, true)
+                      ...renderSubQuestions(item, depth + 2)
                     ]
                   })
                 : [])

@@ -16,8 +16,8 @@ function boldLead(lead: string, rest: string): RichParagraph {
 
 /** 接在原题后，仅插入双栏表。共用左栏，右栏教案显示推导、学案留白。 */
 export function createGuidedExample(): ParagraphBlock[] {
-  return [
-    createThinkWriteTable([
+  const block = createThinkWriteTable(
+    [
       {
         think: [boldLead('① 读条件　', '圈出题干中的关键条件，把它标在图上或用自己的话写出来。')],
         write: [para('写出题干原话和它对应的条件，标清对象。')],
@@ -38,8 +38,25 @@ export function createGuidedExample(): ParagraphBlock[] {
         write: [para('给出一个条件变化，说明哪一步失效及原因。')],
         lines: 2
       }
-    ], true, 'blank')
-  ]
+    ],
+    true,
+    'blank'
+  )
+  // 仅典型题模型统一宋体。表头文字自带字体，优先级高于段落字体。
+  const table = block.content[0]?.inlines[0]
+  if (table?.type === 'table') {
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        for (const p of cell.content) {
+          p.format = { ...p.format, font: 'song' }
+          for (const run of p.inlines) {
+            if (run.type === 'text') run.marks = { ...run.marks, font: 'song' }
+          }
+        }
+      }
+    }
+  }
+  return [block]
 }
 
 function section(text: string, icon?: HeaderImage, extra: Partial<SectionBlock> = {}): SectionBlock {

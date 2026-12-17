@@ -6,7 +6,7 @@ import { loadBulletImage } from './media'
 const { w: W, r: R, a: A, v: V } = NS
 
 export async function loadNumbering(ctx: ReadContext): Promise<void> {
-  const numberingRels = await readRelationships(ctx.zip, 'numbering')
+  const { rels: numberingRels } = await readRelationships(ctx.zip, 'numbering')
   const numXml = await ctx.zip.file('word/numbering.xml')?.async('string')
   if (numXml !== undefined) {
     const numDoc = parseXml(numXml).documentElement as Element
