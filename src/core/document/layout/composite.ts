@@ -1,3 +1,5 @@
+import { resolveLayout } from '../../model/variant-layout'
+import { insertBeforeSpace } from './paragraphs'
 import type { CompositeBlock, QuestionBlock, QuestionFields, Variant } from '../../model/types'
 import type { DocParagraph, DocRun } from '../ir'
 import { BODY_LINE_HEIGHT_TWIP } from '../styles'
@@ -26,7 +28,7 @@ export function buildComposite(
     if (showImportant) titleRuns.unshift(importantMark)
     paras.push({ key: key('title'), sourceBlockId: c.id, style: 'compositeTitle', runs: titleRuns, keepNext: true, editTarget: { field: 'title', paragraph: 0 } })
   }
-  const background = contentWithFigures(c.id, 'background', c.background, c.figures, 'compositeBackground', tableSpacing)
+  const background = contentWithFigures(c.id, 'background', c.background, c.figures, 'compositeBackground', tableSpacing, variant)
   if (c.title.trim() === '' && showImportant) {
     if (background.length > 0 && background[0]!.style === 'compositeBackground') {
       background[0] = { ...background[0]!, runs: [importantMark, ...background[0]!.runs] }
@@ -116,7 +118,9 @@ export function buildComposite(
     })
   }
   const first = paras[0]
-  if (c.layout.pageBreakBefore && first !== undefined) first.pageBreakBefore = true
+  const layout = resolveLayout(c.layout, variant)
+  if (layout.pageBreakBefore && first !== undefined) first.pageBreakBefore = true
   if (c.restartNumbering === true && first !== undefined && first.restartNumbering !== true) first.restartNumbering = true
+  insertBeforeSpace(paras, 0, layout.spaceBeforeLines)
   return paras
 }

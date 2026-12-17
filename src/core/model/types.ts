@@ -116,10 +116,11 @@ export interface TableInline {
 export type Inline = TextInline | MathInline | ImageInline | BlankInline | TableInline
 
 /** 段落格式（从 Word 导入时保留，正文类段落使用） */
-export interface ParagraphFormat {
+export interface ParagraphFormat extends VariantLayout {
   /** 首行缩进，单位：字符 */
   firstLineChars?: number
   align?: 'center' | 'right'
+  spaceBeforeLines?: number
   /** 段后空行（知识点等长内容中插入的留白），单位：行 */
   spaceAfterLines?: number
   /** 从这一段开始换页 */
@@ -194,7 +195,7 @@ export interface QuestionTable {
   anchorItem?: number
 }
 
-export interface SubQuestion {
+export interface SubQuestion extends VariantLayout {
   id: string
   content: RichText
   /** 小问自带的选项（A/B/C/D），紧跟在本小问正文之后排布 */
@@ -230,7 +231,7 @@ export type OptionColumns = 'auto' | 1 | 2 | 4
 /** 知识点等内容块的版式（与题目相同，但没有选项排列） */
 export type BlockLayout = Omit<QuestionLayout, 'optionColumns' | 'optionStops'>
 
-export interface QuestionLayout {
+export interface QuestionLayout extends VariantLayout {
   /** 学生版题后留白（作答空间），单位：行（按正文行高折算） */
   studentSpaceLines: number
   /** 教师版题后留白，单位：行 */
@@ -307,7 +308,8 @@ export interface Question {
 // ---------- 文档块 ----------
 
 /** 大标题，如“动态圆专题”“作业单-动态圆” */
-export interface TitleBlock {
+export interface TitleBlock extends VariantLayout {
+  spaceBeforeLines?: number
   id: string
   type: 'title'
   text: string
@@ -322,7 +324,8 @@ export interface TitleBlock {
 }
 
 /** 二级标题，如“知识梳理”“例题精讲”“课堂练习” */
-export interface SectionBlock {
+export interface SectionBlock extends VariantLayout {
+  spaceBeforeLines?: number
   id: string
   type: 'section'
   text: string
@@ -337,7 +340,8 @@ export interface SectionBlock {
 }
 
 /** 题目类型分组，如“放缩圆”“旋转圆” */
-export interface TopicBlock {
+export interface TopicBlock extends VariantLayout {
+  spaceBeforeLines?: number
   id: string
   type: 'topic'
   text: string
@@ -414,6 +418,7 @@ export interface CompositeBlock {
  * 格式（姓名栏的制表位、下划线长度）由格式预设决定。
  */
 export interface WorksheetBlock {
+  spaceBeforeLines?: number
   id: string
   type: 'worksheet'
   /** 大标题，如“作业单-动态圆” */
@@ -431,6 +436,7 @@ export type TocLeader = 'dot' | 'hyphen' | 'underscore' | 'middleDot' | 'none'
 
 /** 目录块：自动匹配选定的大标题并随正文分页动态更新页码 */
 export interface TocBlock {
+  spaceBeforeLines?: number
   id: string
   type: 'toc'
   /** 目录标题，默认“目录” */
@@ -461,6 +467,16 @@ export type Block =
 // ---------- 工程 ----------
 
 /** 导出版本：教师版（教案）/ 学生版（学案） */
+/** 单独设置的教案、学案版式。缺省时沿用旧工程的公共值。 */
+export interface VariantLayout {
+  teacherPageBreakBefore?: boolean
+  studentPageBreakBefore?: boolean
+  teacherBeforeLines?: number
+  studentBeforeLines?: number
+  teacherSpaceLines?: number
+  studentSpaceLines?: number
+}
+
 export type Variant = 'teacher' | 'student'
 
 export interface ProjectMeta {

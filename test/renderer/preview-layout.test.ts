@@ -222,9 +222,10 @@ describe('预览段落排版细节与导出一致', () => {
         header: null, layout: null, assetUrls: new Map(), dispatch: () => {}, revision: 0
       }))
       expect(html).toContain('<legend>正文版式</legend>')
-      expect(html.indexOf('正文版式')).toBeLessThan(html.indexOf('<textarea'))
+      expect(html.indexOf('正文版式')).toBeGreaterThan(html.indexOf('<textarea'))
+      expect(html).toContain('aria-label="正文教案前留白（行）"')
       expect(html.match(/从新的一页开始/g)).toHaveLength(1)
-      expect(html).toContain('aria-label="正文段后空行（行）"')
+      expect(html).toContain('aria-label="正文学案后留白（行）"')
       expect(html).toContain('aria-label="第 1 段首行缩进（格）"')
     }
   })
@@ -239,9 +240,9 @@ describe('预览段落排版细节与导出一致', () => {
     }))
     const group = html.split('<legend>正文版式</legend>')[1]?.split('</fieldset>')[0]
     expect(group).toMatch(/type="checkbox"[^>]*checked/)
-    expect(group).toMatch(/aria-label="正文段后空行（行）"[^>]*value="4"/)
-    expect(html).toContain('第 1 段之后空行')
-    expect(html).toContain('第 2 段之后空行')
+    expect(group).toMatch(/aria-label="正文学案后留白（行）"[^>]*value="4"/)
+    expect(html).toContain('第 1 段教案后留白')
+    expect(html).toContain('第 2 段教案后留白')
   })
 
   it('版式设置面板渲染“表格”跨页分组并按预设回显默认值', () => {
@@ -446,8 +447,10 @@ describe('预览段落排版细节与导出一致', () => {
       })
     )
     expect(inspHtml).toContain('<legend>小问留白</legend>')
-    expect(inspHtml).toContain('学生版后留白')
-    expect(inspHtml).toContain('教师版后留白')
+    expect(inspHtml).toContain('学案前留白')
+    expect(inspHtml).toContain('教案前留白')
+    expect(inspHtml).toContain('学案后留白')
+    expect(inspHtml).toContain('教案后留白')
 
     const menuHtml = renderToStaticMarkup(
       createElement(SubQuestionQuickMenu, {

@@ -1,8 +1,10 @@
+import { resolveLayout } from '../../model/variant-layout'
+import type { Variant } from '../../model/types'
 import type { QuestionFigure, RichText } from '../../model/types'
 import type { DocParagraph, DocRun, FigureListName, FloatingImage } from '../ir'
 import type { StyleKey } from '../styles'
 import { A4_PAGE, contentWidthTwip } from '../units'
-import { formatProps, spacerAfter, CHAR_TWIP } from './paragraphs'
+import { formatProps, insertBeforeSpace, spacerAfter, CHAR_TWIP } from './paragraphs'
 import { toRuns } from './runs'
 
 export interface FigItem {
@@ -142,18 +144,20 @@ export function contentWithFigures(
   content: RichText,
   figures: QuestionFigure[],
   style: StyleKey,
-  tableSpacing = 1
+  tableSpacing = 1,
+  variant: Variant = 'teacher'
 ): DocParagraph[] {
   const out: DocParagraph[] = []
   const last = Math.max(0, content.length - 1)
   const key = (suffix: string): string => `${blockId}:${field}:${suffix}`
+  const layouts = content.map(p => resolveLayout(p.format, variant))
   const paras: DocParagraph[] = content.map((p, i) => ({
     key: key(`c${i}`),
     anchorIndex: i,
     editTarget: { field, paragraph: i },
     sourceBlockId: blockId,
     style,
-    ...formatProps(p),
+    ...formatProps(p, layouts[i]!.pageBreakBefore),
     runs: toRuns(p, { blockId, path: [field, i] }, undefined, tableSpacing)
   }))
   const after = new Map<number, FigItem[]>()
@@ -172,9 +176,10 @@ export function contentWithFigures(
   }
   paras.forEach((p, i) => {
     out.push(p)
+    insertBeforeSpace(out, out.length - 1, layouts[i]!.spaceBeforeLines)
     const figsAfter = after.get(i)
     if (figsAfter !== undefined) out.push(...imageParagraphs(key(`fig${i}`), figsAfter, blockId))
-    const spacer = spacerAfter(content[i], key(`gap${i}`), blockId)
+    const spacer = spacerAfter(layouts[i]!.spaceAfterLines, key(`gap${i}`), blockId)
     if (spacer !== null) out.push(spacer)
   })
   if (paras.length === 0) {

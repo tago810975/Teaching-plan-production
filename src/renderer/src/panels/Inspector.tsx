@@ -1,3 +1,4 @@
+import { VariantLayoutFields } from '../VariantLayoutFields'
 /**
  * 属性面板：编辑当前选中的内容块。每次输入都会更新工程数据，预览随之重排。
  *
@@ -200,10 +201,6 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
           />
         ) : block.type === 'paragraph' ? (
           <>
-            <BodyLayoutFields
-              block={block}
-              update={fn => update(b => b.type === 'paragraph' ? fn(b) : b)}
-            />
             <Field
               label="内容"
               aside={
@@ -259,6 +256,10 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
                 }
               />
             </Field>
+            <BodyLayoutFields
+              block={block}
+              update={fn => update(b => b.type === 'paragraph' ? fn(b) : b)}
+            />
             <fieldset className="group">
               <legend>转换类型</legend>
               <div className="group-actions">
@@ -275,14 +276,17 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
             </fieldset>
           </>
         ) : block.type === 'toc' ? (
-          <TocForm
-            block={block}
-            blocks={blocks}
-            blockPageNumbers={blockPageNumbers}
-            onJumpBlock={onJumpBlock}
-            update={update as (fn: (b: TocBlock) => TocBlock) => void}
-            dispatch={dispatch}
-          />
+          <>
+            <TocForm
+              block={block}
+              blocks={blocks}
+              blockPageNumbers={blockPageNumbers}
+              onJumpBlock={onJumpBlock}
+              update={update as (fn: (b: TocBlock) => TocBlock) => void}
+              dispatch={dispatch}
+            />
+            <LeadingLinesField value={block.spaceBeforeLines} onChange={spaceBeforeLines => update(b => ({ ...b, spaceBeforeLines }))} />
+          </>
         ) : block.type === 'worksheet' ? (
           <>
             <Field label="标题" hint="如“作业单-动态圆”；作业单从新的一页开始，其后的题目从 1 重新编号">
@@ -354,6 +358,7 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
                 </div>
               )}
             </fieldset>
+            <LeadingLinesField value={block.spaceBeforeLines} onChange={spaceBeforeLines => update(b => ({ ...b, spaceBeforeLines }))} />
           </>
         ) : (
           <>
@@ -363,20 +368,7 @@ export function Inspector({ block, subQuestion = null, header, layout, assetUrls
             {(block.type === 'title' || block.type === 'section' || block.type === 'topic') && (
               <fieldset className="group">
                 <legend>版式</legend>
-                <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={block.pageBreakBefore === true}
-                    onChange={(e) =>
-                      update((b) => {
-                        if (b.type !== 'title' && b.type !== 'section' && b.type !== 'topic') return b
-                        const { pageBreakBefore: _p, ...rest } = b
-                        return e.target.checked ? { ...rest, pageBreakBefore: true } : rest
-                      })
-                    }
-                  />
-                  从新的一页开始
-                </label>
+                <VariantLayoutFields layouts={[block]} onChange={patch => update(b => ({ ...b, ...patch }))} />
                 <label className="checkbox">
                   <input
                     type="checkbox"
@@ -1362,28 +1354,25 @@ function KnowledgeForm({
   )
 }
 
+function LeadingLinesField({ value, onChange }: { value: number | undefined; onChange: (v: number) => void }) {
+  return (
+    <Field label="段前空行">
+      <NumberInput label="段前空行" max={40} value={value ?? 0} onChange={onChange} />
+    </Field>
+  )
+}
+
 function BodyLayoutFields({ block, update }: {
   block: ParagraphBlock
   update: (fn: (current: ParagraphBlock) => ParagraphBlock) => void
 }) {
-  const { pageBreakBefore, spaceAfterLines } = paragraphLayout(block)
+  const layout = paragraphLayout(block)
   const multiple = block.content.length > 1
   return (
     <fieldset className="group">
       <legend>正文版式</legend>
-      <Checkbox
-        label="从新的一页开始"
-        checked={pageBreakBefore}
-        onChange={checked => update(b => setParagraphLayout(b, { pageBreakBefore: checked }))}
-      />
-      <Field label="段后空行" hint={multiple ? '整块正文从首段换页，空行加在最后一段之后。' : undefined}>
-        <NumberInput
-          label="正文段后空行"
-          max={40}
-          value={spaceAfterLines}
-          onChange={lines => update(b => setParagraphLayout(b, { spaceAfterLines: lines }))}
-        />
-      </Field>
+      <VariantLayoutFields prefix="正文" layouts={[layout]} onChange={patch => update(b => setParagraphLayout(b, patch))} />
+      {multiple && <p className="field-hint">换页和前留白作用于首段，后留白作用于末段。</p>}
       {!multiple && (
         <Field label="首行缩进">
           <NumberInput
@@ -1422,7 +1411,7 @@ function ParagraphSettings({
     <fieldset className="group">
       <legend>段落设置</legend>
       <p className="field-hint">
-        每段可分别设置缩进、段后空行和换页
+        每段可分别设置缩进、段前后空行和换页
         {onSplit !== undefined ? '；也可以从某段拆分出新的知识点，单独设置版式。' : '。'}
       </p>
       <ol className="para-settings">
@@ -1443,24 +1432,7 @@ function ParagraphSettings({
                   onChange={(n) => setFormat(i, { firstLineChars: n })}
                 />
               </span>
-              <span className="para-settings-lines" title="这一段之后空出的行数">
-                段后空行
-                <NumberInput
-                  compact
-                  max={40}
-                  label={`第 ${i + 1} 段之后空行`}
-                  value={p.format?.spaceAfterLines ?? 0}
-                  onChange={(n) => setFormat(i, { spaceAfterLines: n })}
-                />
-              </span>
-              <label title="从这一段开始换到新的一页">
-                <input
-                  type="checkbox"
-                  checked={p.format?.pageBreakBefore === true}
-                  onChange={(e) => setFormat(i, { pageBreakBefore: e.target.checked })}
-                />
-                从新的一页开始
-              </label>
+              <VariantLayoutFields prefix={`第 ${i + 1} 段`} layouts={[p.format ?? {}]} onChange={patch => setFormat(i, patch)} />
               {onSplit !== undefined && i > 0 && (
                 <button type="button" className="link" title="从这一段起拆分为新的知识点" onClick={() => onSplit(i)}>
                   拆分
@@ -1490,12 +1462,7 @@ function LayoutFields({
     <fieldset className="group">
       <legend>版式</legend>
       {children}
-      <Field label="学生版后留白" hint="单位：行">
-        <NumberInput label="学生版后留白" value={layout.studentSpaceLines} onChange={(studentSpaceLines) => onChange({ studentSpaceLines })} />
-      </Field>
-      <Field label="教师版后留白" hint="单位：行">
-        <NumberInput label="教师版后留白" value={layout.teacherSpaceLines} onChange={(teacherSpaceLines) => onChange({ teacherSpaceLines })} />
-      </Field>
+      <VariantLayoutFields layouts={[layout]} onChange={onChange} />
       <Field label="跨页">
         <Segmented<KeepTogether>
           value={layout.keepTogether}
@@ -1507,7 +1474,6 @@ function LayoutFields({
           onChange={(keepTogether) => onChange({ keepTogether })}
         />
       </Field>
-      <Checkbox label="从新的一页开始" checked={layout.pageBreakBefore} onChange={(pageBreakBefore) => onChange({ pageBreakBefore })} />
     </fieldset>
   )
 }
@@ -2052,32 +2018,7 @@ function SubQuestionForm({
 
       <fieldset className="group">
         <legend>小问留白</legend>
-        <Field label="学生版后留白" hint="单位：行">
-          <NumberInput
-            label="学生版后留白"
-            value={sub.studentSpaceLines ?? 0}
-            onChange={(v) =>
-              updateSub((s) => {
-                if (v > 0) return { ...s, studentSpaceLines: v }
-                const { studentSpaceLines: _drop, ...rest } = s
-                return rest
-              })
-            }
-          />
-        </Field>
-        <Field label="教师版后留白" hint="单位：行">
-          <NumberInput
-            label="教师版后留白"
-            value={sub.teacherSpaceLines ?? 0}
-            onChange={(v) =>
-              updateSub((s) => {
-                if (v > 0) return { ...s, teacherSpaceLines: v }
-                const { teacherSpaceLines: _drop, ...rest } = s
-                return rest
-              })
-            }
-          />
-        </Field>
+        <VariantLayoutFields layouts={[sub]} onChange={setSub} />
       </fieldset>
     </>
   )

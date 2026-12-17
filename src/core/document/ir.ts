@@ -155,6 +155,8 @@ export interface DocParagraph {
    * 保证题目和作答空间总在同一页。
    */
   spacerTwip?: number
+  /** 前留白只跟随后面的内容。 */
+  leadingSpace?: boolean
   /** 与下段同页 */
   keepNext?: boolean
   /** 段中不分页 */

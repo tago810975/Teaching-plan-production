@@ -1,3 +1,5 @@
+import { resolveLayout } from '../../model/variant-layout'
+import { insertBeforeSpace } from './paragraphs'
 import type { OptionStops, DifficultyDisplay, Question, QuestionFields, RichText, Variant } from '../../model/types'
 import type { DocParagraph, DocRun, FloatingTable } from '../ir'
 import { BODY_LINE_HEIGHT_TWIP, STYLE_SPECS, UNNUMBERED_STEM_INDENT_TWIP } from '../styles'
@@ -258,6 +260,11 @@ export function buildQuestion(
 
     sqParas.forEach((sp, pIdx) => {
       paras.push(sp)
+      if (pIdx === 0) {
+        const subLayout = resolveLayout(sq, variant)
+        if (subLayout.pageBreakBefore) sp.pageBreakBefore = true
+        insertBeforeSpace(paras, paras.length - 1, subLayout.spaceBeforeLines)
+      }
       attachRightItems(sp)
       const belowList = sqBelowAfter.get(pIdx)
       if (belowList !== undefined) paras.push(...imageParagraphs(key(`sub${i}-fig${pIdx}`), belowList, blockId, undefined, undefined, sq.id))
@@ -391,7 +398,7 @@ export function buildQuestion(
   const keepAll = q.layout.keepTogether === 'always' || (q.layout.keepTogether === 'auto' && keepTogetherByDefault)
   const keptCount = keepAll ? paras.length : bodyCount
   paras.forEach((p, i) => {
-    const nextIsSpacer = paras[i + 1]?.spacerTwip !== undefined
+    const nextIsSpacer = paras[i + 1]?.spacerTwip !== undefined && !paras[i + 1]!.leadingSpace
     const isSplittableTable =
       allowTableSplit && !keepAll && p.runs.length === 1 && p.runs[0]!.kind === 'table' && p.label === undefined
     if (i < keptCount) {
@@ -401,7 +408,9 @@ export function buildQuestion(
     if (nextIsSpacer) p.keepNext = true
   })
   const firstPara = paras[0]
-  if (q.layout.pageBreakBefore && firstPara !== undefined) firstPara.pageBreakBefore = true
+  const layout = resolveLayout(q.layout, variant)
+  if (layout.pageBreakBefore && firstPara !== undefined) firstPara.pageBreakBefore = true
 
+  insertBeforeSpace(paras, 0, layout.spaceBeforeLines)
   return paras
 }

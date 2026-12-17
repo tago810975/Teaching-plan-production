@@ -8,6 +8,15 @@
 import { z } from 'zod'
 import type { Inline, Project, RichParagraph, TableInline } from './types'
 
+const variantLayout = {
+  teacherPageBreakBefore: z.boolean().optional(),
+  studentPageBreakBefore: z.boolean().optional(),
+  teacherBeforeLines: z.number().min(0).optional(),
+  studentBeforeLines: z.number().min(0).optional(),
+  teacherSpaceLines: z.number().min(0).optional(),
+  studentSpaceLines: z.number().min(0).optional()
+}
+
 const fontFamily = z.enum(['song', 'hei', 'kai', 'fang'])
 
 const twip = z.number().min(0).max(20000)
@@ -59,6 +68,8 @@ const richParagraph: z.ZodType<RichParagraph> = z.object({
     .object({
       firstLineChars: z.number().optional(),
       align: z.enum(['center', 'right']).optional(),
+      ...variantLayout,
+      spaceBeforeLines: z.number().min(0).optional(),
       spaceAfterLines: z.number().min(0).optional(),
       font: fontFamily.optional(),
       pageBreakBefore: z.boolean().optional()
@@ -142,6 +153,7 @@ const questionTable = z.object({
 })
 
 const blockLayout = z.object({
+  ...variantLayout,
   studentSpaceLines: z.number().min(0),
   teacherSpaceLines: z.number().min(0),
   keepTogether: z.enum(['auto', 'always', 'never']),
@@ -166,6 +178,7 @@ const question = z.object({
       optionColumns: z.union([z.literal('auto'), z.literal(1), z.literal(2), z.literal(4)]).optional(),
       optionStops: optionStops.optional(),
       multiChoice: z.boolean().optional(),
+      ...variantLayout,
       studentSpaceLines: z.number().min(0).optional(),
       teacherSpaceLines: z.number().min(0).optional()
     })
@@ -192,6 +205,7 @@ const question = z.object({
     })
     .optional(),
   layout: z.object({
+    ...variantLayout,
     studentSpaceLines: z.number().min(0),
     teacherSpaceLines: z.number().min(0),
     optionColumns: z.union([z.literal('auto'), z.literal(1), z.literal(2), z.literal(4)]),
@@ -211,6 +225,8 @@ const block = z.discriminatedUnion('type', [
     type: z.literal('title'),
     text: z.string(),
     restartNumbering: z.boolean().optional(),
+    ...variantLayout,
+    spaceBeforeLines: z.number().min(0).optional(),
     pageBreakBefore: z.boolean().optional(),
     includeInToc: z.boolean().optional(),
     tocLabel: z.string().optional()
@@ -220,6 +236,8 @@ const block = z.discriminatedUnion('type', [
     type: z.literal('section'),
     text: z.string(),
     restartNumbering: z.boolean().optional(),
+    ...variantLayout,
+    spaceBeforeLines: z.number().min(0).optional(),
     pageBreakBefore: z.boolean().optional(),
     onlyIn: variant.optional(),
     icon: headerImage.optional()
@@ -227,6 +245,7 @@ const block = z.discriminatedUnion('type', [
   z.object({
     id: z.string(),
     type: z.literal('worksheet'),
+    spaceBeforeLines: z.number().min(0).optional(),
     title: z.string(),
     fields: z.array(z.string()),
     includeInToc: z.boolean().optional(),
@@ -235,6 +254,7 @@ const block = z.discriminatedUnion('type', [
   z.object({
     id: z.string(),
     type: z.literal('toc'),
+    spaceBeforeLines: z.number().min(0).optional(),
     title: z.string(),
     titleSizeHalfPt: z.number().min(20).max(72).optional(),
     entrySizeHalfPt: z.number().min(16).max(48),
@@ -247,6 +267,8 @@ const block = z.discriminatedUnion('type', [
     type: z.literal('topic'),
     text: z.string(),
     restartNumbering: z.boolean().optional(),
+    ...variantLayout,
+    spaceBeforeLines: z.number().min(0).optional(),
     pageBreakBefore: z.boolean().optional()
   }),
   z.object({

@@ -1,9 +1,10 @@
+import { VariantLayoutFields } from './VariantLayoutFields'
 /**
  * 快捷版式窗口：在预览或大纲中右键一项内容时弹出，可直接修改常用版式、上移下移、删除。
  *
  * - 题目（含综合题中的小题）：难度、选项排布、整题同页、从新页开始、教案 / 学案题后留白；
  * - 知识点、综合题：整块同页、从新页开始、留白；
- * - 正文段落：从新的一页开始、段后空行；
+ * - 正文段落：从新的一页开始、段前后空行；
  * - 大标题、栏目标题、题型分组：从新的一页开始、题号重新开始。
  * 所有修改都可撤销（删除也是），所以删除不再确认。上移下移后窗口保持打开，可连续调整。
  * 右键图片时弹出的是图片的快捷窗口（ImageQuickMenu.tsx），两者互不冲突。
@@ -14,7 +15,7 @@ import { difficultyOf, type FormatPreset } from '@core/presets'
 import { plainText } from '@core/model/factory'
 import { paragraphLayout, setParagraphLayout } from '@core/model/paragraph-format'
 import { collectBlocksByIds } from '@core/model/block-clipboard'
-import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, ParagraphFormat, QuestionBlock, QuestionLayout, TocLeader } from '@core/model/types'
+import type { Block, KeepTogether, KnowledgeBlock, OptionColumns, ParagraphBlock, VariantLayout, QuestionBlock, QuestionLayout, TocLeader } from '@core/model/types'
 import { subQuestionNumber, type LocatedSubQuestion } from '@core/model/sub-questions'
 import type { EditorAction } from './state/store'
 import { useBlockClipboard } from './state/blockClipboard'
@@ -58,7 +59,7 @@ export function BlockQuickMenu({ block, paragraphIndex, number, questionNumbers 
           ? ({ ...b, layout: { ...b.layout, ...patch } } as Block)
           : b
     )
-  const setFlag = (key: 'pageBreakBefore' | 'restartNumbering', on: boolean): void =>
+  const setFlag = (key: 'restartNumbering', on: boolean): void =>
     update((b) => {
       if (b.type !== 'title' && b.type !== 'section' && b.type !== 'topic') return b
       const { [key]: _old, ...rest } = b
@@ -111,14 +112,7 @@ export function BlockQuickMenu({ block, paragraphIndex, number, questionNumbers 
               onChange={(keepTogether) => setLayout({ keepTogether })}
             />
           </Row>
-          <Row label="留白">
-            <Stepper label="教案" value={layout.teacherSpaceLines} onChange={(teacherSpaceLines) => setLayout({ teacherSpaceLines })} />
-            <Stepper label="学案" value={layout.studentSpaceLines} onChange={(studentSpaceLines) => setLayout({ studentSpaceLines })} />
-          </Row>
-          <label className="checkbox quick-menu-check">
-            <input type="checkbox" checked={layout.pageBreakBefore} onChange={(e) => setLayout({ pageBreakBefore: e.target.checked })} />
-            从新的一页开始
-          </label>
+          <VariantLayoutFields layouts={[layout]} onChange={setLayout} />
           {block.type === 'question' && (
             <label className="checkbox quick-menu-check" title="从本题开始题号重新从 1 编号（与变式题互斥）">
               <input
@@ -210,12 +204,14 @@ export function BlockQuickMenu({ block, paragraphIndex, number, questionNumbers 
           </Row>
         </>
       )}
+      {(block.type === 'worksheet' || block.type === 'toc') && (
+        <Row label="段前">
+          <Stepper label="空行" name="段前空行" value={block.spaceBeforeLines ?? 0} onChange={spaceBeforeLines => update(b => ({ ...b, spaceBeforeLines }))} />
+        </Row>
+      )}
       {(block.type === 'title' || block.type === 'section' || block.type === 'topic') && (
         <>
-          <label className="checkbox quick-menu-check">
-            <input type="checkbox" checked={block.pageBreakBefore === true} onChange={(e) => setFlag('pageBreakBefore', e.target.checked)} />
-            从新的一页开始
-          </label>
+          <VariantLayoutFields layouts={[block]} onChange={patch => update(b => ({ ...b, ...patch }))} />
           <label className="checkbox quick-menu-check">
             <input type="checkbox" checked={block.restartNumbering === true} onChange={(e) => setFlag('restartNumbering', e.target.checked)} />
             之后的题号从 1 重新开始
@@ -344,7 +340,7 @@ export function SubQuestionQuickMenu({
   const hasOptions = (sub.options?.length ?? 0) > 0
   const totalSubs = parent.question.subQuestions.length
   const titleText = `${parentNumber !== undefined && parentNumber !== '' ? `${parentNumber} ` : ''}小问 (${subQuestionNumber(parent.question, index)})`
-  const updateSub = (patch: Partial<{ optionColumns: OptionColumns; studentSpaceLines?: number; teacherSpaceLines?: number }>): void =>
+  const updateSub = (patch: VariantLayout & { optionColumns?: OptionColumns }): void =>
     dispatch({
       type: 'update-block',
       blockId: parent.id,
@@ -381,10 +377,7 @@ export function SubQuestionQuickMenu({
           />
         </Row>
       )}
-      <Row label="留白">
-        <Stepper label="教案" value={sub.teacherSpaceLines ?? 0} onChange={(teacherSpaceLines) => updateSub({ teacherSpaceLines })} />
-        <Stepper label="学案" value={sub.studentSpaceLines ?? 0} onChange={(studentSpaceLines) => updateSub({ studentSpaceLines })} />
-      </Row>
+      <VariantLayoutFields layouts={[sub]} onChange={updateSub} />
       <div className="quick-menu-actions">
         <button type="button" disabled={index <= 0} onClick={() => dispatch({ type: 'move-block', blockId: sub.id, delta: -1 })}>
           ↑ 上移
@@ -440,50 +433,26 @@ function commonValue<T>(values: readonly T[]): T | null {
   return first
 }
 
-/** 支持混合态（indeterminate）的复选框 */
-function TriCheckbox({ checked, label, onChange }: { checked: boolean | null; label: string; onChange: (next: boolean) => void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (ref.current !== null) ref.current.indeterminate = checked === null
-  }, [checked])
-  return (
-    <label className="checkbox quick-menu-check">
-      <input ref={ref} type="checkbox" checked={checked === true} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
-  )
-}
-
 function ParagraphQuickFields({ blocks, index, dispatch }: {
   blocks: ParagraphBlock[]
   index?: number
   dispatch: Dispatch<EditorAction>
 }) {
   const layouts = blocks.map(b => paragraphLayout(b, index))
-  const lines = commonValue(layouts.map(l => l.spaceAfterLines))
-  const pageBreak = commonValue(layouts.map(l => l.pageBreakBefore))
-  const change = (patch: Pick<ParagraphFormat, 'pageBreakBefore' | 'spaceAfterLines'>): void =>
+  const change = (patch: VariantLayout): void =>
     dispatch({
       type: 'update-blocks',
       blockIds: blocks.map(b => b.id),
       update: b => b.type === 'paragraph' ? setParagraphLayout(b, patch, index) : b
     })
-  return (
-    <>
-      <TriCheckbox checked={pageBreak} label="从新的一页开始" onChange={pageBreakBefore => change({ pageBreakBefore })} />
-      <Row label="段后">
-        <Stepper label="空行" name="段后空行" value={lines ?? layouts[0]!.spaceAfterLines} onChange={spaceAfterLines => change({ spaceAfterLines })} />
-        {lines === null && <span className="field-hint">各段不同</span>}
-      </Row>
-    </>
-  )
+  return <VariantLayoutFields layouts={layouts} onChange={change} />
 }
 
 /**
  * 大纲多选后右键弹出的批量快捷操作窗口：全部修改与删除均可按 Ctrl+Z 一步撤销。
  * - 全为题目时提供题目完整批量版式、合并综合题、删除与复制/剪切/粘贴；
  * - 全为知识点时提供知识点批量版式、删除与复制/剪切/粘贴；
- * - 其他或混合类型（如知识梳理标题 + 知识点 + 题目）提供批量删除与复制/剪切/粘贴。
+ * - 标题、综合题或混合选择也可统一修改两版的换页和留白。
  */
 export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatch, onClose, onDeleted, onCopy, onCut, onPaste }: BatchProps) {
   const clipboard = useBlockClipboard()
@@ -510,9 +479,6 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
     const withOptions = questions.filter((q) => q.question.options.length > 0)
     const commonCols = commonValue(withOptions.map((q) => q.question.layout.optionColumns))
     const commonKeep = commonValue(questions.map((q) => q.question.layout.keepTogether))
-    const commonTeacher = commonValue(questions.map((q) => q.question.layout.teacherSpaceLines))
-    const commonStudent = commonValue(questions.map((q) => q.question.layout.studentSpaceLines))
-    const commonPageBreak = commonValue(questions.map((q) => q.question.layout.pageBreakBefore))
 
     return (
       <QuickPopover x={x} y={y} title={`已选 ${questions.length} 道题`} label="批量快捷操作" onClose={onClose}>
@@ -554,12 +520,7 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
             onChange={(keepTogether) => setLayout({ keepTogether })}
           />
         </Row>
-        <Row label="留白">
-          <Stepper label="教案" value={commonTeacher ?? questions[0]!.question.layout.teacherSpaceLines} onChange={(teacherSpaceLines) => setLayout({ teacherSpaceLines })} />
-          <Stepper label="学案" value={commonStudent ?? questions[0]!.question.layout.studentSpaceLines} onChange={(studentSpaceLines) => setLayout({ studentSpaceLines })} />
-        </Row>
-        {(commonTeacher === null || commonStudent === null) && <p className="field-hint quick-menu-note">各题留白行数不同，调整将统一所选题目的留白</p>}
-        <TriCheckbox checked={commonPageBreak} label="从新的一页开始" onChange={(pageBreakBefore) => setLayout({ pageBreakBefore })} />
+        <VariantLayoutFields layouts={questions.map(q => q.question.layout)} onChange={setLayout} />
         <div className="quick-menu-actions">
           {questions.length >= 2 && (
             <button
@@ -601,9 +562,6 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
         update: (b) => (b.type === 'knowledge' ? { ...b, layout: { ...b.layout, ...patch } } : b)
       })
     const commonKeep = commonValue(knowledges.map((k) => k.layout.keepTogether))
-    const commonTeacher = commonValue(knowledges.map((k) => k.layout.teacherSpaceLines))
-    const commonStudent = commonValue(knowledges.map((k) => k.layout.studentSpaceLines))
-    const commonPageBreak = commonValue(knowledges.map((k) => k.layout.pageBreakBefore))
 
     return (
       <QuickPopover x={x} y={y} title={`已选 ${knowledges.length} 个知识点`} label="批量快捷操作" onClose={onClose}>
@@ -618,12 +576,7 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
             onChange={(keepTogether) => setLayout({ keepTogether })}
           />
         </Row>
-        <Row label="留白">
-          <Stepper label="教案" value={commonTeacher ?? knowledges[0]!.layout.teacherSpaceLines} onChange={(teacherSpaceLines) => setLayout({ teacherSpaceLines })} />
-          <Stepper label="学案" value={commonStudent ?? knowledges[0]!.layout.studentSpaceLines} onChange={(studentSpaceLines) => setLayout({ studentSpaceLines })} />
-        </Row>
-        {(commonTeacher === null || commonStudent === null) && <p className="field-hint quick-menu-note">各块留白行数不同，调整将统一所选知识点的留白</p>}
-        <TriCheckbox checked={commonPageBreak} label="从新的一页开始" onChange={(pageBreakBefore) => setLayout({ pageBreakBefore })} />
+        <VariantLayoutFields layouts={knowledges.map(k => k.layout)} onChange={setLayout} />
         <div className="quick-menu-actions">
           <button
             type="button"
@@ -686,8 +639,37 @@ export function BatchQuestionQuickMenu({ blockIds, blocks, x, y, preset, dispatc
     )
   }
 
+  const layouts = picked.map(b => {
+    switch (b.type) {
+      case 'question': return b.question.layout
+      case 'knowledge':
+      case 'composite': return b.layout
+      case 'paragraph': return paragraphLayout(b)
+      case 'title':
+      case 'section':
+      case 'topic': return b
+      default: return null
+    }
+  })
+  const changeLayout = (patch: VariantLayout) => dispatch({
+    type: 'update-blocks',
+    blockIds: targetIds,
+    update: b => {
+      switch (b.type) {
+        case 'question': return { ...b, question: { ...b.question, layout: { ...b.question.layout, ...patch } } }
+        case 'knowledge':
+        case 'composite': return { ...b, layout: { ...b.layout, ...patch } }
+        case 'paragraph': return setParagraphLayout(b, patch)
+        case 'title':
+        case 'section':
+        case 'topic': return { ...b, ...patch }
+        default: return b
+      }
+    }
+  })
   return (
     <QuickPopover x={x} y={y} title={`已选 ${picked.length} 项内容`} label="批量快捷操作" onClose={onClose}>
+      {layouts.every(l => l !== null) && <VariantLayoutFields layouts={layouts} onChange={changeLayout} />}
       <div className="quick-menu-actions">
         <button
           type="button"

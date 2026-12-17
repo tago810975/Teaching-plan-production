@@ -1,3 +1,4 @@
+import { resolveLayout } from '../model/variant-layout'
 /**
  * 排版规则：工程数据 + 导出版本 → DocIR。
  *
@@ -13,7 +14,7 @@ import { A4_PAGE } from './units'
 import { createNumbering } from './layout/numbering'
 import { applyStudentLines, blankKeyPoints } from './layout/student'
 import { buildWorksheet } from './layout/worksheet'
-import { formatProps, spacerAfter, textPara } from './layout/paragraphs'
+import { formatProps, insertBeforeSpace, spacerAfter, textPara } from './layout/paragraphs'
 import { toRuns } from './layout/runs'
 import { buildKnowledge } from './layout/knowledge'
 import { buildComposite } from './layout/composite'
@@ -70,6 +71,16 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
   for (const block of project.blocks) {
     const start = out.length
     buildBlock(block)
+    if (block.type === 'title' || block.type === 'section' || block.type === 'topic') {
+      if (out.length > start) {
+        const layout = resolveLayout(block, variant)
+        insertBeforeSpace(out, start, layout.spaceBeforeLines)
+        const gap = spacerAfter(layout.spaceAfterLines, block.id + ':after', block.id)
+        if (gap) out.push({ ...gap, keepNext: true })
+      }
+    } else if ('spaceBeforeLines' in block) {
+      insertBeforeSpace(out, start, block.spaceBeforeLines)
+    }
     if (pendingAfterToc !== null && out.length > start && block.type !== 'toc') {
       const first = out[start]!
       first.pageBreakBefore = true
@@ -174,7 +185,7 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
           ...textPara(block.id, block.type, block.text),
           ...(block.type === 'section' && block.icon !== undefined ? { leadingIcon: block.icon } : {}),
           ...(block.restartNumbering === true ? { restartNumbering: true } : {}),
-          ...(block.pageBreakBefore === true && out.length > 0 ? { pageBreakBefore: true } : {}),
+          ...(resolveLayout(block, variant).pageBreakBefore && out.length > 0 ? { pageBreakBefore: true } : {}),
           ...(bm !== undefined ? { tocBookmark: bm } : {})
         })
         break
@@ -192,7 +203,8 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
       case 'paragraph':
         if (block.onlyIn !== undefined && block.onlyIn !== variant) break
         block.content.forEach((p, i) => {
-          const format = formatProps(p)
+          const layout = resolveLayout(p.format, variant)
+          const format = formatProps(p, layout.pageBreakBefore)
           // 首个可见段落已在页首，两版分别判断，避免 Word 额外生成空白首页。
           if (out.length === 0) delete format.pageBreakBefore
           out.push({
@@ -205,7 +217,8 @@ export function buildDocument(project: Project, variant: Variant): DocIR {
             editTarget: { field: 'content', paragraph: i },
             runs: toRuns(p, { blockId: block.id, path: ['content', i] }, undefined, spacing.table)
           })
-          const spacer = spacerAfter(p, `${block.id}:gap${i}`, block.id)
+          insertBeforeSpace(out, out.length - 1, layout.spaceBeforeLines)
+          const spacer = spacerAfter(layout.spaceAfterLines, `${block.id}:gap${i}`, block.id)
           if (spacer !== null) out.push({ ...spacer, editTarget: { field: 'content', paragraph: i } })
         })
         break
