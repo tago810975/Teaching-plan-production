@@ -1,3 +1,4 @@
+import { usePanelExit } from './theme/motion'
 import { VariantLayoutFields } from './VariantLayoutFields'
 /**
  * 快捷版式窗口：在预览或大纲中右键一项内容时弹出，可直接修改常用版式、上移下移、删除。
@@ -859,22 +860,34 @@ export function QuickPopover({
   stage?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  usePanelExit(ref)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   useLayoutEffect(() => {
     const el = ref.current
     if (el === null) return
-    const r = el.getBoundingClientRect()
-    let left = x
-    let top = y
-    // 战斗指令式菜单（主题把内容区排成左右两列、中间留空）：让中间那块空处正对鼠标点下的位置，各项围着它向四周散开
     const body = bodyRef.current
-    if (stage && body !== null && getComputedStyle(body).display === 'grid') {
-      const b = body.getBoundingClientRect()
-      left = x - (b.left + b.width / 2 - r.left)
-      top = y - (b.top + b.height / 2 - r.top)
+    const display = body && getComputedStyle(body).display
+    if (!body || display === 'contents') {
+      // 常规主题保持原有的弹出坐标。
+      const r = el.getBoundingClientRect()
+      setPos({ left: Math.max(6, Math.min(x, window.innerWidth - r.width - 6)), top: Math.max(6, Math.min(y, window.innerHeight - r.height - 6)) })
+      return
     }
-    setPos({ left: Math.max(6, Math.min(left, window.innerWidth - r.width - 6)), top: Math.max(6, Math.min(top, window.innerHeight - r.height - 6)) })
+    // 入场时外框仍在缩放。以布局尺寸定位，网格中心对准指针，内容增减后重新收进视口。
+    const place = () => {
+      const left = display === 'grid' ? x - body.offsetLeft - body.offsetWidth / 2 : x
+      const top = display === 'grid' ? y - body.offsetTop - body.offsetHeight / 2 : y
+      const next = {
+        left: Math.max(10, Math.min(left, window.innerWidth - el.offsetWidth - 10)),
+        top: Math.max(10, Math.min(top, window.innerHeight - el.offsetHeight - 10))
+      }
+      setPos(prev => prev.left === next.left && prev.top === next.top ? prev : next)
+    }
+    place()
+    const resize = new ResizeObserver(place)
+    resize.observe(el)
+    return () => resize.disconnect()
   }, [x, y, title, stage])
   useEffect(() => {
     const onDown = (e: MouseEvent): void => {

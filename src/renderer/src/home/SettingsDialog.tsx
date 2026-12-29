@@ -2,6 +2,7 @@
  * 软件设置（首页左侧栏“设置…”）：本机的偏好，保存在 settings.json，对所有教学案生效。
  * 配色、教学案库位置、导入时默认格式预设、导出 Word 时是否默认勾选“知识点重点难点汇总”。
  */
+import { usePanelExit } from '../theme/motion'
 import { useEffect, useRef, useState } from 'react'
 import { allPresets } from '@core/presets'
 import type { DocxCreateDirMode, McpClientId, WorkBuddyStatus } from '@shared/ipc'
@@ -47,6 +48,7 @@ export function SettingsDialog({ libraryDir, onLibraryChanged, onKbChanged, onCl
   const defaultPreviewZoom = useDefaultPreviewZoom()
   const shortcuts = useShortcuts()
   const dialogRef = useRef<HTMLDialogElement>(null)
+  usePanelExit(dialogRef)
   const [points, setPoints] = useState<boolean | null>(null)
   const [docxCreateDirMode, setDocxCreateDirMode] = useState<DocxCreateDirMode | null>(null)
   const [presetId, setPresetId] = useDefaultPreset()

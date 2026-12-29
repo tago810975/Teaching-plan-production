@@ -1,6 +1,7 @@
 /**
  * 导出文档对话框：选择导出格式（Word / PDF）、版本（教案 / 学案 / 汇总）与保存位置。
  */
+import { usePanelExit } from '../theme/motion'
 import { useEffect, useRef, useState } from 'react'
 import type { Asset, ProjectBundle, Variant } from '@core/model/types'
 import { collectAssetRefs } from '@core/project-file/codec'
@@ -74,6 +75,7 @@ export function exportDoneTitle(files: string[]): string {
 
 export function ExportDialog({ bundle, projectPath, initialFormats, onDone, onCancel }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  usePanelExit(dialogRef)
   const [formats, setFormats] = useState<ExportFormat[]>(() => resolveInitialFormats(initialFormats))
   const [variants, setVariants] = useState<Variant[]>(['teacher', 'student'])
   // 知识点重点难点汇总：默认是否勾选由设置决定（默认不勾）

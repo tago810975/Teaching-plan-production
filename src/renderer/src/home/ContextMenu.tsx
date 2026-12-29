@@ -1,6 +1,7 @@
 /**
  * 右键菜单：在鼠标位置弹出，点击菜单外、按 Esc 或选择一项后关闭；可用方向键选择。
  */
+import { usePanelExit } from '../theme/motion'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean } | 'separator'
@@ -15,6 +16,7 @@ interface Props {
 
 export function ContextMenu({ x, y, items, onClose, label }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  usePanelExit(ref)
   const [pos, setPos] = useState({ left: x, top: y })
 
   // 靠近窗口边缘时向内收，不超出窗口

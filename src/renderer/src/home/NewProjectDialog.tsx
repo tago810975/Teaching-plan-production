@@ -1,6 +1,7 @@
 /**
  * 新建教学案对话框：输入名称，默认保存到教学案库，也可以改到其他文件夹。
  */
+import { usePanelExit } from '../theme/motion'
 import { useEffect, useRef, useState } from 'react'
 import { PresetSelect, useDefaultPreset } from './PresetSelect'
 import { CollageText } from '../theme/CollageText'
@@ -12,6 +13,7 @@ interface Props {
 
 export function NewProjectDialog({ onCreate, onCancel }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  usePanelExit(dialogRef)
   const [title, setTitle] = useState('')
   const [dir, setDir] = useState<string | null>(null)
   const [libraryDir, setLibraryDir] = useState('')

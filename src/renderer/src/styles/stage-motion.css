@@ -1,0 +1,39 @@
+/* 切入或离开风格主题时，控件本身的局部过渡也会被批量触发。 */
+:root.is-stage-switching,
+:root.is-stage-switching *,
+:root.is-stage-switching *::before,
+:root.is-stage-switching *::after,
+:root.is-stage-switching *::backdrop {
+  transition: none !important;
+}
+
+:root:is([data-theme='noir'], [data-theme='tide']) {
+  & .app.is-inactive *, & .app.is-inactive *::before, & .app.is-inactive *::after {
+    animation-play-state: paused !important;
+  }
+  &[data-stage-paused] {
+    & *, & *::before, & *::after, & *::backdrop {
+      transition: none !important;
+      animation-play-state: paused !important;
+    }
+  }
+  &[data-reduce-motion='true'] {
+    & *, & *::before, & *::after, & *::backdrop {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & :is(button, .tab, .checkbox, .group-card):is(:hover, :active, :focus-visible),
+    & .theme-swatch:hover .theme-swatch-chip, & .home-row:hover .home-row-main {
+      transform: none !important;
+    }
+    & :is(.checkbox:hover input, input:hover)[type='checkbox'] {
+      transform: var(--check-rest) !important;
+    }
+    & *, & *::before, & *::after, & *::backdrop {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}

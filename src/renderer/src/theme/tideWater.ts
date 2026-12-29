@@ -51,7 +51,7 @@ function rnd(a: number, b: number): number {
   return a + Math.random() * (b - a)
 }
 
-export function buildTideWater(_w: number, _h: number): HTMLDivElement {
+export function buildTideWater(w: number, h: number): HTMLDivElement {
   const box = document.createElement('div')
   box.className = 'tide-water'
 
@@ -68,16 +68,17 @@ export function buildTideWater(_w: number, _h: number): HTMLDivElement {
   headphones.innerHTML = P3_HEADPHONES_SVG
   box.append(headphones)
 
-  // 28 颗大小错落的 P3R 镜面水泡：入水点气泡团 + 沿下沉尾流轻盈飘升
-  for (let i = 0; i < 28; i++) {
-    const isCluster = i < 16
-    const size = Math.round(isCluster ? rnd(10, 38) : rnd(8, 28))
-    const leftPct = isCluster ? rnd(26, 52) : rnd(14, 78)
-    const topPct = isCluster ? rnd(24, 62) : rnd(40, 88)
-    const delay = Math.round(isCluster ? rnd(80, 280) : rnd(160, 420))
-    const dur = Math.round(rnd(680, 980))
-    const rise = Math.round(rnd(110, 280))
-    const wob = Math.round(rnd(-42, 42))
+  // 按视口限制合成层数，水花下方一簇小泡先升起，较大的气泡沿两侧错峰上浮。
+  const count = Math.max(8, Math.min(14, Math.round(w * h / 85000)))
+  for (let i = 0; i < count; i++) {
+    const isCluster = i < count / 2
+    const size = Math.round(isCluster ? rnd(9, 23) : rnd(18, 38))
+    const leftPct = 42 + (i % 2 ? 1 : -1) * (isCluster ? rnd(5, 14) : rnd(15, 34))
+    const topPct = isCluster ? rnd(28, 53) : rnd(43, 83)
+    const delay = Math.round(isCluster ? rnd(65, 120) : rnd(105, 165))
+    const dur = Math.round(rnd(410, 510))
+    const rise = Math.round(Math.min(h * .34, rnd(110, 230)))
+    const wob = Math.round(rnd(-36, 36))
 
     const b = document.createElement('span')
     b.className = 'tide-dive-bubble'

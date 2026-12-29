@@ -49,7 +49,7 @@ describe('月潮主题（tide）P3R 风格升级', () => {
     expect(css).not.toMatch(/:root\[data-theme='tide'\]\s+\.page\s+\*/)
   })
 
-  it('buildTideWater 生成柔和水幕、水花、耳机矢量与 28 颗镜面气泡', () => {
+  it('buildTideWater 生成柔和水幕、水花、耳机矢量与按视口限量的镜面气泡', () => {
     const g = globalThis as unknown as Record<string, unknown>
     const prevDoc = g['document']
     interface MockEl {
@@ -82,7 +82,11 @@ describe('月潮主题（tide）P3R 风格升级', () => {
       expect(classes).toContain('tide-dive-foam')
       const headphones = root.children.find((c) => c.className === 'tide-dive-headphones')
       expect(headphones?.innerHTML).toContain('<svg')
-      expect(classes.filter((c) => c === 'tide-dive-bubble')).toHaveLength(28)
+      expect(classes.filter((c) => c === 'tide-dive-bubble')).toHaveLength(11)
+      for (const [w, h, count] of [[800, 450, 8], [3840, 2160, 14]] as const) {
+        const scene = buildTideWater(w, h) as unknown as MockEl
+        expect(scene.children.filter(c => c.className === 'tide-dive-bubble')).toHaveLength(count)
+      }
     } finally {
       if (prevDoc === undefined) delete g['document']
       else g['document'] = prevDoc

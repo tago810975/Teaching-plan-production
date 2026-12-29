@@ -36,29 +36,29 @@ export const THEMES: readonly ThemeInfo[] = [
     swatch: { desk: '#080808', panel: '#f7f4ee', accent: '#e60012' },
     windowBackground: '#080808',
     effects: [
-      { id: 'wipe', name: '切换标签页时的预告信斜切转场' },
-      { id: 'ground', name: '首页与预览的几何舞台背景' },
+      { id: 'wipe', name: '换页红黑斜幕' },
+      { id: 'ground', name: '放射网点背景' },
       { id: 'collage', name: '剪报拼贴标题' },
-      { id: 'quad', name: '悬停条目下的游移四边形' },
-      { id: 'tilt', name: '按钮、选项悬停时倾斜抖动' },
-      { id: 'popin', name: '菜单与对话框倾斜甩入' },
-      { id: 'stage', name: '预览中右键的战斗指令式菜单' }
+      { id: 'quad', name: '悬停条目的红白错层' },
+      { id: 'tilt', name: '按钮与卡片倾斜' },
+      { id: 'popin', name: '弹层展开与收拢' },
+      { id: 'stage', name: '右键战斗菜单' }
     ]
   },
-  // 月潮：深海皇家蓝、冰青与白刃的 P3R 风格主题，带水下光束月环背景、流光悬停与涌水过场（见 app.css 末尾）
+  // 月潮：钴蓝、白色与墨蓝的放射舞台，带月环背景和蓝白斜幕（见 app.css 末尾）
   {
     id: 'tide',
     name: '月潮',
     swatch: { desk: '#04104a', panel: '#f8fbfa', accent: '#34e1ff' },
     windowBackground: '#04104a',
     effects: [
-      { id: 'wipe', name: '切换标签页时的耳机与气泡入水转场' },
-      { id: 'ground', name: '深海月光与光束舞台背景' },
-      { id: 'rise', name: '标题逐字浮起、漂动' },
-      { id: 'invert', name: '悬停条目白刃反色与猩红楔角' },
-      { id: 'sheen', name: '按钮悬停流光、上浮' },
-      { id: 'popin', name: '菜单滑入、对话框浮出' },
-      { id: 'stage', name: '预览中右键的技能指令式菜单' }
+      { id: 'wipe', name: '换页耳机入水' },
+      { id: 'ground', name: '月环与钴蓝放射背景' },
+      { id: 'rise', name: '标题逐字浮起' },
+      { id: 'invert', name: '悬停白刃反色' },
+      { id: 'sheen', name: '按钮与卡片推进' },
+      { id: 'popin', name: '弹层展开与收拢' },
+      { id: 'stage', name: '右键技能菜单' }
     ]
   }
 ]

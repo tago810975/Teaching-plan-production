@@ -2,10 +2,26 @@
  * 界面配色主题：写在根元素的 data-theme 上，颜色由 app.css 按主题给出。
  * 启动时主进程把已保存的主题放在地址参数里，首帧即可用对的颜色；切换后保存到 settings.json。
  */
+import { isStage } from './motion'
 import { useSyncExternalStore } from 'react'
 import { DEFAULT_THEME, isThemeId, type ThemeEffectsOff, type ThemeId } from '@shared/themes'
+import stageMotionCss from '../styles/stage-motion.css?inline'
 
 const listeners = new Set<() => void>()
+
+// 暂停规则需要覆盖任意后代和伪元素。常规主题下让 Blink 完全跳过这张表。
+let stageMotionSheet: CSSStyleSheet | undefined
+function setStageMotionSheet(enabled: boolean): void {
+  if (enabled && !stageMotionSheet) {
+    stageMotionSheet = new CSSStyleSheet()
+    stageMotionSheet.replaceSync(stageMotionCss)
+  }
+  if (!stageMotionSheet) return
+  const sheets = document.adoptedStyleSheets
+  const index = sheets.indexOf(stageMotionSheet)
+  if (enabled && index < 0) sheets.push(stageMotionSheet)
+  if (!enabled && index >= 0) sheets.splice(index, 1)
+}
 
 function read(): ThemeId {
   const v = document.documentElement.dataset['theme']
@@ -28,6 +44,7 @@ export function initTheme(): void {
   const params = new URLSearchParams(window.location.search)
   const fromUrl = params.get('theme')
   document.documentElement.dataset['theme'] = isThemeId(fromUrl) ? fromUrl : DEFAULT_THEME
+  setStageMotionSheet(isStage(read()))
   document.documentElement.dataset['fxOff'] = params.get('fxoff') ?? ''
   void window.api
     .getThemeEffectsOff()
@@ -70,14 +87,35 @@ export function useEffectsVersion(): number {
 }
 
 let switchTimer: number | undefined
+let switchFrame: IntersectionObserver | undefined
 
 export function setTheme(id: ThemeId): void {
-  if (id === read()) return
-  // 切换的一瞬间加上过渡，颜色平滑变过去，结束后去掉
+  const previous = read()
+  if (id === previous) return
   const root = document.documentElement
-  root.classList.add('is-theme-switching')
   window.clearTimeout(switchTimer)
-  switchTimer = window.setTimeout(() => root.classList.remove('is-theme-switching'), 300)
+  switchFrame?.disconnect()
+  switchFrame = undefined
+  root.classList.remove('is-theme-switching', 'is-stage-switching')
+  // 仅常规主题互切时逐节点过渡。进入或离开舞台都要取消上次切肤的过渡。
+  const stageChange = isStage(previous) || isStage(id)
+  // 快速连切时上次观察器可能已取消，常规互切也要同步撤下保护。
+  setStageMotionSheet(stageChange)
+  if (stageChange) {
+    root.classList.add('is-stage-switching')
+    // 首次交叉通知在新配色渲染后异步送达，避免在同一帧内强制两次全树样式计算。
+    switchFrame = new IntersectionObserver((_, observer) => {
+      observer.disconnect()
+      if (switchFrame !== observer) return
+      switchFrame = undefined
+      root.classList.remove('is-stage-switching')
+      if (!isStage(id)) setStageMotionSheet(false)
+    })
+    switchFrame.observe(root)
+  } else {
+    root.classList.add('is-theme-switching')
+    switchTimer = window.setTimeout(() => root.classList.remove('is-theme-switching'), 300)
+  }
   root.dataset['theme'] = id
   applyEffects()
   listeners.forEach((l) => l())

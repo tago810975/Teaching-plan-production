@@ -1,6 +1,6 @@
 /**
  * 赤黑主题（noir）的纯装饰几何舞台背景：
- * 暖米白斜切楔形 + 原创同心五角星纹带 + 猩红裂隙 + 黑红双层斜切锋线。
+ * 放射底、网点、爆裂角标与斜切边线。
  * 仅在当前主题为 'noir' 时渲染；不占位、不拦截鼠标事件（pointer-events: none）。
  */
 import type { ThemeId } from '@shared/themes'

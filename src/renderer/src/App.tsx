@@ -295,7 +295,6 @@ export function App() {
         onNew={files.newProject}
         backgroundTasks={backgroundTasks}
       />
-      {/* 必须排在内容区之前：它要在旧页面被移除之前拍下快照 */}
       <TabTransition activeKey={ws.active ?? 'home'} />
       <div className="app-shell-body">
         {tab === null && error !== null && <ErrorBanner message={error} onDismiss={dismissError} />}

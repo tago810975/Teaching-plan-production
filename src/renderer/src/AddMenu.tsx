@@ -1,6 +1,7 @@
 /**
  * “添加”菜单：在当前选中内容之后插入新的题目、标题或段落。
  */
+import { panelExitRef } from './theme/motion'
 import { useEffect, useRef, useState } from 'react'
 import { createComposite, createKnowledge, createQuestion, createToc, newId } from '@core/model/factory'
 import { createCourseSignificance, createGuidedExample, createLessonSkeleton, createTrialStudentGuide } from '@core/model/lesson-modules'
@@ -137,7 +138,7 @@ export function AddMenu({
         添加 ▾
       </button>
       {open && (
-        <div className="menu-popup" role="menu">
+        <div ref={panelExitRef} className="menu-popup" role="menu">
           {(preset.kind === 'handbook' ? HANDBOOK_ITEMS : ITEMS).map((item, i) =>
             item === 'divider' ? (
               <div key={i} className="menu-divider" role="separator" />
